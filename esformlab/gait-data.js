@@ -37,7 +37,9 @@ const DEFAULTS = {
   rElbow:{green:[50,110], warn:[20,130]},
   // Foot offsets: the default band is centred on 0.05 with SD 0.15 (mean = green midpoint,
   // SD = green width / 3), so overstriding with no reliable reference data flags a lead foot
-  // above +0.20 torso heights as mild and above +0.35 as notable.
+  // above +0.20 torso heights as mild and above +0.35 as notable. The foot-strike leadFoot
+  // row is drawn against that same mean and SD (eflGradedBaseline), so it reads "Above
+  // range" above +0.20, where the mild grade starts.
   lFoot: {green:[-0.175,0.275],warn:[-0.4,0.5]},
   rFoot: {green:[-0.175,0.275],warn:[-0.4,0.5]},
   plantKnee: {green:[120,175], warn:[90,185]},
@@ -49,7 +51,21 @@ const DEFAULTS = {
   nearElbow: {green:[50,110], warn:[20,130]},
 };
 
+// leadFoot at foot strike is graded for overstriding against one pooled baseline
+// (getPooledStats: L and R together, this sex, else both sexes, else the default). Its row
+// label and bell curve use that same baseline, with green = mean +/- SD and warn =
+// mean +/- 2 SD (the way computed_ranges builds its bands), so "Above range" on that row
+// means exactly z > 1, a mild overstriding grade, and the two never disagree on screen.
+function eflGradedBaseline(phaseKey, metricKey) {
+  if (metricKey !== 'leadFoot' || (phaseKey !== 'l_foot' && phaseKey !== 'r_foot')) return null;
+  return getPooledStats('leadFoot');
+}
+
 function getRange(phaseKey, metricKey) {
+  var p = eflGradedBaseline(phaseKey, metricKey);
+  if (p) {
+    return {green:[p.mean - p.sd, p.mean + p.sd], warn:[p.mean - 2 * p.sd, p.mean + 2 * p.sd], source:p.source, n:p.n};
+  }
   var sexRanges = selectedSex ? liveRanges[selectedSex] : null;
   if (sexRanges) {
     var r = sexRanges[phaseKey] ? sexRanges[phaseKey][metricKey] : null;
@@ -101,18 +117,11 @@ const METRIC_BIO = {
 function getRangeStats(phaseKey, metricKey) {
   // Prefer robust stats (median + MAD-based SD) when the reference doc has them.
   // Falls back to classical mean + SD for older docs that pre-date the robust fields.
-  var sexRanges = selectedSex ? liveRanges[selectedSex] : null;
-  if (sexRanges) {
-    var r = sexRanges[phaseKey] ? sexRanges[phaseKey][metricKey] : null;
-    if (r && r.reliable && r.n >= MIN_N) {
-      if (r.center != null && r.spread != null && r.spread > 0) {
-        return {mean: r.center, sd: r.spread, source: 'live', n: r.n};
-      }
-      if (r.mean != null && r.sd != null && r.sd > 0) {
-        return {mean: r.mean, sd: r.sd, source: 'live', n: r.n};
-      }
-    }
-  }
+  // leadFoot at foot strike: the baseline overstriding is graded on (eflGradedBaseline).
+  var p = eflGradedBaseline(phaseKey, metricKey);
+  if (p) return {mean: p.mean, sd: p.sd, source: p.source, n: p.n};
+  var s = eflSexPhaseStats(phaseKey, metricKey);
+  if (s) return {mean: s.mean, sd: s.sd, source: 'live', n: s.n};
   var d = DEFAULTS[metricKey] || {green:[0,0]};
   var mean = (d.green[0] + d.green[1]) / 2;
   var sd   = (d.green[1] - d.green[0]) / 3;
@@ -146,6 +155,11 @@ function eflLiveStats(r) {
   if (r.mean != null && r.sd != null && r.sd > 0) return {mean: r.mean, sd: r.sd, n: r.n};
   return null;
 }
+// The selected sex's live {mean, sd, n} for one phase and metric, or null.
+function eflSexPhaseStats(phaseKey, metricKey) {
+  var sexRanges = selectedSex ? liveRanges[selectedSex] : null;
+  return eflLiveStats(sexRanges && sexRanges[phaseKey] ? sexRanges[phaseKey][metricKey] : null);
+}
 
 // Baseline for overstriding (leadFoot). In order: the selected sex's pooled entry; the
 // sex-combined pooled entry (computed_ranges/combined), so a user who skips the sex step
@@ -161,8 +175,8 @@ function getPooledStats(metricKey) {
   // Per-phase fallback for docs that pre-date the pooled section: the live phases only,
   // never a live phase averaged with a default.
   if (metricKey === 'leadFoot') {
-    var live = ['l_foot', 'r_foot'].map(function(pk) { return getRangeStats(pk, 'leadFoot'); })
-      .filter(function(st) { return st.source === 'live'; });
+    var live = ['l_foot', 'r_foot'].map(function(pk) { return eflSexPhaseStats(pk, 'leadFoot'); })
+      .filter(function(st) { return st; });
     if (live.length) {
       var n = live.reduce(function(a, st) { return a + st.n; }, 0);
       var mean = live.reduce(function(a, st) { return a + st.mean; }, 0) / live.length;

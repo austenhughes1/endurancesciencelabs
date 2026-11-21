@@ -57,7 +57,7 @@ function rangeChecks() {
   near('defaults: leadFoot SD 0.15', d.sd, 0.15, 1e-9);
   eq('defaults: source', d.source, 'default');
   eq('defaults: lFoot and rFoot bands match leadFoot', [run('DEFAULTS.lFoot'), run('DEFAULTS.rFoot')], [run('DEFAULTS.leadFoot'), run('DEFAULTS.leadFoot')]);
-  eq('defaults: getRange falls back', ctx.getRange('l_foot', 'leadFoot'), { green: [-0.175, 0.275], warn: [-0.4, 0.5], source: 'default', n: 0 });
+  eq('defaults: getRange falls back', ctx.getRange('mid', 'trunk'), { green: [5, 20], warn: [-10, 30], source: 'default', n: 0 });
   eq('defaults: unknown metric gives a zero band', ctx.getRange('mid', 'nope').green, [0, 0]);
 
   // getRangeStats: selected sex only, robust before classical, unreliable / small n ignored
@@ -112,6 +112,48 @@ function rangeChecks() {
   near('getPooledStats: default mean', pp.mean, 0.05, 1e-9);
   near('getPooledStats: default SD', pp.sd, 0.15, 1e-9);
   eq('getPooledStats: other metric falls back to its default', ctx.getPooledStats('trunk'), { mean: 12.5, sd: 5, source: 'default', scope: 'default', n: 0 });
+
+  // The foot-strike leadFoot row (label, band, bell curve) uses the baseline overstriding is
+  // graded on, so "Above range" there is exactly a mild-or-worse overstriding grade.
+  function footRow(pk) { var r = ctx.getRange(pk, 'leadFoot'), st = ctx.getRangeStats(pk, 'leadFoot'); return { green: r.green, warn: r.warn, source: r.source, n: r.n, mean: st.mean, sd: st.sd, statSource: st.source }; }
+  function bandNear(label, got, mean, sd) {
+    near(label + ': green low', got.green[0], mean - sd, 1e-9); near(label + ': green high', got.green[1], mean + sd, 1e-9);
+    near(label + ': warn low', got.warn[0], mean - 2 * sd, 1e-9); near(label + ': warn high', got.warn[1], mean + 2 * sd, 1e-9);
+    near(label + ': bell mean', got.mean, mean, 1e-9); near(label + ': bell SD', got.sd, sd, 1e-9);
+  }
+  sex(null); ranges({ combined: { pooled: { leadFoot: robust(0.25, 0.08) } } });
+  var fr = footRow('l_foot');
+  bandNear('foot-strike row, no sex, combined pooled', fr, 0.25, 0.08);
+  eq('foot-strike row, no sex, combined pooled: live, n', [fr.source, fr.statSource, fr.n], ['live', 'live', 12]);
+  eq('foot-strike row, no sex: 0.32 (z 0.9, clear) within range', ctx.positionLabel(0.32, 'leadFoot', 'l_foot'), 'Within range');
+  eq('foot-strike row, no sex: 0.34 (z 1.1, mild) above range', ctx.positionLabel(0.34, 'leadFoot', 'r_foot'), 'Above range');
+  // the label and the overstriding grade agree, value by value, for each baseline
+  function agree(label) {
+    var bad = [];
+    for (var v = -0.2; v <= 0.6; v += 0.013) {
+      ctx.phases = { l_foot: { metrics: { leadFoot: v }, sideView: true }, r_foot: { metrics: { leadFoot: v }, sideView: true } };
+      var graded = ctx.detectIssues().overstriding.detected;
+      if ((ctx.positionLabel(v, 'leadFoot', 'l_foot') === 'Above range') !== graded) bad.push(+v.toFixed(3));
+    }
+    ctx.phases = {};
+    eq(label, bad, []);
+  }
+  agree('foot-strike row and overstriding agree: no sex, combined pooled');
+  sex('male'); ranges({ male: { l_foot: { leadFoot: robust(0.1, 0.05) }, pooled: { leadFoot: robust(0.22, 0.07) } } });
+  bandNear('foot-strike row, male: the pooled baseline, not the l_foot entry', footRow('l_foot'), 0.22, 0.07);
+  agree('foot-strike row and overstriding agree: male pooled beside a different l_foot entry');
+  ranges({ male: { l_foot: { leadFoot: robust(0.2, 0.06, 8) } } });
+  bandNear('foot-strike row, male, per-phase only: the same per-phase fallback as the grade', footRow('r_foot'), 0.2, 0.06);
+  sex(null); ranges({});
+  fr = footRow('l_foot');
+  bandNear('foot-strike row, nothing live: default mean 0.05, SD 0.15', fr, 0.05, 0.15);
+  eq('foot-strike row, nothing live: source default', [fr.source, fr.statSource, fr.n], ['default', 'default', 0]);
+  eq('foot-strike row, nothing live: 0.25 is above range (mild starts at 0.20)', ctx.positionLabel(0.25, 'leadFoot', 'l_foot'), 'Above range');
+  eq('foot-strike row, nothing live: 0.15 within range', ctx.positionLabel(0.15, 'leadFoot', 'l_foot'), 'Within range');
+  agree('foot-strike row and overstriding agree: defaults');
+  sex('male'); ranges({ male: { l_foot: { trunk: robust(9, 3) }, mid: { leadFoot: robust(0.4, 0.1) } }, combined: { pooled: { leadFoot: robust(0.25, 0.08) } } });
+  eq('other rows keep their own ranges: trunk at l_foot', ctx.getRangeStats('l_foot', 'trunk'), { mean: 9, sd: 3, source: 'live', n: 12 });
+  eq('other rows keep their own ranges: leadFoot outside foot strike', ctx.getRangeStats('mid', 'leadFoot'), { mean: 0.4, sd: 0.1, source: 'live', n: 12 });
   sex(null); ranges({});
 }
 
