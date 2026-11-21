@@ -507,7 +507,7 @@
           <div class="ep-stale-note" id="ep-stale-note" role="status" hidden></div>
           <div class="scrub-actions-row">
             <button class="re-btn" id="ep-re-btn" onclick="epReanalyze()">&#8635; Analyze this frame</button>
-            <button class="swap-btn" id="ep-swap-btn" onclick="swapLegs()" title="Swap left/right leg assignments">&#8644; Swap L/R</button>
+            <button class="swap-btn" id="ep-swap-btn" onclick="swapLegs()" aria-pressed="false" title="Left and right on the wrong legs? Swap them on every frame of this clip; the left and right cards trade frames.">&#8644; Swap L/R</button>
             <button class="step-btn step-btn-clear" onclick="clearOverlay()" title="Clear skeleton overlay" style="margin-left:auto">✕ Clear overlay</button>
           </div>
           <div class="scrub-nav">
@@ -946,23 +946,23 @@ function checkLegSwap(key, m) {
     // Proxy: left foot offset should be more positive/forward than right (or at least similar).
     // More reliable: left knee should be more extended (larger angle) than right at contact.
     if(m.lKnee != null && m.rKnee != null && m.rKnee > m.lKnee + 20) {
-      return 'This looks like a right foot strike, not left. The right knee is more extended than the left, which usually means the right foot is the one contacting the ground. If the overlay colours look swapped, press \u21c4 Swap L/R; otherwise step to the moment the left foot hits.';
+      return 'This looks like a right foot strike, not left. The right knee is more extended than the left, which usually means the right foot is the one contacting the ground. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the left foot hits.';
     }
   }
   if(key === 'r_foot') {
     if(m.lKnee != null && m.rKnee != null && m.lKnee > m.rKnee + 20) {
-      return 'This looks like a left foot strike, not right. The left knee is more extended than the right. If the overlay colours look swapped, press \u21c4 Swap L/R; otherwise step to the moment the right foot hits.';
+      return 'This looks like a left foot strike, not right. The left knee is more extended than the right. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the right foot hits.';
     }
   }
   if(key === 'l_toe') {
     // At L toe-off, left hip should be more extended (larger angle) than right.
     if(m.lHip != null && m.rHip != null && m.rHip > m.lHip + 15) {
-      return 'This looks like a right-side toe-off, not left. The right hip is more extended than the left, which means the right leg is pushing off. If the overlay colours look swapped, press \u21c4 Swap L/R; otherwise step to the moment the left foot leaves the ground.';
+      return 'This looks like a right-side toe-off, not left. The right hip is more extended than the left, which means the right leg is pushing off. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the left foot leaves the ground.';
     }
   }
   if(key === 'r_toe') {
     if(m.lHip != null && m.rHip != null && m.lHip > m.rHip + 15) {
-      return 'This looks like a left-side toe-off, not right. The left hip is more extended than the right. If the overlay colours look swapped, press \u21c4 Swap L/R; otherwise step to the moment the right foot leaves the ground.';
+      return 'This looks like a left-side toe-off, not right. The left hip is more extended than the right. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the right foot leaves the ground.';
     }
   }
   return null;
@@ -1005,55 +1005,112 @@ function renderExpandLegSwapWarning(key) {
   }
 }
 
-function swapLegs(){
-  var ph = phases[expandKey];
-  if(!ph || !ph.kps) return;
+// -- Swap L/R --
+// Swap L/R means "left and right are the wrong way round in this clip" (MoveNet can label a
+// runner's limbs the wrong way round for a whole clip). The page keeps that per clip in
+// eflClipSwapped, and every pose taken from a swapped clip has its left/right labels exchanged
+// (eflClipPose): the poses already on the cards, and every later one (Analyze on a card or in
+// the inspector, the label tools; the PDF draws the stored poses). The clip's left/right phases
+// also trade frames, so the L card keeps showing the left leg's moment and the lead/trail angles
+// come from the leg doing it; mid-stance keeps its frame, relabelled. Pressing it again undoes
+// it. A new scan, Re-scan and New analysis clear it.
+var eflClipSwapped = {side: false, front: false, back: false};
+// MoveNet's left/right keypoint pairs: eyes, ears, shoulders, elbows, wrists, hips, knees, ankles.
+var EFL_LR_PAIRS = [[1,2],[3,4],[5,6],[7,8],[9,10],[11,12],[13,14],[15,16]];
+// Each phase's twin on the other leg, in the same clip (mid-stance has none).
+var EFL_MIRROR_PHASE = {l_foot:'r_foot', r_foot:'l_foot', l_toe:'r_toe', r_toe:'l_toe', mid_front_l:'mid_front_r', mid_front_r:'mid_front_l', mid_back_l:'mid_back_r', mid_back_r:'mid_back_l'};
+// What a phase holds about its frame; the twins trade all of it (metrics are then measured again).
+var EFL_FRAME_FIELDS = ['t', 'detected', 'kps', 'noPose', 'analyzedT', 'metrics', 'frontBackMetrics', 'sideView', 'legSwapWarning'];
 
-  var kps = ph.kps;
-  for(var i=1; i<=15; i+=2){
-    var tmp = kps[i];
-    kps[i] = kps[i+1];
-    kps[i+1] = tmp;
-  }
+// A copy of a pose with every left/right pair exchanged: the same points, labels reversed
+// (a keypoint's name stays with its slot).
+function eflRelabelLR(kps){
+  if(!kps || !kps.length) return kps;
+  var out = kps.map(function(k){ return k ? Object.assign({}, k) : k; });
+  EFL_LR_PAIRS.forEach(function(p){
+    var a = out[p[0]], b = out[p[1]];
+    if(a && b && (a.name !== undefined || b.name !== undefined)){ var n = a.name; a.name = b.name; b.name = n; }
+    out[p[0]] = b; out[p[1]] = a;
+  });
+  return out;
+}
 
-  var vKey = getVideoKeyForPhase(expandKey);
-  var isFrontBack = (vKey==='front'||vKey==='back');
+// A pose from videoKey's clip as the page uses it: relabelled when the clip is swapped.
+function eflClipPose(videoKey, kps){
+  return (kps && eflClipSwapped[videoKey]) ? eflRelabelLR(kps) : kps;
+}
 
-  if(isFrontBack){
-    ph.frontBackMetrics = computeFrontBackMetrics(kps, eflMetricHints(expandKey, ph.t));
-    ph.metrics = ph.frontBackMetrics;
-  } else {
-    ph.metrics = computeMetrics(kps, eflMetricHints(expandKey, ph.t));
-    if(ph.sideView) { addFunctionalMetrics(ph.metrics, expandKey, kps); }
-  }
-
-  var canvas = document.getElementById('ep-canvas');
-  var vidEl = getVideoElForPhase(expandKey);
-  var W = canvas.width, H = canvas.height;
-  var ctx = canvas.getContext('2d');
-  var ovCanvas = document.getElementById('canvas-'+expandKey);
-  ++epDrawToken; // supersede any scrub draw still decoding
-  drawVideoFrame(vidEl, epCurrentT, ctx, W, H).then(function(){
-    drawPose(ctx, kps, W, H, {view: vKey});
-    if(ovCanvas){
-      try{ ovCanvas.getContext('2d').drawImage(canvas, 0, 0, ovCanvas.width, ovCanvas.height); }catch(e){}
+// Applies a swap to one clip's phases (keys: that clip's phase keys): twins trade their frames
+// (EFL_FRAME_FIELDS), every pose is relabelled. Returns the keys that changed. No DOM.
+function eflSwapClipFrames(phs, keys){
+  var done = {}, changed = [];
+  keys.forEach(function(k){
+    if(done[k] || !phs[k]) return;
+    var m = EFL_MIRROR_PHASE[k];
+    if(m && phs[m] && keys.indexOf(m) !== -1){
+      var a = phs[k], b = phs[m];
+      EFL_FRAME_FIELDS.forEach(function(f){ var tmp = a[f]; a[f] = b[f]; b[f] = tmp; });
+      a.kps = eflRelabelLR(a.kps); b.kps = eflRelabelLR(b.kps);
+      done[k] = done[m] = true; changed.push(k, m);
+    } else {
+      phs[k].kps = eflRelabelLR(phs[k].kps);
+      done[k] = true; changed.push(k);
     }
   });
+  return changed;
+}
 
-  if(isFrontBack){
-    renderExpandMetricsFrontBack(ph.frontBackMetrics);
-    renderMiniMetricsFrontBack(expandKey, ph.frontBackMetrics);
+function eflResetClipSwap(){ eflClipSwapped = {side: false, front: false, back: false}; }
+
+// Measures a phase again from its stored pose (no new detection), as Analyze would. A phase
+// that was never measured, or has no pose, is left as it is.
+function eflMeasurePhase(key){
+  var ph = phases[key];
+  if(!ph || !ph.kps || ph.noPose || !ph.metrics) return;
+  var vKey = getVideoKeyForPhase(key);
+  if(vKey === 'front' || vKey === 'back'){
+    ph.frontBackMetrics = computeFrontBackMetrics(ph.kps, eflMetricHints(key, ph.t));
+    ph.metrics = ph.frontBackMetrics;
+    ph.sideView = false;
   } else {
-    if(ph.sideView) renderExpandMetrics(ph.metrics);
-    renderMiniMetrics(expandKey, ph.metrics);
-    updateSummaryCol(expandKey);
-    renderLegSwapWarning(expandKey, ph.metrics);
+    ph.metrics = computeMetrics(ph.kps, eflMetricHints(key, ph.t));
+    ph.sideView = isSideView(ph.kps);
+    if(ph.sideView) addFunctionalMetrics(ph.metrics, key, ph.kps);
   }
-  renderExpandLegSwapWarning(expandKey);
-  renderQualityCard(kps);
+}
+
+// The Swap L/R button says whether the inspected clip is swapped.
+function eflSyncSwapBtn(key){
+  var b = document.getElementById('ep-swap-btn'); if(!b) return;
+  var on = !!eflClipSwapped[getVideoKeyForPhase(key)];
+  b.setAttribute('aria-pressed', String(on));
+  b.innerHTML = on ? '&#8644; Undo L/R swap' : '&#8644; Swap L/R';
+  b.title = on ? 'Left and right are swapped on every frame of this clip. Press to put them back.'
+    : 'Left and right on the wrong legs? Swap them on every frame of this clip; the left and right cards trade frames.';
+}
+
+function swapLegs(){
+  if(epAnalyzing) return; // an Analyze in flight would land on a card whose frame moved
+  var key = expandKey, ph = phases[key];
+  if(!ph || !ph.kps || ph.noPose) return;
+  var vKey = getVideoKeyForPhase(key);
+  eflClipSwapped[vKey] = !eflClipSwapped[vKey];
+  var keys = eflActivePhaseDefs().filter(function(d){ return d.videoKey === vKey && phases[d.key]; }).map(function(d){ return d.key; });
+  var changed = eflSwapClipFrames(phases, keys);
+  changed.forEach(function(k){ eflMeasurePhase(k); eflRenderCard(k); });
+  if(vKey === 'side') eflRefreshSummary();
   eflRefreshIssues();
   eflAnalysisChanged();
   checkAllAnalyzed();
+  // The inspector follows the frame on screen to the card it now belongs to.
+  var twin = EFL_MIRROR_PHASE[key], showKey = (twin && changed.indexOf(twin) !== -1) ? twin : key;
+  openExpand(showKey);
+  if(window.esLabs && esLabs.toast){
+    var moved = changed.length > 1;
+    esLabs.toast((eflClipSwapped[vKey] ? 'Left and right swapped' : 'Swap undone') + ' on every frame of the ' + vKey + ' clip' +
+      (!moved ? '.' : showKey !== key ? '. This frame is now ' + phases[showKey].label + ', and the left and right cards traded frames.'
+        : '. The left and right cards traded frames.'));
+  }
 }
 
 function clearOverlay(){
@@ -1344,6 +1401,7 @@ function startAllVideos() {
   scanInProgress = true;
   eflResetCancel();
   eflAnalysisChanged(); // a new scan: nothing of it is saved yet
+  eflResetClipSwap();
   loadAllVideos(vid).then(autoScanAll).catch(function(e){
     if(eflScanCancelled(e)) return;
     console.error('esFormLab: video load failed', e);
@@ -1380,6 +1438,7 @@ function eflScanCancelled(e){
   });
   phases = {};
   lastIssues = null;
+  eflResetClipSwap();
   clearScanWarnings();
   var preview = document.querySelector('#screen-scanning .scan-preview');
   if(preview) preview.classList.remove('loading');
@@ -2188,6 +2247,28 @@ function setCardQualityBadge(key, kps, needsSide){
   eflCardLabel(key);
 }
 
+// A phase card's inner markup. mode: 'failed' (its clip could not be decoded), 'frame' (a
+// canvas for the phase's frame, badge pending until analyzeCard) or 'manual' (no frame yet).
+function eflCardHTML(key, mode){
+  var ph=phases[key], num=eflPhaseNum(key), vKey=getVideoKeyForPhase(key);
+  var badgeClass = vKey==='front'?'front-badge':vKey==='back'?'back-badge':'side-badge';
+  var badgeLabel = vKey.charAt(0).toUpperCase()+vKey.slice(1);
+  var hdr=function(bc,bt){ return '<div class="pc-hdr"><div class="pc-num">'+num+'</div><div class="pc-name-wrap"><div class="pc-name">'+ph.label+'</div><div class="pc-desc">'+ph.desc+'</div></div><span class="pc-video-badge '+badgeClass+'">'+badgeLabel+'</span><div class="pc-badge '+bc+'" id="badge-'+key+'">'+bt+'</div></div>'+
+    '<div class="pc-detects">Detects: '+ph.detectsIssue+'</div>'; };
+  if(mode==='failed') return hdr('manual','no video')+
+    '<div class="pc-placeholder"><div class="pc-placeholder-icon">&#9888;</div><div class="pc-placeholder-text">Video couldn’t be loaded</div><div class="pc-placeholder-sub">Re-export as H.264 .mp4 and start a new analysis</div></div>'+
+    '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+key+'">--</span><span class="pc-expand-hint pc-hint-warn">&#8599; Details</span></div>'+
+    '<div class="pc-metrics-mini" id="metrics-mini-'+key+'"></div>';
+  if(mode==='frame') return hdr('pending','pending')+
+    '<div class="pc-canvas-wrap"><canvas class="pc-canvas" id="canvas-'+key+'"></canvas><div class="pc-loading" id="loading-'+key+'"><div class="pc-mini-spinner"></div></div></div>'+
+    '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+key+'">'+ph.t.toFixed(2)+'s</span><span class="pc-expand-hint">&#8599; Click to adjust</span></div>'+
+    '<div class="pc-metrics-mini" id="metrics-mini-'+key+'"></div>';
+  return hdr('manual','manual')+
+    '<div class="pc-placeholder"><div class="pc-placeholder-icon">&#9888;</div><div class="pc-placeholder-text">Not auto-detected</div><div class="pc-placeholder-sub">Click to manually select a frame</div></div>'+
+    '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+key+'">--</span><span class="pc-expand-hint pc-hint-warn">&#8599; Select frame</span></div>'+
+    '<div class="pc-metrics-mini" id="metrics-mini-'+key+'"></div>';
+}
+
 function buildPhaseGroups(){
   var container=document.getElementById('phase-groups');container.innerHTML='';
   eflActivePhaseGroups().forEach(function(grp){
@@ -2197,42 +2278,61 @@ function buildPhaseGroups(){
     section.appendChild(labelDiv);section.appendChild(cardRow);container.appendChild(section);
     grp.keys.forEach(function(key){
       try{
-        var ph=phases[key];var num=eflPhaseNum(key);if(!ph)return;
+        var ph=phases[key];if(!ph)return;
         var vidEl = getVideoElForPhase(key);
-        var vKey = getVideoKeyForPhase(key);
-        var badgeClass = vKey==='front'?'front-badge':vKey==='back'?'back-badge':'side-badge';
-        var badgeLabel = vKey.charAt(0).toUpperCase()+vKey.slice(1);
         var card=document.createElement('div');
         var clipOk = !!(vidEl && vidEl.ok);
         card.className='phase-card'+(ph.detected && clipOk?'':' undetected')+(clipOk?'':' clip-failed');card.id='card-'+key;
-        if(!clipOk){
-          card.innerHTML='<div class="pc-hdr"><div class="pc-num">'+num+'</div><div class="pc-name-wrap"><div class="pc-name">'+ph.label+'</div><div class="pc-desc">'+ph.desc+'</div></div><span class="pc-video-badge '+badgeClass+'">'+badgeLabel+'</span><div class="pc-badge manual" id="badge-'+key+'">no video</div></div>'+
-            '<div class="pc-detects">Detects: '+ph.detectsIssue+'</div>'+
-            '<div class="pc-placeholder"><div class="pc-placeholder-icon">&#9888;</div><div class="pc-placeholder-text">Video couldn\u2019t be loaded</div><div class="pc-placeholder-sub">Re-export as H.264 .mp4 and start a new analysis</div></div>'+
-            '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+key+'">--</span><span class="pc-expand-hint pc-hint-warn">&#8599; Details</span></div>'+
-            '<div class="pc-metrics-mini" id="metrics-mini-'+key+'"></div>';
-        }else if(ph.detected){
-          card.innerHTML='<div class="pc-hdr"><div class="pc-num">'+num+'</div><div class="pc-name-wrap"><div class="pc-name">'+ph.label+'</div><div class="pc-desc">'+ph.desc+'</div></div><span class="pc-video-badge '+badgeClass+'">'+badgeLabel+'</span><div class="pc-badge pending" id="badge-'+key+'">pending</div></div>'+
-            '<div class="pc-detects">Detects: '+ph.detectsIssue+'</div>'+
-            '<div class="pc-canvas-wrap"><canvas class="pc-canvas" id="canvas-'+key+'"></canvas><div class="pc-loading" id="loading-'+key+'"><div class="pc-mini-spinner"></div></div></div>'+
-            '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+key+'">'+ph.t.toFixed(2)+'s</span><span class="pc-expand-hint">&#8599; Click to adjust</span></div>'+
-            '<div class="pc-metrics-mini" id="metrics-mini-'+key+'"></div>';
+        card.innerHTML=eflCardHTML(key, !clipOk ? 'failed' : ph.detected ? 'frame' : 'manual');
+        if(clipOk && ph.detected){
           var W=vidEl.videoWidth||640, H=vidEl.videoHeight||360;
           // Frame only: analyzeCard adds the pose right after, in the right
           // coordinate space (the scan's kps are in scan-canvas pixels).
           var c=card.querySelector('#canvas-'+key);
           if(c){c.width=W;c.height=H;drawVideoFrame(vidEl, ph.t, c.getContext('2d'), W, H);}
-        }else{
-          card.innerHTML='<div class="pc-hdr"><div class="pc-num">'+num+'</div><div class="pc-name-wrap"><div class="pc-name">'+ph.label+'</div><div class="pc-desc">'+ph.desc+'</div></div><span class="pc-video-badge '+badgeClass+'">'+badgeLabel+'</span><div class="pc-badge manual" id="badge-'+key+'">manual</div></div>'+
-            '<div class="pc-detects">Detects: '+ph.detectsIssue+'</div>'+
-            '<div class="pc-placeholder"><div class="pc-placeholder-icon">&#9888;</div><div class="pc-placeholder-text">Not auto-detected</div><div class="pc-placeholder-sub">Click to manually select a frame</div></div>'+
-            '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+key+'">--</span><span class="pc-expand-hint pc-hint-warn">&#8599; Select frame</span></div>'+
-            '<div class="pc-metrics-mini" id="metrics-mini-'+key+'"></div>';
         }
         card.addEventListener('click',(function(k){return function(){openExpand(k);};})(key));cardRow.appendChild(card);
         eflWireCard(card, key);
       }catch(e){console.error('card error',key,e);}
     });
+  });
+}
+
+// Redraws one phase card from phases[key] without posing again (Swap L/R moves frames between
+// cards): its frame and pose, mini metrics, quality badge and wrong-leg warning.
+function eflRenderCard(key){
+  var card=document.getElementById('card-'+key), ph=phases[key];
+  if(!card || !ph) return;
+  var vidEl=getVideoElForPhase(key);
+  if(!(vidEl && vidEl.ok)) return; // a clip that could not be decoded keeps its card
+  var vKey=getVideoKeyForPhase(key), isFrontBack=(vKey==='front'||vKey==='back');
+  card.classList.toggle('undetected', !ph.detected || !!ph.noPose);
+  card.innerHTML=eflCardHTML(key, ph.detected ? 'frame' : 'manual');
+  if(ph.detected){
+    var c=document.getElementById('canvas-'+key), W=vidEl.videoWidth||640, H=vidEl.videoHeight||360;
+    var kps=ph.noPose ? null : ph.kps;
+    if(c){ c.width=W; c.height=H; var cx=c.getContext('2d'); drawVideoFrame(vidEl, ph.t, cx, W, H).then(function(){ if(kps) drawPose(cx, kps, W, H, {view: vKey}); }); }
+    if(ph.noPose){
+      var b=document.getElementById('badge-'+key); if(b){ b.className='pc-badge manual'; b.textContent='no pose'; }
+      var hint=card.querySelector('.pc-expand-hint'); if(hint){ hint.textContent='Pose not found — open to pick another frame'; hint.classList.add('pc-hint-warn'); }
+    } else if(ph.kps && ph.metrics){
+      if(isFrontBack) renderMiniMetricsFrontBack(key, ph.frontBackMetrics || ph.metrics);
+      else {
+        if(ph.sideView) renderMiniMetrics(key, ph.metrics); else renderSideViewWarning(key);
+        renderLegSwapWarning(key, ph.metrics);
+      }
+      setCardQualityBadge(key, ph.kps, !isFrontBack && !ph.sideView);
+    }
+  }
+  eflCardLabel(key);
+}
+
+// The side-view summary table, from phases (Swap L/R moves frames, or the lack of one, between columns).
+function eflRefreshSummary(){
+  buildSummaryTable();
+  SUMMARY_COL_ORDER.forEach(function(k){
+    var ph=phases[k]; if(!ph || !ph.metrics || ph.noPose) return;
+    if(ph.sideView===false) renderSideViewWarning(k); else updateSummaryCol(k);
   });
 }
 
@@ -2271,6 +2371,7 @@ async function analyzeCard(key){
     var poses2=null;try{poses2=await detector.estimatePoses(normCanvas);}catch(e){}
     if(poses2&&poses2.length&&!isWeakDetection(poses2[0].keypoints)){kps=poses2[0].keypoints;}
   }
+  kps=eflClipPose(vKey, kps); // Swap L/R on this clip
   ph.kps=kps;
   ph.analyzedT=ph.t; // UI-only: which time the shown pose/metrics belong to
 
@@ -2380,6 +2481,7 @@ function openExpand(key){
   }
   document.querySelectorAll('#expand-overlay .scrub-stepper-row button, #ep-re-btn, #ep-swap-btn').forEach(function(b){ b.disabled = !clipOk; });
   document.getElementById('ep-swap-btn').disabled = !clipOk || !ph.kps || !!ph.noPose;
+  eflSyncSwapBtn(key);
   var dur=vidEl.duration||30;
   epDuration = isFinite(dur)?dur:30;
   document.getElementById('ep-time').textContent=epCurrentT.toFixed(2)+'s';
@@ -2465,8 +2567,8 @@ async function analyzePoseAtT(t, phaseKey){
   var poses = null;
   try { poses = await detector.estimatePoses(canvas); } catch(e){}
   if(!poses || !poses.length) return null;
-  var kps = poses[0].keypoints;
   var vKey = getVideoKeyForPhase(phaseKey);
+  var kps = eflClipPose(vKey, poses[0].keypoints); // Swap L/R on this clip
   var isFrontBack = (vKey === 'front' || vKey === 'back');
   var metrics;
   if(isFrontBack){
@@ -2567,11 +2669,14 @@ async function labelCorrectFrame(){
       phases[phaseKey].analyzedT = originalT;
       phases[phaseKey].kps = correctData.kps;
       phases[phaseKey].metrics = correctData.metrics;
+      // A newly posed frame: measure it as Analyze would (side-view test, front/back readings)
+      // and show it on its card.
+      if(freshPose){ phases[phaseKey].detected = true; phases[phaseKey].noPose = false; eflMeasurePhase(phaseKey); eflRenderCard(phaseKey); if(getVideoKeyForPhase(phaseKey) === 'side') eflRefreshSummary(); }
     }
     epPoseFreshAt = originalT;
     var ptL=document.getElementById('ptime-'+phaseKey); if(ptL) ptL.textContent=originalT.toFixed(2)+'s';
     // The phase now holds the labelled frame: a report and a save made before no longer match it.
-    if(freshPose){ eflRefreshIssues(); eflAnalysisChanged(); }
+    if(freshPose){ eflRefreshIssues(); eflAnalysisChanged(); checkAllAnalyzed(); }
     try { await drawExpandFrame(originalT, correctData.kps); } catch(e){}
 
     status.textContent = 'Saved ' + saved + '/7 frames' + (failed ? ' (' + failed + ' failed)' : '');
@@ -3201,6 +3306,7 @@ async function eflReanalyzeOnce(){
       if(superseded()) return;
       if(poses2&&poses2.length&&!isWeakDetection(poses2[0].keypoints)){kps=poses2[0].keypoints;}
     }
+    kps=eflClipPose(vKey, kps); // Swap L/R on this clip
     var ph=phases[expandKey];ph.t=runT;ph.kps=kps;ph.detected=true;ph.noPose=false;ph.analyzedT=runT;
     var ptC=document.getElementById('ptime-'+expandKey); if(ptC) ptC.textContent=runT.toFixed(2)+'s';
     // The frame now has a pose: clear the undetected/failed state in the inspector.
@@ -3501,6 +3607,7 @@ async function rescan(){
   closeExpand();phases={};
   lastIssues = null;
   eflAnalysisChanged(); // the re-scan replaces the analysis a save may hold
+  eflResetClipSwap();
   var saveSecR = document.getElementById('save-section');
   if(saveSecR) saveSecR.style.display='none';
   clearScanWarnings();
@@ -3531,6 +3638,7 @@ var currentSavedId = null; // id of the saved session being viewed (P9/P10)
 function resetApp(){
   currentSavedId = null;
   window.__eflSavedThisRun = false;
+  eflResetClipSwap();
   if (typeof tourState!=='undefined' && tourState.active) endTour(true);
   closeExpand();phases={};
   lastIssues = null;

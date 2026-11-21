@@ -119,8 +119,165 @@ function refreshChecks() {
   ok('F12: a sex change under a live analysis re-grades and unsaves', /setSex = function[\s\S]*?eflRefreshIssues\(\);\s*eflAnalysisChanged\(\);/.test(SRC));
 }
 
+// ── 3. Swap L/R: a per-clip "left and right are reversed" (F36) ──
+function kp(x, y, name, score) { return { x: x, y: y, score: score === undefined ? 0.9 : score, name: name }; }
+var NAMES = ['nose', 'left_eye', 'right_eye', 'left_ear', 'right_ear', 'left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow',
+  'left_wrist', 'right_wrist', 'left_hip', 'right_hip', 'left_knee', 'right_knee', 'left_ankle', 'right_ankle'];
+function pose(pts) { return pts.map(function (p, i) { return kp(p[0], p[1], NAMES[i]); }); }
+// A side-view runner moving toward +x at a foot strike: the keypoints labelled LEFT are on the
+// striking leg (ahead, nearly straight), the ones labelled RIGHT on the swing leg behind.
+function strikePose(dx) {
+  dx = dx || 0;
+  return pose([[340 + dx, 120], [335 + dx, 112], [336 + dx, 112], [318 + dx, 116], [320 + dx, 116], [310 + dx, 150], [312 + dx, 150],
+    [290 + dx, 210], [330 + dx, 205], [315 + dx, 250], [360 + dx, 230], [300 + dx, 300], [302 + dx, 300],
+    [360 + dx, 395], [262 + dx, 380], [392 + dx, 488], [215 + dx, 440]]);
+}
+// A front-view runner standing on the leg labelled LEFT (its ankle lower), hips level.
+function frontPose() {
+  return pose([[300, 100], [292, 92], [308, 92], [284, 96], [316, 96], [260, 150], [340, 150], [250, 210], [350, 210], [255, 260], [345, 260],
+    [275, 300], [325, 300], [278, 400], [322, 380], [280, 500], [320, 460]]);
+}
+function swapChecks() {
+  load(['EFL_LR_PAIRS', 'EFL_MIRROR_PHASE', 'EFL_FRAME_FIELDS', 'eflClipSwapped', 'eflRelabelLR', 'eflClipPose', 'eflSwapClipFrames',
+    'eflResetClipSwap', 'eflMeasurePhase']);
+
+  // relabel
+  var p = strikePose(), r = ctx.eflRelabelLR(p);
+  eq('relabel: nose stays', r[0], p[0]);
+  eq('relabel: the left-hip slot holds the old right hip\'s point', [r[11].x, r[11].y], [p[12].x, p[12].y]);
+  eq('relabel: the left-ankle slot holds the old right ankle\'s point', [r[15].x, r[15].y], [p[16].x, p[16].y]);
+  eq('relabel: the right-wrist slot holds the old left wrist\'s point', [r[10].x, r[10].y], [p[9].x, p[9].y]);
+  eq('relabel: names stay with their slot', r.map(function (k) { return k.name; }), NAMES);
+  eq('relabel: the input pose is not changed', p[15].x, 392);
+  ok('relabel: a copy', r !== p && r[15] !== p[16]);
+  eq('relabel: twice is the original', ctx.eflRelabelLR(r), p);
+  eq('relabel: no pose', ctx.eflRelabelLR(null), null);
+
+  // the clip flag
+  ctx.eflResetClipSwap();
+  ok('clip pose: an unswapped clip passes poses through', ctx.eflClipPose('side', p) === p);
+  run('eflClipSwapped.side = true;');
+  eq('clip pose: a swapped clip relabels every pose from it', ctx.eflClipPose('side', p), r);
+  ok('clip pose: the other clips are not affected', ctx.eflClipPose('back', p) === p);
+  ctx.eflResetClipSwap();
+  eq('clip pose: reset clears every clip', run('eflClipSwapped'), { side: false, front: false, back: false });
+
+  // trading frames
+  var phs = {
+    l_foot: { t: 1.0, detected: true, kps: strikePose(), noPose: false, analyzedT: 1.0, metrics: { a: 1 }, sideView: true, legSwapWarning: null },
+    r_foot: { t: 1.4, detected: false, kps: null, metrics: null, sideView: true },
+    l_toe: { t: 1.2, detected: true, kps: strikePose(5), metrics: { b: 1 }, sideView: true },
+    r_toe: { t: 1.6, detected: true, kps: strikePose(9), metrics: { c: 1 }, sideView: true },
+    mid: { t: 1.1, detected: true, kps: strikePose(2), metrics: { d: 1 }, sideView: true }
+  };
+  var before = JSON.parse(JSON.stringify(phs));
+  var changed = ctx.eflSwapClipFrames(phs, ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid']);
+  eq('trade: every phase of the clip changed', changed.slice().sort(), ['l_foot', 'l_toe', 'mid', 'r_foot', 'r_toe']);
+  eq('trade: L foot strike gets the R card\'s (empty) frame', [phs.l_foot.t, phs.l_foot.detected, phs.l_foot.kps, phs.l_foot.metrics], [1.4, false, null, null]);
+  eq('trade: R foot strike gets the L card\'s frame', [phs.r_foot.t, phs.r_foot.detected, phs.r_foot.analyzedT], [1.0, true, 1.0]);
+  eq('trade: ...with its pose relabelled', phs.r_foot.kps, ctx.eflRelabelLR(before.l_foot.kps));
+  eq('trade: toe-offs trade too', [phs.l_toe.t, phs.r_toe.t], [1.6, 1.2]);
+  eq('trade: mid-stance keeps its frame', phs.mid.t, 1.1);
+  eq('trade: ...relabelled', phs.mid.kps, ctx.eflRelabelLR(before.mid.kps));
+  ctx.eflSwapClipFrames(phs, ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid']);
+  eq('trade: a second swap undoes the first', phs, before);
+  var lone = { l_toe: { t: 2, kps: strikePose(), metrics: {} } };
+  eq('trade: a phase whose twin the session lacks is only relabelled', [ctx.eflSwapClipFrames(lone, ['l_toe']), lone.l_toe.t, lone.l_toe.kps], [['l_toe'], 2, ctx.eflRelabelLR(strikePose())]);
+
+  // with the real metric code: the lead-leg angles follow the leg doing the strike
+  ctx.phases = { l_foot: { t: 1, detected: true, kps: strikePose(), metrics: {}, sideView: true },
+    r_foot: { t: 1.4, detected: true, kps: ctx.eflRelabelLR(strikePose(30)), metrics: {}, sideView: true } };
+  run('phases = this.phases;');
+  ctx.eflMeasurePhase('l_foot'); ctx.eflMeasurePhase('r_foot');
+  var lead = ctx.phases.l_foot.metrics;
+  ok('measure: the strike leg is ahead (made-up pose)', lead.leadFoot > 0.4, lead.leadFoot);
+  ctx.eflSwapClipFrames(ctx.phases, ['l_foot', 'r_foot']);
+  ctx.eflMeasurePhase('l_foot'); ctx.eflMeasurePhase('r_foot');
+  var moved = ctx.phases.r_foot.metrics;
+  eq('measure: after the swap the frame is graded as the R foot strike', moved.leadSide, 'R');
+  eq('measure: ...with the same lead foot, knee and hip as before', [moved.leadFoot, moved.leadKnee, moved.leadHip], [lead.leadFoot, lead.leadKnee, lead.leadHip]);
+  eq('measure: the L card\'s new frame is graded on its own lead leg', ctx.phases.l_foot.metrics.leadSide, 'L');
+  ok('measure: ...the strike leg there too', ctx.phases.l_foot.metrics.leadFoot > 0.4, ctx.phases.l_foot.metrics.leadFoot);
+  // A relabel without moving the frame (the old Swap) would have graded the swing leg:
+  var old = ctx.computeMetrics(ctx.eflRelabelLR(strikePose()));
+  ctx.addFunctionalMetrics(old, 'l_foot', ctx.eflRelabelLR(strikePose()));
+  ok('measure: (the old relabel-only Swap put the swing leg in lead)', old.leadFoot < 0, old.leadFoot);
+
+  // front clip: the stance leg follows its card
+  ctx.phases = { mid_front_l: { t: 1, detected: true, kps: frontPose(), metrics: {}, frontBackMetrics: {}, sideView: false },
+    mid_front_r: { t: 2, detected: true, kps: ctx.eflRelabelLR(frontPose()), metrics: {}, frontBackMetrics: {}, sideView: false } };
+  run('phases = this.phases;');
+  ctx.eflMeasurePhase('mid_front_l');
+  eq('front: the L card stands on the left leg', ctx.phases.mid_front_l.frontBackMetrics.stanceSide, 'left');
+  ctx.eflSwapClipFrames(ctx.phases, ['mid_front_l', 'mid_front_r']);
+  ctx.eflMeasurePhase('mid_front_r');
+  eq('front: after the swap that frame stands on the right leg, on the R card', ctx.phases.mid_front_r.frontBackMetrics.stanceSide, 'right');
+  ok('front: metrics and frontBackMetrics agree', ctx.phases.mid_front_r.metrics === ctx.phases.mid_front_r.frontBackMetrics);
+  // a never-measured phase stays unmeasured
+  ctx.phases = { mid: { t: 1, detected: true, kps: strikePose(), metrics: null } };
+  run('phases = this.phases;');
+  ctx.eflMeasurePhase('mid');
+  eq('measure: a phase never analyzed stays unmeasured', ctx.phases.mid.metrics, null);
+
+  // swapLegs, the button: whole clip, flag, re-renders, report, inspector follows the frame
+  load(['getVideoKeyForPhase', 'eflMetricHints', 'swapLegs', 'initPhases']);
+  var log = [];
+  ['eflRenderCard', 'eflRefreshSummary', 'eflRefreshIssues', 'eflAnalysisChanged', 'checkAllAnalyzed', 'openExpand'].forEach(function (f) {
+    ctx[f] = function (k) { log.push(k === undefined ? f : f + ':' + k); };
+  });
+  var toasts = [];
+  ctx.esLabs = { toast: function (m) { toasts.push(m); } };
+  ctx.eflResetClipSwap();
+  ctx.phases = {};
+  run('eflNoFront = false;');
+  run('initPhases(1);');
+  ctx.phases = run('phases');
+  ctx.phases.l_foot.kps = strikePose(); ctx.phases.l_foot.detected = true; ctx.phases.l_foot.metrics = {}; ctx.phases.l_foot.t = 1.0;
+  ctx.phases.r_foot.kps = ctx.eflRelabelLR(strikePose(30)); ctx.phases.r_foot.detected = true; ctx.phases.r_foot.metrics = {}; ctx.phases.r_foot.t = 1.4;
+  ctx.phases.mid_back_l.kps = frontPose(); ctx.phases.mid_back_l.detected = true; ctx.phases.mid_back_l.metrics = {}; ctx.phases.mid_back_l.t = 3;
+  var backBefore = JSON.stringify(ctx.phases.mid_back_l);
+  run('expandKey = "l_foot"; epAnalyzing = false;');
+  ctx.swapLegs();
+  eq('swap: the side clip is marked swapped', run('eflClipSwapped'), { side: true, front: false, back: false });
+  eq('swap: the L card\'s frame moved to R foot strike', [ctx.phases.r_foot.t, ctx.phases.l_foot.t], [1.0, 1.4]);
+  eq('swap: every side card redrawn, summary, report, saved flag, Complete bar, inspector on the moved frame',
+    log, ['eflRenderCard:l_foot', 'eflRenderCard:r_foot', 'eflRenderCard:l_toe', 'eflRenderCard:r_toe', 'eflRenderCard:mid',
+      'eflRefreshSummary', 'eflRefreshIssues', 'eflAnalysisChanged', 'checkAllAnalyzed', 'openExpand:r_foot']);
+  eq('swap: the back clip is untouched', JSON.stringify(ctx.phases.mid_back_l), backBefore);
+  ok('swap: the toast says what happened', /Left and right swapped on every frame of the side clip\. This frame is now R foot strike/.test(toasts[0]), toasts[0]);
+  // a later Analyze of that clip gets the tracker's labels; the page relabels them
+  eq('swap: a re-Analyze keeps the swap (the tracker\'s pose is relabelled)', ctx.eflClipPose('side', strikePose()), ctx.phases.r_foot.kps);
+  log.length = 0; run('expandKey = "r_foot";');
+  ctx.swapLegs();
+  eq('swap: pressing it again undoes it', [run('eflClipSwapped.side'), ctx.phases.l_foot.t, ctx.phases.r_foot.t], [false, 1.0, 1.4]);
+  eq('swap: ...and the inspector follows the frame back', log[log.length - 1], 'openExpand:l_foot');
+  ok('swap: undo toast', /^Swap undone on every frame of the side clip/.test(toasts[1]), toasts[1]);
+  log.length = 0; run('expandKey = "mid_back_l";');
+  ctx.swapLegs();
+  eq('swap: back clip: only its cards, no side summary', log.filter(function (l) { return l.indexOf('eflRender') === 0 || l === 'eflRefreshSummary'; }), ['eflRenderCard:mid_back_l', 'eflRenderCard:mid_back_r']);
+  log.length = 0; run('epAnalyzing = true; expandKey = "l_foot";');
+  ctx.swapLegs();
+  eq('swap: ignored while Analyze runs', [log, run('eflClipSwapped.side')], [[], false]);
+  run('epAnalyzing = false;');
+  ctx.phases.l_foot.noPose = true; log.length = 0;
+  ctx.swapLegs();
+  eq('swap: nothing to swap on a card with no pose', log, []);
+
+  // the page applies the clip flag to every later pose and clears it on a new scan
+  ['analyzeCard', 'eflReanalyzeOnce', 'analyzePoseAtT'].forEach(function (f) {
+    ok('swap: ' + f + ' relabels poses from a swapped clip', /eflClipPose\(vKey,/.test(body(f)));
+  });
+  ['startAllVideos', 'rescan', 'resetApp', 'eflScanCancelled'].forEach(function (f) {
+    ok('swap: ' + f + ' clears it', body(f).indexOf('eflResetClipSwap()') !== -1);
+  });
+  ok('swap: the inspector shows the clip\'s state', body('openExpand').indexOf('eflSyncSwapBtn(key)') !== -1);
+  ok('swap: the button explains what it does', /id="ep-swap-btn"[^>]*title="Left and right on the wrong legs\? Swap them on every frame of this clip/.test(SRC));
+  delete ctx.esLabs;
+}
+
 hintChecks();
 refreshChecks();
+swapChecks();
 
 console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
 if (failures) process.exit(1);
