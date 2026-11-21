@@ -168,6 +168,33 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   w = C.viewWarnings('back', {}, { phases: { l: null, r: null }, contacts: [], diag: { mids: 8, confidence: { l: null, r: null } } }, labels);
   eq('warn: an unpicked phase is not "placed"', w, []);
   eq('warn: no gait result', C.viewWarnings('back', {}, null, labels), []);
+
+  // another person, or the runner on another pass (gait-events diag.tracks / pickTrk)
+  var two = { main: 1, count: { 0: 30, 1: 51 } };
+  var allMain = { l_foot: 1, r_foot: 1, l_toe: 1, r_toe: 1, mid: 1 };
+  var withTracks = function (pickTrk, extra) {
+    return { phases: good.phases, contacts: full, diag: Object.assign({ confidence: good.diag.confidence, tracks: two, pickTrk: pickTrk }, extra || {}) };
+  };
+  w = C.viewWarnings('side', { ambiguous: false }, withTracks(allMain), labels);
+  eq('warn: a second track, every pick on the runner', w, ['The side clip also shows someone else or another pass — check that each side frame shows the right runner.']);
+  w = C.viewWarnings('side', { ambiguous: false }, withTracks({ l_foot: 1, r_foot: 0, l_toe: 1, r_toe: 0, mid: 1 }), labels);
+  eq('warn: picks on the second track are named', w, ['The side clip also shows someone else or another pass, and the R foot strike, R toe-off frames come from that part — check that they show the right runner.']);
+  w = C.viewWarnings('side', { ambiguous: false }, withTracks({ l_foot: 1, r_foot: 1, l_toe: 1, r_toe: 1, mid: 0 }), labels);
+  eq('warn: one pick on the second track', w, ['The side clip also shows someone else or another pass, and the Mid-stance frame comes from that part — check that it shows the right runner.']);
+  w = C.viewWarnings('side', { ambiguous: true }, withTracks(allMain), labels);
+  eq('warn: overlapping person and a second track say it once', w, ['Someone else is moving in the side clip — check that each side frame shows the right runner.']);
+  w = C.viewWarnings('side', {}, withTracks(allMain, { tracks: { main: 0, count: { 0: 80 } } }), labels);
+  eq('warn: one track, nothing to say', w, []);
+  w = C.viewWarnings('back', {}, { phases: { l: 4, r: 40 }, contacts: [], diag: { mids: 8, confidence: { l: 0.4, r: 0.3 }, tracks: two, pickTrk: { l: 1, r: 0 } } }, labels);
+  eq('warn: back picks on a second track use the page names', w, ['The back clip also shows someone else or another pass, and the R mid-stance (back) frame comes from that part — check that it shows the right runner.']);
+
+})();
+
+// ── toDetectFrames keeps the track and cut ──
+(function () {
+  var d = C.toDetectFrames([{ t: 0, kps: pose(), trk: 1, cut: true }, { t: 1 / 30, kps: pose(), trk: 0 }, { t: 2 / 30, kps: null }]);
+  eq('detect frames: track kept', d.map(function (f) { return f.trk; }), [1, 0, null]);
+  eq('detect frames: cut kept', d.map(function (f) { return f.cut; }), [true, false, false]);
 })();
 
 // ── hand-off to gait-events.js (made-up running pose) ──

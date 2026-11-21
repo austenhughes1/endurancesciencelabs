@@ -57,7 +57,8 @@ var LOAD_DELAY = 0.055;
 // o: view 'side'|'front'|'back', facing +1 (image right) / -1 (side only), fps (container rate),
 //    dur (s), P (stride, s), Tc (stance, s), t0 (first left strike, s), dupEvery (every Nth frame
 //    repeats the previous picture), swap: [t_from, t_to] pictures whose leg labels MoveNet swaps,
-//    swapWhat: 'leg' (hip, knee, ankle) | 'ankle', noise (px), seed.
+//    swapWhat: 'leg' (hip, knee, ankle) | 'ankle', noise (px), seed, sc (trunk length, px), x0 (hip x
+//    at mid-clip, px), rScore (the right leg's keypoint score), hy0 (hip height, px).
 var W = 1280, H = 720;
 function runner(o) {
   var view = o.view, dir = o.facing || 1, fps = o.fps, P = o.P || 0.72, Tc = o.Tc || 0.24;
@@ -95,9 +96,9 @@ function runner(o) {
       continue;
     }
     var kps = new Array(17);
-    var hx = W / 2 + (o.travel || 0) * dir * (t - o.dur / 2);
+    var hx = (o.x0 != null ? o.x0 : W / 2) + (o.travel || 0) * dir * (t - o.dur / 2);
     // trunk lowest at each mid-stance (twice per stride), 0.04 trunk lengths of bob
-    var hy = 330 + 0.04 * sc * Math.cos(2 * Math.PI * (t - (t0 + Tc / 2)) / (P / 2));
+    var hy = (o.hy0 != null ? o.hy0 : 330) + 0.04 * sc * Math.cos(2 * Math.PI * (t - (t0 + Tc / 2)) / (P / 2));
     var grow = 1 + (o.grow || 0) * t;
     var ground = hy + 1.9 * sc * grow;
     if (view === 'side') {
@@ -110,7 +111,7 @@ function runner(o) {
       for (var lg = 0; lg < 2; lg++) {
         var ax = hx + dir * reach(lg, t), ay = ground - lift(lg, t);
         var kx = hx + 0.5 * (ax - hx) + dir * (0.15 * sc + 0.4 * lift(lg, t)), ky = hy + 0.5 * (ay - hy);
-        var sco = lg === 0 ? 0.85 : 0.7;
+        var sco = lg === 0 ? 0.85 : o.rScore != null ? o.rScore : 0.7;
         kps[11 + lg] = J(hx + (lg ? -2 : 2), hy, sco);
         kps[13 + lg] = J(kx, ky, sco);
         kps[15 + lg] = J(ax, ay, sco);
@@ -310,6 +311,111 @@ section('side, far leg hidden (both leg labels on the near leg), 30 fps', functi
   var out = G.detect(sim.input), ph = out.phases, keys = ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'];
   keys.forEach(function (k) { ok('hidden leg: ' + k + ' picked', ph[k] != null, ph); });
   noShared('hidden leg', ph, keys);
+});
+
+// ── several tracks in one side clip (pose-v2's frames[].trk) ──────
+// parts: [{sim, range: [t0, t1], trk}] made at the same fps and duration; a frame whose time lies in
+// a part's range shows that part's person (track trk), other frames have no pose. cutAt: the time of
+// a frame flagged as the first after a scene cut.
+function splice(parts, cutAt) {
+  var base = parts[0].sim.input, frames = [];
+  base.frames.forEach(function (f0, k) {
+    var f = { i: k, t: f0.t, dup: false, kps: null, trk: null };
+    parts.forEach(function (p) {
+      if (f0.t >= p.range[0] - 1e-9 && f0.t <= p.range[1] + 1e-9) { var src = p.sim.input.frames[k]; f.kps = src.kps; f.dup = src.dup; f.trk = p.trk; }
+    });
+    if (cutAt != null && Math.abs(f0.t - cutAt) < 1e-6) f.cut = true;
+    frames.push(f);
+  });
+  return { input: { view: base.view, meta: base.meta, frames: frames, manifest: base.manifest }, parts: parts };
+}
+function partAt(sp, f) {
+  var t = sp.input.frames[f].t;
+  return sp.parts.filter(function (p) { return t >= p.range[0] - 1e-9 && t <= p.range[1] + 1e-9; })[0] || null;
+}
+// every side pick within 1 frame of a true event of its leg, of the person shown in its frame;
+// wantTrk: the track every pick must be on (or undefined)
+function checkSpliced(name, sp, wantTrk) {
+  var out = G.detect(sp.input), ph = out.phases;
+  var spec = { l_foot: ['load', 0], r_foot: ['load', 1], l_toe: ['toe', 0], r_toe: ['toe', 1], mid: ['mid', null] };
+  Object.keys(spec).forEach(function (k) {
+    var p = ph[k] == null ? null : partAt(sp, ph[k]);
+    ok(name + ': ' + k + ' is on a posed frame', p != null, { pick: ph[k] });
+    if (!p) return;
+    if (wantTrk !== undefined) eq(name + ': ' + k + ' is on the runner\'s track', p.trk, wantTrk);
+    var leg = spec[k][1];
+    if (leg == null) {
+      var em = err(p.sim, ph[k], 'mid', [0, 1]);
+      ok(name + ': mid within 1 frame of a true mid-stance', em != null && em <= 1, { pick: ph[k], err: em });
+      return;
+    }
+    var e = err(p.sim, ph[k], spec[k][0], [leg]), eo = err(p.sim, ph[k], spec[k][0], [1 - leg]);
+    ok(name + ': ' + k + ' within 1 frame of a true ' + (leg ? 'right ' : 'left ') + spec[k][0], e != null && e <= 1, { pick: ph[k], err: e });
+    ok(name + ': ' + k + ' is the anatomical ' + (leg ? 'right' : 'left') + ' leg', e != null && eo != null && e < eo, { err: e, otherLegErr: eo });
+  });
+  noShared(name, ph, Object.keys(spec));
+  return out;
+}
+
+// A bigger person (someone running past nearer the camera) crosses the picture after the runner has
+// gone. pose-v2 ranks the bigger person first (track 0); the runner is posed in more frames. (The
+// picture is 1000 px tall here so the bigger person's feet stay in it.)
+[1, -1].forEach(function (dir) {
+  section('side, the runner then a bigger passer-by (another track), facing ' + (dir > 0 ? 'right' : 'left'), function () {
+    var a = runner({ view: 'side', facing: dir, fps: 30, dur: 3.0, seed: 71, x0: 520 });
+    var b = runner({ view: 'side', facing: -dir, fps: 30, dur: 3.0, seed: 72, sc: 240, hy0: 400, P: 0.8, t0: 0.05, x0: 760 });
+    var sp = splice([{ sim: a, range: [0, 1.7], trk: 1 }, { sim: b, range: [1.95, 2.95], trk: 0 }]);
+    sp.input.meta = { fps: 30, times: a.input.meta.times, w: W, h: 1000 };
+    var out = checkSpliced('passer-by ' + dir, sp, 1);
+    eq('passer-by ' + dir + ': the runner is the track posed in most frames', out.diag.tracks.main, 1);
+    eq('passer-by ' + dir + ': pickTrk names the runner\'s track', JSON.stringify(out.diag.pickTrk), JSON.stringify({ l_foot: 1, r_foot: 1, l_toe: 1, r_toe: 1, mid: 1 }));
+    eq('passer-by ' + dir + ': the runner\'s facing', out.diag.dir, dir);
+  });
+});
+
+// The runner passes the camera, turns out of shot and comes back the other way: pose-v2 keeps the
+// return as a second track. Each pass is read in its own direction, so every pick is on the right
+// leg whichever pass it comes from.
+[[30, 1], [60, -1]].forEach(function (c) {
+  var fps = c[0], dir = c[1];
+  section('side, out and back past the camera (two tracks, two directions), ' + fps + ' fps', function () {
+    var a = runner({ view: 'side', facing: dir, fps: fps, dur: 3.2, seed: 81 + fps });
+    var b = runner({ view: 'side', facing: -dir, fps: fps, dur: 3.2, seed: 82 + fps, t0: 0.31 });
+    var sp = splice([{ sim: a, range: [0, 1.5], trk: 0 }, { sim: b, range: [1.9, 3.2], trk: 1 }]);
+    var out = checkSpliced('out and back ' + fps, sp);
+    var fa = out.diag.facingAt;
+    eq('out and back ' + fps + ': facingAt per input frame', fa.length, sp.input.frames.length);
+    ok('out and back ' + fps + ': first pass read as facing ' + dir, sp.input.frames.every(function (f, k) { return f.t > 1.5 || fa[k] === dir; }));
+    ok('out and back ' + fps + ': return pass read as facing ' + (-dir), sp.input.frames.every(function (f, k) { return f.t < 1.9 || fa[k] === -dir; }));
+    eq('out and back ' + fps + ': the clip facing is the main track\'s', out.diag.dir, dir);
+    // the same clip with the passes as one track but a scene cut between them reads the same way
+    var cutSp = splice([{ sim: a, range: [0, 1.5] }, { sim: b, range: [1.9, 3.2] }], sp.input.frames.filter(function (f) { return f.t >= 1.9 - 1e-9; })[0].t);
+    var cut = checkSpliced('out and back ' + fps + ', cut, no tracks', cutSp);
+    ok('out and back ' + fps + ', cut, no tracks: each side of the cut in its own direction',
+      cutSp.input.frames.every(function (f, k) { return f.t > 1.5 && f.t < 1.9 || cut.diag.facingAt[k] === (f.t <= 1.5 ? dir : -dir); }));
+    // without tracks or cuts the clip is one stretch with one facing direction (as before tracks were read)
+    var oneSp = splice([{ sim: a, range: [0, 1.5] }, { sim: b, range: [1.9, 3.2] }]);
+    var one = G.detect(oneSp.input);
+    ok('out and back ' + fps + ', no tracks, no cut: one facing direction', one.diag.facingAt.every(function (v) { return v === one.diag.dir; }), one.diag.facingAt);
+  });
+});
+
+// The runner's own pass hides the right ankle (scored under the floor), so its right-leg events
+// come from a second pass of the same runner: they are used, not placed from the steps around.
+section('side, the right leg seen only on a second pass (another track)', function () {
+  var a = runner({ view: 'side', facing: 1, fps: 30, dur: 3.0, seed: 91, rScore: 0.1 });
+  var b = runner({ view: 'side', facing: 1, fps: 30, dur: 3.0, seed: 92 });
+  var sp = splice([{ sim: a, range: [0, 1.75], trk: 0 }, { sim: b, range: [2.0, 3.0], trk: 1 }]);
+  var out = G.detect(sp.input), ph = out.phases;
+  eq('second pass: the runner\'s main track', out.diag.tracks.main, 0);
+  ['r_foot', 'r_toe'].forEach(function (k) {
+    eq('second pass: ' + k + ' comes from the second pass', out.diag.pickTrk[k], 1);
+    ok('second pass: ' + k + ' was seen (has a confidence)', typeof out.diag.confidence[k] === 'number', out.diag.confidence);
+    var p = partAt(sp, ph[k]), kind = k === 'r_foot' ? 'load' : 'toe';
+    var e = p ? err(p.sim, ph[k], kind, [1]) : null;
+    ok('second pass: ' + k + ' within 1 frame of a true right ' + kind, e != null && e <= 1, { pick: ph[k], err: e });
+  });
+  eq('second pass: l_foot stays on the main track', out.diag.pickTrk.l_foot, 0);
 });
 
 section('side, duplicate frames (every 3rd picture repeated), 60 fps container', function () {

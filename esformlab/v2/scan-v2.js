@@ -51,10 +51,13 @@ var EslScanV2 = (function () {
   // ── pure helpers (node-tested) ─────────────────────────────────────────
 
   // trackClip frames -> gait-events input frames (kps as [x, y, score] arrays; no pose -> null).
+  // trk (which tracked person the pose is of) and cut (first frame after a scene cut) go along, so
+  // gait-events analyses each track on its own and keeps the picks on the runner.
   function toDetectFrames(frames) {
     return frames.map(function (f, k) {
       return {
         i: k, t: f.t, dup: !!f.dup, roi: f.roi || null,
+        trk: typeof f.trk === 'number' ? f.trk : null, cut: !!f.cut,
         kps: f.kps ? f.kps.map(function (p) { return [p.x, p.y, p.score]; }) : null
       };
     });
@@ -157,11 +160,29 @@ var EslScanV2 = (function () {
   function viewWarnings(view, poseDiag, gait, labels) {
     var name = view;
     var msgs = [];
-    if (poseDiag && poseDiag.ambiguous) {
+    var d = gait ? gait.diag || {} : {};
+    var picked = gait ? gait.phases || {} : {};
+    var keyOf = function (k) { return view === 'side' ? k : FB_KEYS[view][k]; };
+    var nameList = function (ks) { return ks.map(function (k) { return labels[keyOf(k)] || keyOf(k); }); };
+    var frameWord = function (n) { return 'frame' + (n > 1 ? 's' : ''); };
+    // Another person, or the runner on another pass or in another shot. pose-v2 warns (ambiguous)
+    // when someone overlaps the runner; gait-events reports every other track it was given and
+    // which picks landed on one (the runner's own picks are preferred, so this is rare).
+    var tr = d.tracks || null, others = [];
+    if (tr && tr.main != null) Object.keys(tr.count || {}).forEach(function (k) { if (Number(k) !== tr.main && tr.count[k] > 0) others.push(Number(k)); });
+    var onOther = others.length ? Object.keys(d.pickTrk || {}).filter(function (k) {
+      return picked[k] != null && d.pickTrk[k] != null && d.pickTrk[k] !== tr.main;
+    }) : [];
+    if (onOther.length) {
+      var on = nameList(onOther), many = on.length > 1;
+      msgs.push('The ' + name + ' clip also shows someone else or another pass, and the ' + on.join(', ') + ' ' + frameWord(on.length) +
+        ' come' + (many ? '' : 's') + ' from that part — check that ' + (many ? 'they show' : 'it shows') + ' the right runner.');
+    } else if (poseDiag && poseDiag.ambiguous) {
       msgs.push('Someone else is moving in the ' + name + ' clip — check that each ' + name + ' frame shows the right runner.');
+    } else if (others.length) {
+      msgs.push('The ' + name + ' clip also shows someone else or another pass — check that each ' + name + ' frame shows the right runner.');
     }
     if (!gait) return msgs;
-    var d = gait.diag || {};
     if (view === 'side') {
       var full = (gait.contacts || []).filter(function (c) { return c && c.strike != null && c.toeOff != null; }).length;
       if (full < 2) {
@@ -174,12 +195,10 @@ var EslScanV2 = (function () {
     }
     // A pick with no confidence was not seen in the poses: it was placed from the other steps.
     var conf = d.confidence || {};
-    var picked = gait.phases || {};
     var guessed = Object.keys(conf).filter(function (k) { return conf[k] == null && picked[k] != null; });
     if (guessed.length) {
-      var keyOf = function (k) { return view === 'side' ? k : FB_KEYS[view][k]; };
-      var names = guessed.map(function (k) { return labels[keyOf(k)] || keyOf(k); });
-      msgs.push('The scan placed the ' + names.join(', ') + ' frame' + (names.length > 1 ? 's' : '') +
+      var names = nameList(guessed);
+      msgs.push('The scan placed the ' + names.join(', ') + ' ' + frameWord(names.length) +
         ' from the steps around ' + (names.length > 1 ? 'them' : 'it') + ' — check ' + (names.length > 1 ? 'them' : 'it') + ' before you review.');
     }
     return msgs;

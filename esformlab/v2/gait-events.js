@@ -14,13 +14,16 @@
 //
 //   input = { view: 'side'|'front'|'back',
 //             meta: { fps, times, w, h }          (w, h = frame size in pixels)
-//             frames: [{ i, t, dup, kps: [[x, y, score] x17] | null }],
+//             frames: [{ i, t, dup, trk, cut, kps: [[x, y, score] x17] | null }],
 //             manifest: { view } }                (view is read from here if input.view is absent)
 //
 //   frames is every stored frame in order; i is the frame index the picks are
 //   reported in, t its time in seconds, dup true when the picture repeats the
 //   previous one (screen recordings, slow-motion exports). kps is MoveNet's 17
 //   keypoints in pixels (BlazePose's 33 are accepted too) or null when no pose.
+//   trk (optional) is pose-v2's track number of the person posed in that frame
+//   (null without a pose) and cut (optional) marks the first frame after a scene
+//   cut: each run of one track is analysed on its own (see segmentSeries).
 //
 // Nothing else is known: facing direction and which leg is near the camera are
 // inferred here. The method is purely kinematic (no learned model): the ankle's
@@ -68,14 +71,15 @@ var EslGaitEvents = (function () {
   function mid2(a, b) { return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.min(a[2], b[2])] : null; }
 
   // Time-windowed median of a series given times (null-tolerant). Used for the body scale, so a
-  // single bad pose cannot change it.
-  function medianFilterT(t, v, half) {
+  // single bad pose cannot change it. seg (optional): per-sample segment ids; a window then holds
+  // only samples of the centre sample's segment.
+  function medianFilterT(t, v, half, seg) {
     var out = new Array(v.length), lo = 0, hi = 0;
     for (var i = 0; i < v.length; i++) {
       while (t[lo] < t[i] - half - 1e-9) lo++;
       while (hi + 1 < v.length && t[hi + 1] <= t[i] + half + 1e-9) hi++;
       var w = [];
-      for (var j = lo; j <= hi; j++) if (v[j] != null) w.push(v[j]);
+      for (var j = lo; j <= hi; j++) if (v[j] != null && (!seg || seg[j] === seg[i])) w.push(v[j]);
       out[i] = w.length ? median(w) : null;
     }
     return out;
@@ -137,11 +141,15 @@ var EslGaitEvents = (function () {
   function buildSeries(frames, meta) {
     var U = uniqueFrames(frames);
     var n = U.length;
-    var S = { n: n, i: [], t: [], ok: [], hip: [], sh: [], ank: [[], []], knee: [[], []], hipL: [[], []], nose: [], ear: [[], []], trunk: [], core: [], w: meta.w, h: meta.h };
+    var S = { n: n, i: [], t: [], ok: [], has: [], trk: [], cut: [], hip: [], sh: [], ank: [[], []], knee: [[], []], hipL: [[], []],
+      nose: [], ear: [[], []], trunk: [], core: [], w: meta.w, h: meta.h };
     var q;
     for (q = 0; q < n; q++) {
       var f = U[q], k = f.kps;
       S.i.push(f.i); S.t.push(f.t);
+      S.has.push(!!k);
+      S.trk.push(typeof f.trk === 'number' && isFinite(f.trk) ? f.trk : null);
+      S.cut.push(!!f.cut);
       var ix = k && k.length === 33 ? KP33 : KP;
       var hip = k ? mid2(pt(k, ix.lHip, MINS), pt(k, ix.rHip, MINS)) : null;
       var sh = k ? mid2(pt(k, ix.lSh, MINS), pt(k, ix.rSh, MINS)) : null;
@@ -162,13 +170,20 @@ var EslGaitEvents = (function () {
       // a frame is usable when it has a pose with a hip and a shoulder centre
       S.ok.push(!!(k && hip && sh));
     }
-    // body scale: trunk length (shoulder centre to hip centre), median over +-0.25 s; held across
-    // gaps. Every distance below is in trunk lengths, so thresholds do not depend on how far the
-    // runner is from the camera or on the video resolution.
-    var tr = medianFilterT(S.t, S.trunk, 0.25);
-    var last = median(S.trunk);
-    S.scale = tr.map(function (v) { if (v != null) last = v; return v; });
-    for (q = n - 1; q >= 0; q--) { if (S.scale[q] == null) S.scale[q] = last; else last = S.scale[q]; }
+    segmentSeries(S);
+    // body scale: trunk length (shoulder centre to hip centre), median over +-0.25 s within the
+    // segment; a gap takes the segment's next value (its last one at the segment's end), a segment
+    // with no trunk at all the clip's median. Every distance below is in trunk lengths, so
+    // thresholds do not depend on how far the runner is from the camera or on the video resolution.
+    var tr = medianFilterT(S.t, S.trunk, 0.25, S.segs.length > 1 ? S.seg : null);
+    var med = median(S.trunk);
+    S.segs.forEach(function (g) {
+      var last = null, j;
+      for (j = g.a; j <= g.b; j++) if (tr[j] != null) last = tr[j];
+      if (last == null) last = med;
+      for (j = g.b; j >= g.a; j--) { if (tr[j] == null) tr[j] = last; else last = tr[j]; }
+    });
+    S.scale = tr;
     // effective frame interval: the median gap between unique frames (after duplicates are
     // dropped this is the real sampling interval, not 1/fps of the container)
     var dts = [];
@@ -176,6 +191,70 @@ var EslGaitEvents = (function () {
     S.dt = median(dts) || 1 / (meta.fps || 30);
     return S;
   }
+
+  // Segments. pose-v2 follows each person it finds as a track (frames[].trk 0, 1, ... in rank
+  // order) and flags scene cuts (frames[].cut). One clip can hold the runner and someone else, the
+  // runner's second pass (possibly the other way), or several shots of a montage. Each run of one
+  // track with no cut inside is a segment, analysed on its own: its facing direction, leg
+  // continuity, extrema, stride timing and trunk bounce never reach into another person, pass or
+  // shot. A frame without pose belongs to the segment before it. Frames without trk (callers that
+  // do not pass it) make one segment, as before tracks were read.
+  // -> sets S.seg (segment id per unique frame) and S.segs [{a, b, trk}] (first/last index, track).
+  function segmentSeries(S) {
+    var seg = [], list = [], last = null;
+    for (var q = 0; q < S.n; q++) {
+      var tk = S.has[q] ? S.trk[q] : null;
+      if (q === 0 || S.cut[q] || (tk != null && last != null && tk !== last)) list.push({ a: q, b: q, trk: tk });
+      var g = list[list.length - 1];
+      g.b = q;
+      if (g.trk == null) g.trk = tk;
+      if (tk != null) last = tk;
+      seg.push(list.length - 1);
+    }
+    S.seg = seg; S.segs = list;
+  }
+  // quadFit weights that keep a local fit inside the segment of frame q (undefined with one segment)
+  function segW(S, q) {
+    if (S.segs.length < 2) return undefined;
+    var g = S.seg[q];
+    S.segWs = S.segWs || {};
+    if (!S.segWs[g]) { var w = new Array(S.n); for (var j = 0; j < S.n; j++) w[j] = S.seg[j] === g ? 1 : 0; S.segWs[g] = w; }
+    return S.segWs[g];
+  }
+
+  // The tracks in the clip and which one is the runner. pose-v2 ranks tracks by pose quality,
+  // which favours a large, close person, so a passer-by near the camera can outrank the athlete;
+  // the runner is instead the track posed in the most frames (ties: the lower track number).
+  // Other tracks may be a second pass of the runner or someone else: their contacts and
+  // mid-stances still compete, at OTHER_TRACK x their quality, so they are picked only when the
+  // runner's own are missing or much worse. Each track's size term is measured against that
+  // track's own large frames, so a bigger person does not outrank the runner by size.
+  // -> {main: track | null, ids: [tracks with posed frames], count: {track: posed frames},
+  //     w(trk): quality factor, ref(trk): reference body scale}
+  function trackInfo(S) {
+    var cnt = {}, ids = [], main = null, q;
+    for (q = 0; q < S.n; q++) {
+      var tk = S.has[q] ? S.trk[q] : null;
+      if (tk == null) continue;
+      if (!cnt[tk]) { cnt[tk] = 0; ids.push(tk); }
+      cnt[tk]++;
+    }
+    ids.sort(function (a, b) { return a - b; });
+    ids.forEach(function (id) { if (main == null || cnt[id] > cnt[main]) main = id; });
+    var all = quantile(S.scale, 0.9), refs = {};
+    if (ids.length > 1) ids.forEach(function (id) {
+      var a = [];
+      for (q = 0; q < S.n; q++) if (S.has[q] && S.trk[q] === id) a.push(S.scale[q]);
+      refs[id] = quantile(a, 0.9);
+    });
+    return {
+      main: main, ids: ids, count: cnt,
+      w: function (tk) { return ids.length < 2 || tk == null || tk === main ? 1 : C.OTHER_TRACK; },
+      ref: function (tk) { return ids.length > 1 && tk != null && refs[tk] != null ? refs[tk] : all; }
+    };
+  }
+  // the track of the segment unique frame q belongs to
+  function trkOf(S, q) { return S.segs[S.seg[q]].trk; }
 
   // ════════════════════════════════════════════════════════════════
   //  Side view: facing, leg identity repair, stride period, events,
@@ -210,43 +289,62 @@ var EslGaitEvents = (function () {
     // (median offset 0 ms vs about 17 ms early at 0.055 s; within one frame 54 vs 53 of 63). If
     // foot-strike frames are consistently picked too early, set this back to 0.07.
     LOAD_DELAY: 0.055,     // s after tau_strike
-    EXT_HALF: 0.025        // half-window of the local quadratic used for sub-frame extremum, s (>= 1.5 frames)
+    EXT_HALF: 0.025,       // half-window of the local quadratic used for sub-frame extremum, s (>= 1.5 frames)
+    FACING_SURE: 3,        // a segment's own facing vote counts from this size up (3 confident nose frames)
+    OTHER_TRACK: 0.5,      // quality factor of contacts and mid-stances on a track other than the runner's (trackInfo)
   };
 
-  // Facing direction: +1 = runner faces image right. Votes: nose ahead of the hips, and the swing
-  // foot moving forward fast relative to the hips (swing is short and fast, stance long and slow,
-  // so the hip-relative ankle velocity is skewed toward the running direction).
-  function facing(S) {
+  // Facing vote over unique frames a..b: positive = the runner faces image right. Votes: nose ahead
+  // of the hips, and the swing foot moving forward fast relative to the hips (swing is short and
+  // fast, stance long and slow, so the hip-relative ankle velocity is skewed toward the running
+  // direction).
+  function facingVote(S, a, b) {
     var v = 0, w = 0, q;
-    for (q = 0; q < S.n; q++) {
+    for (q = a; q <= b; q++) {
       var n = S.nose[q], h = S.hip[q], sc = S.scale[q];
       if (n && h && n[2] > 0.3) v += Math.max(-1, Math.min(1, (n[0] - h[0]) / (0.3 * sc))) * n[2];
     }
     // ankle relative velocity skewness (sign of the third moment)
     var m3 = 0;
-    for (var leg = 0; leg < 2; leg++) for (q = 1; q < S.n; q++) {
-      var a = S.ank[leg][q], b = S.ank[leg][q - 1], h1 = S.hip[q], h0 = S.hip[q - 1];
-      if (!a || !b || !h1 || !h0 || a[2] < C.MIN_ANK || b[2] < C.MIN_ANK) continue;
-      var d = ((a[0] - h1[0]) - (b[0] - h0[0])) / S.scale[q] / (S.t[q] - S.t[q - 1]);
+    for (var leg = 0; leg < 2; leg++) for (q = a + 1; q <= b; q++) {
+      var A = S.ank[leg][q], B = S.ank[leg][q - 1], h1 = S.hip[q], h0 = S.hip[q - 1];
+      if (!A || !B || !h1 || !h0 || A[2] < C.MIN_ANK || B[2] < C.MIN_ANK) continue;
+      var d = ((A[0] - h1[0]) - (B[0] - h0[0])) / S.scale[q] / (S.t[q] - S.t[q - 1]);
       m3 += d * d * d; w++;
     }
     var skew = w ? m3 / w : 0;
-    // the skew vote weighs at least as much as 3 confident nose frames (10% of the clip on long
-    // clips), saturating at |skew| = 50 (trunk lengths/s)^3
-    var vote = v + (skew > 0 ? 1 : skew < 0 ? -1 : 0) * Math.max(3, 0.1 * S.n) * Math.min(1, Math.abs(skew) / 50);
-    return vote < 0 ? -1 : 1;
+    // the skew vote weighs at least as much as 3 confident nose frames (10% of the frames on long
+    // stretches), saturating at |skew| = 50 (trunk lengths/s)^3
+    return v + (skew > 0 ? 1 : skew < 0 ? -1 : 0) * Math.max(3, 0.1 * (b - a + 1)) * Math.min(1, Math.abs(skew) / 50);
+  }
+
+  // Facing direction per unique frame: +1 = the runner faces image right. Each segment (one
+  // track, no cut) takes its own vote, so a second pass the other way, or another shot, is not
+  // read backwards; a segment whose own vote is weak takes the vote of the whole clip. With one
+  // segment this is the clip's vote. -> {D: [+1|-1 per unique frame], dir: the clip's vote}
+  function sideFacing(S) {
+    var clip = facingVote(S, 0, S.n - 1), cdir = clip < 0 ? -1 : 1, D = new Array(S.n);
+    S.segs.forEach(function (g) {
+      var v = S.segs.length > 1 ? facingVote(S, g.a, g.b) : clip;
+      g.dir = Math.abs(v) >= C.FACING_SURE ? (v < 0 ? -1 : 1) : cdir;
+      for (var q = g.a; q <= g.b; q++) D[q] = g.dir;
+    });
+    return { D: D, dir: cdir };
   }
 
   // Leg identity: 2-state Viterbi over "MoveNet labels kept / swapped" with a continuity cost on the
   // hip-relative knee+ankle positions and a small prior for keeping MoveNet's own labels. In a side
   // view MoveNet often swaps left and right for a few frames when the legs cross; a leg cannot jump,
   // so the labelling that moves each leg least from frame to frame is taken. Frames found swapped
-  // are relabelled here (ankle and knee). Returns the swap count and the per-frame state
+  // are relabelled here (ankle and knee). The prior keeps whichever labels most frames carry: a
+  // clip that MoveNet labels the wrong way round from start to end stays that way (the facing
+  // direction does not change the cost). Continuity is not carried across segments (another track,
+  // pass or shot). D: facing per unique frame. Returns the swap count and the per-frame state
   // (1 = MoveNet's labels at that frame belong to the other leg).
-  function repairLegs(S, dir) {
+  function repairLegs(S, D) {
     var n = S.n, INF = 1e18, q;
     function legPos(q, leg) {
-      var h = S.hip[q], A = S.ank[leg][q], K = S.knee[leg][q], sc = S.scale[q];
+      var h = S.hip[q], A = S.ank[leg][q], K = S.knee[leg][q], sc = S.scale[q], dir = D[q];
       if (!h || !A || !K || A[2] < C.MIN_ANK) return null;
       return [dir * (A[0] - h[0]) / sc, (A[1] - h[1]) / sc, dir * (K[0] - h[0]) / sc, (K[1] - h[1]) / sc];
     }
@@ -264,7 +362,7 @@ var EslGaitEvents = (function () {
           // time is divided out so a missed frame does not look like a jump
           var tr = 0;
           var a0 = P[q - 1][r], a1 = P[q - 1][1 - r], b0 = P[q][s], b1 = P[q][1 - s];
-          if (a0 && a1 && b0 && b1) {
+          if (a0 && a1 && b0 && b1 && S.seg[q] === S.seg[q - 1]) {
             var dtq = Math.max(1, (S.t[q] - S.t[q - 1]) / S.dt);
             tr = (d2(a0, b0) + d2(a1, b1)) / dtq;
           }
@@ -298,7 +396,7 @@ var EslGaitEvents = (function () {
     for (var lagT = C.STRIDE_MIN; lagT <= C.STRIDE_MAX; lagT += S.dt / 2) {
       var lag = Math.round(lagT / S.dt), s = 0, s1 = 0, s2 = 0, cnt = 0;
       for (q = 0; q + lag < S.n; q++) {
-        if (d[q] == null || d[q + lag] == null) continue;
+        if (d[q] == null || d[q + lag] == null || S.seg[q] !== S.seg[q + lag]) continue;
         s += (d[q] - m) * (d[q + lag] - m); s1 += (d[q] - m) * (d[q] - m); s2 += (d[q + lag] - m) * (d[q + lag] - m); cnt++;
       }
       if (cnt < 8) continue;   // too few overlapping samples for a correlation
@@ -310,26 +408,28 @@ var EslGaitEvents = (function () {
     return best || 0.7;
   }
 
-  // Sub-frame extremum of v near index q (sign +1 max, -1 min): the vertex of a local quadratic,
-  // accepted only when the parabola opens the right way and the vertex is within one frame.
+  // Sub-frame extremum of v near index q (sign +1 max, -1 min): the vertex of a local quadratic
+  // (fitted inside q's segment), accepted only when the parabola opens the right way and the vertex
+  // is within one frame.
   function refineExt(S, v, q, sign) {
-    var f = quadFit(S.t, v, q, Math.max(C.EXT_HALF, 1.6 * S.dt));
+    var f = quadFit(S.t, v, q, Math.max(C.EXT_HALF, 1.6 * S.dt), segW(S, q));
     var ts = S.t[q];
     if (f && sign * f.c < 0) { var o = -f.b / (2 * f.c); if (Math.abs(o) <= S.dt) ts += o; }
     return ts;
   }
 
-  // Local extrema of v: a sample that is the strict extreme within +-half seconds (ties go to the
-  // earlier sample) with at least one sample on each side (an extremum at a gap or clip edge may be
-  // a cut-off slope, not a turning point).
+  // Local extrema of v: a sample that is the extreme within +-half seconds of its segment, with at
+  // least one sample on each side (an extremum at a gap, a segment edge or the clip edge may be a
+  // cut-off slope, not a turning point). Of equal samples the later one wins: an earlier sample
+  // must be beaten (>), a later one only equalled (>=), to rule the sample out.
   function extrema(S, v, sign, half) {
     var out = [];
     for (var q = 0; q < S.n; q++) {
       if (v[q] == null) continue;
-      var ok = true, nl = 0, nr = 0, k;
-      for (k = q - 1; k >= 0 && S.t[q] - S.t[k] <= half; k--) if (v[k] != null) { nl++; if (sign * v[k] > sign * v[q]) { ok = false; break; } }
+      var ok = true, nl = 0, nr = 0, k, g = S.seg[q];
+      for (k = q - 1; k >= 0 && S.seg[k] === g && S.t[q] - S.t[k] <= half; k--) if (v[k] != null) { nl++; if (sign * v[k] > sign * v[q]) { ok = false; break; } }
       if (!ok) continue;
-      for (k = q + 1; k < S.n && S.t[k] - S.t[q] <= half; k++) if (v[k] != null) { nr++; if (sign * v[k] >= sign * v[q]) { ok = false; break; } }
+      for (k = q + 1; k < S.n && S.seg[k] === g && S.t[k] - S.t[q] <= half; k++) if (v[k] != null) { nr++; if (sign * v[k] >= sign * v[q]) { ok = false; break; } }
       if (!ok || nl < 1 || nr < 1) continue;
       out.push({ q: q, ts: refineExt(S, v, q, sign), v: v[q] });
     }
@@ -349,7 +449,7 @@ var EslGaitEvents = (function () {
       }
       for (q = 1; q < S.n - 1; q++) {
         var a = rel[q - 1], b = rel[q], c = rel[q + 1];
-        if (!a || !b || !c) continue;
+        if (!a || !b || !c || S.seg[q - 1] !== S.seg[q] || S.seg[q + 1] !== S.seg[q]) continue;
         var mx = 0.5 * (a[0] + c[0]), my = 0.5 * (a[1] + c[1]);
         var dev = Math.hypot(b[0] - mx, b[1] - my), spread = Math.hypot(a[0] - c[0], a[1] - c[1]);
         if (dev > 0.5 && dev > 1.5 * spread) { S.ank[leg][q] = null; dropped++; }
@@ -361,26 +461,27 @@ var EslGaitEvents = (function () {
   // Side-view contacts. Each leg's hip-relative forward ankle position u (in trunk lengths,
   // positive = ahead of the hips in the running direction) swings between a forward maximum at
   // touchdown and a backward minimum at toe-off. A contact = a maximum (strike) paired with the next
-  // minimum (toe-off) of the same leg.
+  // minimum (toe-off) of the same leg in the same segment. Nothing else marks contact (no ground
+  // line, no foot speed): the event times are those turning points plus fixed offsets (C).
   function detectSide(S) {
-    var dir = facing(S);
-    var rep = repairLegs(S, dir);
+    var fc = sideFacing(S), D = fc.D;
+    var rep = repairLegs(S, D);
     var spikes = dropSpikes(S);
+    var T = trackInfo(S);
     var u = [[], []], sc = S.scale, leg, q, j;
     for (leg = 0; leg < 2; leg++) for (q = 0; q < S.n; q++) {
       var A = S.ank[leg][q], h = S.hip[q];
-      u[leg].push(A && h && A[2] >= C.MIN_ANK ? dir * (A[0] - h[0]) / sc[q] : null);
+      u[leg].push(A && h && A[2] >= C.MIN_ANK ? D[q] * (A[0] - h[0]) / sc[q] : null);
     }
     var P = stridePeriod(S, u);
     var contacts = [];
-    var maxScale = quantile(S.scale, 0.9);
     for (leg = 0; leg < 2; leg++) {
       // extrema at least a quarter stride apart: the forward and backward turning points of one leg
       // are about half a stride apart, so a quarter-stride window keeps one of each per swing
       var mx = extrema(S, u[leg], 1, 0.25 * P), mn = extrema(S, u[leg], -1, 0.25 * P);
       for (var k = 0; k < mx.length; k++) {
         var m = mx[k], nx = null;
-        for (j = 0; j < mn.length; j++) if (mn[j].q > m.q) { nx = mn[j]; break; }
+        for (j = 0; j < mn.length; j++) if (mn[j].q > m.q) { nx = S.seg[mn[j].q] === S.seg[m.q] ? mn[j] : null; break; }
         var c = { leg: leg, tS: m.ts + C.STRIKE_BIAS, qS: m.q, amp: null };
         // the next minimum is this contact's toe-off when it comes within 3/4 of a stride and before
         // the leg's next forward maximum (a stance is shorter than a stride; past the next maximum it
@@ -397,25 +498,36 @@ var EslGaitEvents = (function () {
       }
     }
     // quality of each contact: ankle and core keypoint confidence over the contact (+-2 frames),
-    // the runner's size in the picture (squared: a small, far runner is much less reliable), the
-    // swing amplitude relative to the clip's median (a short swing is often a mis-tracked or hidden
-    // leg; 0.7 when the contact has no toe-off to measure it) and the distance of the legs from the
-    // picture border (squared).
+    // the runner's size in the picture (squared: a small, far runner is much less reliable; against
+    // the large frames of the contact's own track), the swing amplitude relative to the clip's
+    // median (a short swing is often a mis-tracked or hidden leg; 0.7 when the contact has no
+    // toe-off to measure it), the distance of the legs from the picture border (squared), and
+    // OTHER_TRACK when the contact is not on the runner's track (trackInfo).
     var amps = contacts.map(function (c) { return c.amp; });
     var medAmp = median(amps) || 1;
     contacts.forEach(function (c) {
       var qs = [c.qS, c.qT].filter(function (v) { return v != null; });
-      var qa = Math.min.apply(null, qs), qb = Math.max.apply(null, qs);
+      var qa = Math.min.apply(null, qs), qb = Math.max.apply(null, qs), g = S.seg[qa];
       var sAnk = [], sCore = [], scl = [], edge = [];
       for (var q = Math.max(0, qa - 2); q <= Math.min(S.n - 1, qb + 2); q++) {
+        if (S.seg[q] !== g) continue;
         var A = S.ank[c.leg][q]; sAnk.push(A ? A[2] : 0); sCore.push(S.core[q]); scl.push(S.scale[q]);
         edge.push(edgeQ(S, q));
       }
-      var size = Math.min(1, (median(scl) || 0) / maxScale);
+      c.trk = trkOf(S, qa);
+      var size = Math.min(1, (median(scl) || 0) / T.ref(c.trk));
       var ampQ = c.amp != null ? Math.min(1, c.amp / medAmp) : 0.7;
-      c.quality = (mean(sAnk) || 0) * (mean(sCore) || 0) * size * size * ampQ * Math.pow(Math.min.apply(null, edge), 2);
+      c.quality = (mean(sAnk) || 0) * (mean(sCore) || 0) * size * size * ampQ * Math.pow(Math.min.apply(null, edge), 2) * T.w(c.trk);
     });
-    return { dir: dir, swaps: rep.swaps, swapState: rep.st, spikes: spikes, P: P, contacts: contacts };
+    return { dir: mainFacing(S, T, D, fc.dir), D: D, T: T, swaps: rep.swaps, swapState: rep.st, spikes: spikes, P: P, contacts: contacts };
+  }
+
+  // The runner's facing direction for the clip: the facing most of the runner's track's posed
+  // frames have (the clip's vote when there are no tracks or it is a tie).
+  function mainFacing(S, T, D, clipDir) {
+    var v = 0;
+    for (var q = 0; q < S.n; q++) if (S.has[q] && (T.main == null || S.trk[q] === T.main)) v += D[q];
+    return v > 0 ? 1 : v < 0 ? -1 : clipDir;
   }
 
   // Full-contact instant (the reported foot strike) of a contact that starts at first contact tS and
@@ -631,15 +743,16 @@ var EslGaitEvents = (function () {
     return { fixed: fixed, flag: flag };
   }
 
-  function nearestOkQ(S, tau) {
+  // The usable (or any) unique frame nearest tau; in segment g when g is given.
+  function nearestOkQ(S, tau, g) {
     var b = null, d = 1e9;
-    for (var q = 0; q < S.n; q++) { if (!S.ok[q]) continue; var x = Math.abs(S.t[q] - tau); if (x < d) { d = x; b = q; } }
+    for (var q = 0; q < S.n; q++) { if (!S.ok[q] || (g != null && S.seg[q] !== g)) continue; var x = Math.abs(S.t[q] - tau); if (x < d) { d = x; b = q; } }
     return b;
   }
-  function nearestQ(S, tau) {
-    var b = 0, d = 1e9;
-    for (var q = 0; q < S.n; q++) { var x = Math.abs(S.t[q] - tau); if (x < d) { d = x; b = q; } }
-    return b;
+  function nearestQ(S, tau, g) {
+    var b = null, d = 1e9;
+    for (var q = 0; q < S.n; q++) { if (g != null && S.seg[q] !== g) continue; var x = Math.abs(S.t[q] - tau); if (x < d) { d = x; b = q; } }
+    return b == null ? 0 : b;
   }
 
   // Period from the autocorrelation of d between pmin and pmax seconds; the first strong peak wins
@@ -650,7 +763,7 @@ var EslGaitEvents = (function () {
     for (var lagT = pmin; lagT <= pmax; lagT += S.dt / 2) {
       var lag = Math.max(1, Math.round(lagT / S.dt)), s = 0, s1 = 0, s2 = 0, cnt = 0;
       for (var q = 0; q + lag < S.n; q++) {
-        if (d[q] == null || d[q + lag] == null) continue;
+        if (d[q] == null || d[q + lag] == null || S.seg[q] !== S.seg[q + lag]) continue;
         s += (d[q] - m) * (d[q + lag] - m); s1 += (d[q] - m) * (d[q] - m); s2 += (d[q + lag] - m) * (d[q + lag] - m); cnt++;
       }
       if (cnt < 6) continue;
@@ -661,8 +774,12 @@ var EslGaitEvents = (function () {
     return best || 0.7;
   }
 
+  // Every window below (detrending, the maxima, leg evidence, pose quality, regularity) stays
+  // inside one segment, and the left/right alternation is counted per segment: another person,
+  // pass or shot neither bounces with the runner nor keeps their step count.
   function detectFrontBack(S, view) {
     var mir = fixMirror(S, view);
+    var T = trackInfo(S);
     var n = S.n, q, k, leg;
     // trunk centre height (hips + shoulders), and per-leg ankle depth below the hips, in trunk lengths
     var cy = [], e = [[], []];
@@ -686,14 +803,14 @@ var EslGaitEvents = (function () {
     for (q = 0; q < n; q++) {
       if (cy[q] == null) { r[q] = null; continue; }
       var idx = [];
-      for (k = q; k >= 0 && S.t[q] - S.t[k] <= 0.5 * step; k--) idx.push(k);
-      for (k = q + 1; k < n && S.t[k] - S.t[q] <= 0.5 * step; k++) idx.push(k);
+      for (k = q; k >= 0 && S.seg[k] === S.seg[q] && S.t[q] - S.t[k] <= 0.5 * step; k--) idx.push(k);
+      for (k = q + 1; k < n && S.seg[k] === S.seg[q] && S.t[k] - S.t[q] <= 0.5 * step; k++) idx.push(k);
       var lf = lineFit(S.t, cy, idx, S.t[q]);
       r[q] = lf ? (cy[q] - lf.a) / S.scale[q] : null;
     }
     // light smoothing (3-point mean)
     var rs = r.map(function (v, q) {
-      var w = [r[q - 1], v, r[q + 1]].filter(function (x) { return x != null; });
+      var w = [S.seg[q - 1] === S.seg[q] ? r[q - 1] : null, v, S.seg[q + 1] === S.seg[q] ? r[q + 1] : null].filter(function (x) { return x != null; });
       return v == null ? null : w.reduce(function (a, b) { return a + b; }, 0) / w.length;
     });
     // mid-stance instants: maxima of the detrended height (image y grows downward = body lowest)
@@ -706,63 +823,65 @@ var EslGaitEvents = (function () {
     var reach = 0.2 * step, span = Math.max(0.35 * step, reach + S.dt);
     for (q = 0; q < n; q++) {
       if (rs[q] == null) continue;
-      var ok = true, tl = S.t[q], tr = S.t[q];
-      for (k = q - 1; k >= 0 && S.t[q] - S.t[k] <= span; k--) if (rs[k] != null) { tl = S.t[k]; if (rs[k] > rs[q]) { ok = false; break; } }
+      var ok = true, tl = S.t[q], tr = S.t[q], g = S.seg[q];
+      for (k = q - 1; k >= 0 && S.seg[k] === g && S.t[q] - S.t[k] <= span; k--) if (rs[k] != null) { tl = S.t[k]; if (rs[k] > rs[q]) { ok = false; break; } }
       if (!ok) continue;
-      for (k = q + 1; k < n && S.t[k] - S.t[q] <= span; k++) if (rs[k] != null) { tr = S.t[k]; if (rs[k] >= rs[q]) { ok = false; break; } }
+      for (k = q + 1; k < n && S.seg[k] === g && S.t[k] - S.t[q] <= span; k++) if (rs[k] != null) { tr = S.t[k]; if (rs[k] >= rs[q]) { ok = false; break; } }
       if (!ok || S.t[q] - tl < reach || tr - S.t[q] < reach) continue;
       // sub-frame instant from a local quadratic, accepted within a quarter step
-      var f = quadFit(S.t, rs, q, Math.max(1.6 * S.dt, 0.15 * step));
+      var f = quadFit(S.t, rs, q, Math.max(1.6 * S.dt, 0.15 * step), segW(S, q));
       var tau = S.t[q];
       if (f && f.c < 0) { var o = -f.b / (2 * f.c); if (Math.abs(o) <= 0.25 * step) tau += o; }
       // leg evidence: which ankle is further below the hips around tau
       var ev = 0, ew = 0;
-      for (k = 0; k < n; k++) if (Math.abs(S.t[k] - tau) <= 0.15 * step && dif[k] != null) { ev += dif[k]; ew++; }
-      mids.push({ q: q, tau: tau, ev: ew ? ev / ew : 0, amp: rs[q] });
+      for (k = 0; k < n; k++) if (S.seg[k] === g && Math.abs(S.t[k] - tau) <= 0.15 * step && dif[k] != null) { ev += dif[k]; ew++; }
+      mids.push({ q: q, g: g, tau: tau, ev: ew ? ev / ew : 0, amp: rs[q] });
     }
     // alternation: parity of each mid-stance on a step grid; choose the parity that agrees best
     var picks = { l: null, r: null }, conf = { l: null, r: null };
     if (mids.length) {
       // step index counted incrementally (a missed instant adds one step), so a slightly wrong
-      // period cannot drift the parity over a long clip
-      var vote = 0;
+      // period cannot drift the parity over a long clip; the count restarts in each segment
+      var vote = {};
       mids.forEach(function (m, j) {
-        m.k = j ? mids[j - 1].k + Math.max(1, Math.round((m.tau - mids[j - 1].tau) / step)) : 0;
+        var p = j ? mids[j - 1] : null;
+        m.k = p && p.g === m.g ? p.k + Math.max(1, Math.round((m.tau - p.tau) / step)) : 0;
         // each instant votes with its own leg evidence, saturating at 0.3 trunk lengths
-        vote += (m.k % 2 === 0 ? 1 : -1) * Math.max(-1, Math.min(1, m.ev / 0.3));
+        vote[m.g] = (vote[m.g] || 0) + (m.k % 2 === 0 ? 1 : -1) * Math.max(-1, Math.min(1, m.ev / 0.3));
       });
       mids.forEach(function (m) {
         var even = m.k % 2 === 0;
-        m.leg = (even === (vote >= 0)) ? 0 : 1;
+        m.leg = (even === (vote[m.g] >= 0)) ? 0 : 1;
         // agreement of this instant's own evidence with the alternation
         m.agree = (m.leg === 0 ? 1 : -1) * m.ev;
       });
       var cand = [[], []];
-      var maxScale = quantile(S.scale, 0.9);
       mids.forEach(function (m) {
-        var q = nearestOkQ(S, m.tau); if (q == null) q = nearestQ(S, m.tau);
+        var q = nearestOkQ(S, m.tau, m.g); if (q == null) q = nearestQ(S, m.tau, m.g);
         // pose quality over the step around the instant: both ankles, the core, the picture edge
         var cf = [], edge = 1;
         for (var k = 0; k < n; k++) {
-          if (Math.abs(S.t[k] - m.tau) > 0.3 * step) continue;
+          if (S.seg[k] !== m.g || Math.abs(S.t[k] - m.tau) > 0.3 * step) continue;
           var a0 = S.ank[0][k], a1 = S.ank[1][k];
           cf.push(Math.min(a0 ? a0[2] : 0, a1 ? a1[2] : 0) * S.core[k]);
           edge = Math.min(edge, edgeQ(S, k));
         }
-        // runner size relative to the clip's large frames (a far runner is less reliable)
-        var size = Math.min(1, S.scale[q] / (0.75 * maxScale));
+        // runner size relative to the large frames of the instant's track (a far runner is less
+        // reliable), and OTHER_TRACK off the runner's track (trackInfo)
+        var tk = S.segs[m.g].trk;
+        var size = Math.min(1, S.scale[q] / (0.75 * T.ref(tk)));
         // steady running: the neighbouring mid-stances are one step away (irregular = start-up,
         // turning, or a spurious instant)
         var reg = 1, j = mids.indexOf(m);
         [mids[j - 1], mids[j + 1]].forEach(function (o) {
-          if (!o) { reg *= 0.8; return; }
+          if (!o || o.g !== m.g) { reg *= 0.8; return; }
           var dv = (Math.abs(o.tau - m.tau) - step) / (0.15 * step);
           reg *= Math.max(0.2, Math.exp(-0.5 * dv * dv));
         });
         m.reg = reg;
         // score: confidence x size x edge x regularity, x0.3 when the instant's own evidence
         // disagrees with the alternation, less up to 30% for a frame far from the instant
-        var sc = (mean(cf) || 0) * size * edge * reg * (m.agree > 0 ? 1 : 0.3) * (1 - 0.3 * Math.min(1, Math.abs(S.t[q] - m.tau) / S.dt));
+        var sc = (mean(cf) || 0) * size * edge * reg * (m.agree > 0 ? 1 : 0.3) * (1 - 0.3 * Math.min(1, Math.abs(S.t[q] - m.tau) / S.dt)) * T.w(tk);
         m.score = sc;
         if (sc > -1e9) cand[m.leg].push({ q: q, s: sc });
       });
@@ -812,7 +931,7 @@ var EslGaitEvents = (function () {
       var qm = S.i.indexOf(picks[mv]);
       picks[mv] = S.i[nearestFree(S, qm, used, true)]; conf[mv] = null;
     }
-    return { phases: picks, contacts: [], P: P, mirrored: mir.fixed, mirrorFlag: mir.flag, mids: mids.length, confidence: conf };
+    return { phases: picks, contacts: [], P: P, mirrored: mir.fixed, mirrorFlag: mir.flag, mids: mids.length, confidence: conf, T: T };
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -822,13 +941,29 @@ var EslGaitEvents = (function () {
   // Per unique frame flags -> one boolean per input frame position. A duplicate frame repeats the
   // previous picture, so it takes that picture's flag.
   function perInputFrame(frames, flags) {
+    return perInputValue(frames, flags).map(function (v) { return !!v; });
+  }
+  // Per unique frame values -> one value per input frame position (a duplicate takes the value of
+  // the picture it repeats).
+  function perInputValue(frames, vals) {
     var out = [], q = -1;
     for (var k = 0; k < frames.length; k++) {
       if (!frames[k].dup) q++;
-      out.push(!!flags[Math.max(0, q)]);
+      out.push(vals[Math.max(0, q)]);
     }
     return out;
   }
+  // The track of each pick's frame: {key: track | null}.
+  function pickTracks(S, phases) {
+    var o = {};
+    Object.keys(phases).forEach(function (key) {
+      var q = phases[key] == null ? -1 : S.i.indexOf(phases[key]);
+      o[key] = q < 0 ? null : trkOf(S, q);
+    });
+    return o;
+  }
+  // The tracks for diag: {main, count: {track: posed frames}} (main null without tracks).
+  function trackDiag(T) { return { main: T.main, count: T.count }; }
 
   function detect(input) {
     var view = input.view || (input.manifest && input.manifest.view);
@@ -838,16 +973,20 @@ var EslGaitEvents = (function () {
     if (!S.n) {
       // nothing to work on: every phase is missing
       return { phases: view === 'side' ? { l_foot: null, r_foot: null, l_toe: null, r_toe: null, mid: null } : { l: null, r: null },
-        contacts: [], diag: { view: view, legSwap: perInputFrame(frames, []), confidence: {}, facing: null } };
+        contacts: [], diag: { view: view, legSwap: perInputFrame(frames, []), confidence: {}, facing: null,
+          dir: null, facingAt: perInputValue(frames, []), tracks: { main: null, count: {} }, pickTrk: {} } };
     }
     if (view === 'side') {
       var res = detectSide(S);
       var out = pickSide(S, res);
       return { phases: out.phases, contacts: out.contacts, diag: {
         view: view,
-        facing: res.dir > 0 ? 'right' : 'left',   // image direction the runner faces
-        dir: res.dir, swaps: res.swaps, spikes: res.spikes, P: res.P,
+        facing: res.dir > 0 ? 'right' : 'left',   // image direction the runner (main track) faces
+        dir: res.dir,                             // +1 = moving toward image +x (gait-engine's dir)
+        facingAt: perInputValue(frames, res.D),   // the same, per input frame (each segment its own)
+        swaps: res.swaps, spikes: res.spikes, P: res.P,
         legSwap: perInputFrame(frames, res.swapState),
+        tracks: trackDiag(res.T), pickTrk: pickTracks(S, out.phases),
         confidence: out.confidence
       } };
     }
@@ -855,11 +994,13 @@ var EslGaitEvents = (function () {
     return { phases: fb.phases, contacts: fb.contacts, diag: {
       view: view, facing: view === 'front' ? 'toward' : 'away', P: fb.P, mirrored: fb.mirrored, mids: fb.mids,
       legSwap: perInputFrame(frames, fb.mirrorFlag),
+      tracks: trackDiag(fb.T), pickTrk: pickTracks(S, fb.phases),
       confidence: fb.confidence
     } };
   }
 
-  return { detect: detect, _core: { buildSeries: buildSeries, frameAt: frameAt, C: C, FB: FB } };
+  return { detect: detect, _core: { buildSeries: buildSeries, frameAt: frameAt, facingVote: facingVote, sideFacing: sideFacing,
+    trackInfo: trackInfo, C: C, FB: FB } };
 })();
 
 if (typeof module !== 'undefined') module.exports = EslGaitEvents;
