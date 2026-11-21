@@ -201,6 +201,15 @@ var EslScanV2 = (function () {
       msgs.push('The scan placed the ' + names.join(', ') + ' ' + frameWord(names.length) +
         ' from the steps around ' + (names.length > 1 ? 'them' : 'it') + ' — check ' + (names.length > 1 ? 'them' : 'it') + ' before you review.');
     }
+    // A hidden far leg: these picks may be the other leg's events (gait-events twinPicks).
+    var hid = d.legsCoincide;
+    if (view === 'side' && hid && hid.keys && hid.keys.length) {
+      var hk = hid.keys.filter(function (k) { return picked[k] != null; }), hn = nameList(hk);
+      if (hn.length) {
+        msgs.push('The scan could not tell the legs apart in the side clip (the far leg looks hidden), so the ' + hn.join(', ') + ' ' +
+          frameWord(hn.length) + ' may show the ' + (hid.leg === 'right' ? 'left' : 'right') + ' leg — check ' + (hn.length > 1 ? 'them' : 'it') + ' before you review.');
+      }
+    }
     return msgs;
   }
 

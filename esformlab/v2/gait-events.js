@@ -292,6 +292,15 @@ var EslGaitEvents = (function () {
     EXT_HALF: 0.025,       // half-window of the local quadratic used for sub-frame extremum, s (>= 1.5 frames)
     FACING_SURE: 3,        // a segment's own facing vote counts from this size up (3 confident nose frames)
     OTHER_TRACK: 0.5,      // quality factor of contacts and mid-stances on a track other than the runner's (trackInfo)
+    // A hidden far leg: where MoveNet puts both legs' labels on the near leg, the two legs' contacts
+    // coincide, and the pick of one of them is a contact of the other leg. A contact has a twin when
+    // the other leg has a contact in the same segment less than COINCIDE_T strides (at most
+    // COINCIDE_MAX s) away, by first contact or else by toe-off: real legs alternate half a stride
+    // apart. The confidence of a foot-strike or toe-off pick whose contact has a twin is multiplied
+    // by COINCIDE_CONF (see detect: when both legs have such picks, only the weaker leg's).
+    COINCIDE_T: 0.15,
+    COINCIDE_MAX: 0.1,
+    COINCIDE_CONF: 0.25
   };
 
   // Facing vote over unique frames a..b: positive = the runner faces image right. Votes: nose ahead
@@ -519,7 +528,8 @@ var EslGaitEvents = (function () {
       var ampQ = c.amp != null ? Math.min(1, c.amp / medAmp) : 0.7;
       c.quality = (mean(sAnk) || 0) * (mean(sCore) || 0) * size * size * ampQ * Math.pow(Math.min.apply(null, edge), 2) * T.w(c.trk);
     });
-    return { dir: mainFacing(S, T, D, fc.dir), D: D, T: T, swaps: rep.swaps, swapState: rep.st, spikes: spikes, P: P, contacts: contacts };
+    return { dir: mainFacing(S, T, D, fc.dir), D: D, T: T, swaps: rep.swaps, swapState: rep.st, spikes: spikes, P: P, contacts: contacts,
+      coincide: coincidence(S, contacts, P) };
   }
 
   // The runner's facing direction for the clip: the facing most of the runner's track's posed
@@ -528,6 +538,23 @@ var EslGaitEvents = (function () {
     var v = 0;
     for (var q = 0; q < S.n; q++) if (S.has[q] && (T.main == null || S.trk[q] === T.main)) v += D[q];
     return v > 0 ? 1 : v < 0 ? -1 : clipDir;
+  }
+
+  // Twins: marks each contact whose leg-mate it cannot be told apart from (a hidden far leg whose
+  // labels MoveNet put on the near leg; see C.COINCIDE_T). -> the share of all contacts with a
+  // twin (diagnostic only); sets c.twin on each contact.
+  function coincidence(S, contacts, P) {
+    var thr = Math.min(C.COINCIDE_T * P, C.COINCIDE_MAX), m = 0;
+    contacts.forEach(function (c) {
+      var q = c.qS != null ? c.qS : c.qT;
+      c.twin = contacts.some(function (o) {
+        if (o.leg === c.leg || S.seg[o.qS != null ? o.qS : o.qT] !== S.seg[q]) return false;
+        if (c.tS != null && o.tS != null) return Math.abs(o.tS - c.tS) < thr;
+        return c.tT != null && o.tT != null && Math.abs(o.tT - c.tT) < thr;
+      });
+      if (c.twin) m++;
+    });
+    return contacts.length ? m / contacts.length : 0;
   }
 
   // Full-contact instant (the reported foot strike) of a contact that starts at first contact tS and
@@ -599,6 +626,7 @@ var EslGaitEvents = (function () {
   function pickSide(S, res) {
     var ph = { l_foot: null, r_foot: null, l_toe: null, r_toe: null, mid: null };
     var conf = { l_foot: null, r_foot: null, l_toe: null, r_toe: null, mid: null };
+    var from = {};   // phase key -> the contact its observed pick came from
     var contacts = [], k;
     // the foot-strike (load) frame of a contact: the picture nearest its loading instant, never
     // before its first-contact picture
@@ -623,7 +651,7 @@ var EslGaitEvents = (function () {
         var tau = kind === 'load' ? c.tL : c.tT; if (tau == null) return;
         var q = kind === 'load' ? loadQ(c) : frameAt(S, tau, kind);
         var s = c.quality * timing(tau, q, kind === 'load');
-        if (s > -1) out.push({ f: S.i[q], s: s });
+        if (s > -1) out.push({ f: S.i[q], s: s, c: c });
       });
       return ranked(out);
     }
@@ -649,7 +677,7 @@ var EslGaitEvents = (function () {
       for (var j = 0; j < cand[key].length; j++) {
         var f = cand[key][j].f;
         if (taken[f]) continue;
-        ph[key] = f; conf[key] = cand[key][j].s; taken[f] = true; return;
+        ph[key] = f; conf[key] = cand[key][j].s; from[key] = cand[key][j].c; taken[f] = true; return;
       }
     });
     // never give up. A missing event is derived from the events found: the same event of the other
@@ -706,7 +734,7 @@ var EslGaitEvents = (function () {
       }
       used[f] = true;
     });
-    return { phases: ph, contacts: contacts, confidence: conf };
+    return { phases: ph, contacts: contacts, confidence: conf, from: from };
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -962,6 +990,23 @@ var EslGaitEvents = (function () {
     });
     return o;
   }
+  // A hidden far leg (C.COINCIDE_T): the foot-strike and toe-off picks made from a contact with a
+  // twin on the other leg may show the other leg. When both legs have such picks, the weaker leg's
+  // (lower summed confidence; the right on a tie) are the suspect ones: MoveNet scores the labels
+  // it puts on the wrong leg lower. Their confidence is multiplied by COINCIDE_CONF.
+  // -> {leg: 'left'|'right', keys: [phase keys]} or null.
+  function twinPicks(out) {
+    var by = { left: [], right: [] }, sum = { left: 0, right: 0 };
+    ['l_foot', 'l_toe', 'r_foot', 'r_toe'].forEach(function (k) {
+      var c = out.from[k], leg = k.charAt(0) === 'l' ? 'left' : 'right';
+      if (typeof out.confidence[k] === 'number') sum[leg] += out.confidence[k];
+      if (c && c.twin) by[leg].push(k);
+    });
+    var leg = by.left.length && by.right.length ? (sum.right <= sum.left ? 'right' : 'left') : by.left.length ? 'left' : by.right.length ? 'right' : null;
+    if (!leg) return null;
+    by[leg].forEach(function (k) { out.confidence[k] *= C.COINCIDE_CONF; });
+    return { leg: leg, keys: by[leg] };
+  }
   // The tracks for diag: {main, count: {track: posed frames}} (main null without tracks).
   function trackDiag(T) { return { main: T.main, count: T.count }; }
 
@@ -974,11 +1019,12 @@ var EslGaitEvents = (function () {
       // nothing to work on: every phase is missing
       return { phases: view === 'side' ? { l_foot: null, r_foot: null, l_toe: null, r_toe: null, mid: null } : { l: null, r: null },
         contacts: [], diag: { view: view, legSwap: perInputFrame(frames, []), confidence: {}, facing: null,
-          dir: null, facingAt: perInputValue(frames, []), tracks: { main: null, count: {} }, pickTrk: {} } };
+          dir: null, facingAt: perInputValue(frames, []), tracks: { main: null, count: {} }, pickTrk: {}, legsCoincide: null } };
     }
     if (view === 'side') {
       var res = detectSide(S);
       var out = pickSide(S, res);
+      var hidden = twinPicks(out);
       return { phases: out.phases, contacts: out.contacts, diag: {
         view: view,
         facing: res.dir > 0 ? 'right' : 'left',   // image direction the runner (main track) faces
@@ -987,6 +1033,8 @@ var EslGaitEvents = (function () {
         swaps: res.swaps, spikes: res.spikes, P: res.P,
         legSwap: perInputFrame(frames, res.swapState),
         tracks: trackDiag(res.T), pickTrk: pickTracks(S, out.phases),
+        coincide: Math.round(res.coincide * 100) / 100,   // share of contacts with a twin on the other leg
+        legsCoincide: hidden,                     // {leg: 'left'|'right', keys: [...]} or null (twinPicks)
         confidence: out.confidence
       } };
     }

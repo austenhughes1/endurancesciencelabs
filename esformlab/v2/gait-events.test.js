@@ -193,6 +193,7 @@ function checkSide(name, sim) {
   ok(name + ': mid within 1 frame of a true mid-stance', em != null && em <= 1, { pick: ph.mid, err: em });
   noShared(name, ph, keys);
   noDupPick(name, sim, ph, keys);
+  eq(name + ': no hidden-leg flag', out.diag.legsCoincide, null);
   return out;
 }
 // Foot strike (load onset) lies between first contact and mid-stance: each foot-strike pick sits in
@@ -304,13 +305,29 @@ section('side, 30 fps, only the ankle labels swapped for ~0.13 s', function () {
 
 // A rail or the near leg hides the far leg: MoveNet puts both legs' labels on the near leg for the
 // whole clip. Leg identity is then unknowable; the detector must still pick every phase on distinct
-// frames (the case behind the "two phases on one frame" guard).
-section('side, far leg hidden (both leg labels on the near leg), 30 fps', function () {
-  var sim = runner({ view: 'side', facing: 1, fps: 30, dur: 3.0, seed: 61 });
-  sim.input.frames.forEach(function (f) { if (f.kps) [11, 13, 15].forEach(function (j) { f.kps[j + 1] = f.kps[j].slice(); }); });
-  var out = G.detect(sim.input), ph = out.phases, keys = ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'];
-  keys.forEach(function (k) { ok('hidden leg: ' + k + ' picked', ph[k] != null, ph); });
-  noShared('hidden leg', ph, keys);
+// frames (the case behind the "two phases on one frame" guard), and it must say that the weaker
+// leg's foot strike and toe-off may show the other leg, with lowered confidence.
+[[30, 1], [60, -1]].forEach(function (c) {
+  var fps = c[0], dir = c[1];
+  section('side, far leg hidden (both leg labels on the near leg), ' + fps + ' fps, facing ' + (dir > 0 ? 'right' : 'left'), function () {
+    var sim = runner({ view: 'side', facing: dir, fps: fps, dur: 3.0, seed: 61 + fps });
+    // the far leg's labels sit on the near leg, scored lower (MoveNet is less sure of them)
+    sim.input.frames.forEach(function (f) {
+      if (f.kps) [11, 13, 15].forEach(function (j) { f.kps[j + 1] = [f.kps[j][0], f.kps[j][1], 0.6]; });
+    });
+    var out = G.detect(sim.input), ph = out.phases, keys = ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'];
+    keys.forEach(function (k) { ok('hidden leg ' + fps + ': ' + k + ' picked', ph[k] != null, ph); });
+    noShared('hidden leg ' + fps, ph, keys);
+    var h = out.diag.legsCoincide;
+    ok('hidden leg ' + fps + ': flagged', h != null, out.diag);
+    if (h) {
+      eq('hidden leg ' + fps + ': the weaker (right) leg is the suspect one', h.leg, 'right');
+      ok('hidden leg ' + fps + ': its foot strike and toe-off are named', h.keys.indexOf('r_foot') >= 0 && h.keys.indexOf('r_toe') >= 0, h);
+      ok('hidden leg ' + fps + ': their confidence is lowered below the left leg\'s',
+        out.diag.confidence.r_foot < 0.5 * out.diag.confidence.l_foot && out.diag.confidence.r_toe < 0.5 * out.diag.confidence.l_toe, out.diag.confidence);
+    }
+    ok('hidden leg ' + fps + ': most contacts have a twin', out.diag.coincide >= 0.5, out.diag.coincide);
+  });
 });
 
 // ── several tracks in one side clip (pose-v2's frames[].trk) ──────

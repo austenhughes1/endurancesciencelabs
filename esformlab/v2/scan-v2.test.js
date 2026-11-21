@@ -188,6 +188,11 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   w = C.viewWarnings('back', {}, { phases: { l: 4, r: 40 }, contacts: [], diag: { mids: 8, confidence: { l: 0.4, r: 0.3 }, tracks: two, pickTrk: { l: 1, r: 0 } } }, labels);
   eq('warn: back picks on a second track use the page names', w, ['The back clip also shows someone else or another pass, and the R mid-stance (back) frame comes from that part — check that it shows the right runner.']);
 
+  // a hidden far leg (gait-events diag.legsCoincide)
+  w = C.viewWarnings('side', {}, withTracks(allMain, { tracks: null, legsCoincide: { leg: 'right', keys: ['r_foot', 'r_toe'] } }), labels);
+  eq('warn: hidden far leg', w, ['The scan could not tell the legs apart in the side clip (the far leg looks hidden), so the R foot strike, R toe-off frames may show the left leg — check them before you review.']);
+  w = C.viewWarnings('side', {}, withTracks(allMain, { tracks: null, legsCoincide: { leg: 'left', keys: ['l_toe'] } }), labels);
+  eq('warn: hidden far leg, one pick', w, ['The scan could not tell the legs apart in the side clip (the far leg looks hidden), so the L toe-off frame may show the right leg — check it before you review.']);
 })();
 
 // ── toDetectFrames keeps the track and cut ──
