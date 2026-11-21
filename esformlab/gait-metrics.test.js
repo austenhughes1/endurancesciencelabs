@@ -135,9 +135,126 @@ function angleChecks() {
   ok('trail hip description: smaller = more extension', /smaller angle means more hip extension/.test(run('METRIC_BIO.trailHip')));
 }
 
+// ── 3. computeMetrics: side view, facing and signs ──
+var D2R = Math.PI / 180;
+// A made-up side-view runner. dir 1 = moving toward image +x. lean = forward trunk lean
+// in degrees; lFoot/rFoot = ankle offset ahead of the hip midpoint in torso heights.
+// nose/eyes/ears = keypoint scores (default confident).
+function sidePose(o) {
+  o = o || {};
+  var dir = o.dir === undefined ? 1 : o.dir, lean = o.lean === undefined ? 10 : o.lean, T = 200;
+  var hip = { x: 500, y: 600 };
+  var sh = { x: hip.x + dir * T * Math.sin(lean * D2R), y: hip.y - T * Math.cos(lean * D2R) };
+  var th = T * Math.cos(lean * D2R);
+  var head = { x: sh.x + dir * 10, y: sh.y - 60 };
+  var lOff = o.lFoot === undefined ? 0.3 : o.lFoot, rOff = o.rFoot === undefined ? -0.4 : o.rFoot;
+  var lAnX = hip.x + dir * lOff * th, rAnX = hip.x + dir * rOff * th;
+  var k = [];
+  k[0] = kp(head.x + dir * 25, head.y, o.nose);
+  k[1] = kp(head.x + dir * 15, head.y - 8, o.eyes); k[2] = kp(head.x + dir * 13, head.y - 8, o.eyes);
+  k[3] = kp(head.x - dir * 10, head.y - 4, o.ears); k[4] = kp(head.x - dir * 12, head.y - 4, o.ears);
+  k[5] = kp(sh.x - 3, sh.y); k[6] = kp(sh.x + 3, sh.y);
+  k[7] = kp(sh.x - dir * 20, sh.y + 90); k[8] = kp(sh.x + dir * 30, sh.y + 80);
+  k[9] = kp(sh.x + dir * 20, sh.y + 130); k[10] = kp(sh.x + dir * 60, sh.y + 70);
+  k[11] = kp(hip.x - 2, hip.y); k[12] = kp(hip.x + 2, hip.y);
+  k[13] = kp((hip.x + lAnX) / 2 + dir * 20, hip.y + 200); k[14] = kp((hip.x + rAnX) / 2 + dir * 20, hip.y + 200);
+  k[15] = kp(lAnX, hip.y + 420); k[16] = kp(rAnX, hip.y + 400);
+  if (o.lAnkleScore !== undefined) k[15].score = o.lAnkleScore;
+  return k;
+}
+function signs(m) { return [+m.trunk.toFixed(3), +m.lFoot.toFixed(3), +m.rFoot.toFixed(3)]; }
+function computeMetricsChecks() {
+  var R = [10, 0.3, -0.4];
+  eq('computeMetrics, facing right: + lean, + foot ahead', signs(ctx.computeMetrics(sidePose({ dir: 1 }))), R);
+  eq('computeMetrics, facing left: same signs', signs(ctx.computeMetrics(sidePose({ dir: -1 }))), R);
+  eq('computeMetrics, backward lean reads negative', +ctx.computeMetrics(sidePose({ dir: 1, lean: -4 })).trunk.toFixed(3), -4);
+  eq('computeMetrics, facing left, backward lean reads negative', +ctx.computeMetrics(sidePose({ dir: -1, lean: -4 })).trunk.toFixed(3), -4);
+  // nose missed: the eyes and ears decide
+  eq('computeMetrics, facing right, nose missed: eyes/ears decide', signs(ctx.computeMetrics(sidePose({ dir: 1, nose: 0.1 }))), R);
+  eq('computeMetrics, facing left, nose missed: eyes/ears decide', signs(ctx.computeMetrics(sidePose({ dir: -1, nose: 0.1 }))), R);
+  var oneEar = sidePose({ dir: 1, nose: 0.1 }); oneEar[2].score = 0.1; oneEar[3].score = 0.1;
+  eq('computeMetrics, one eye and the other ear only: no pair, so the default', ctx.computeMetrics(oneEar).trunk < 0, true);
+  var onePair = sidePose({ dir: 1, nose: 0.1 }); onePair[2].score = 0.1; onePair[4].score = 0.1;
+  eq('computeMetrics, one eye/ear pair is enough', signs(ctx.computeMetrics(onePair)), R);
+  // no head keypoints: the clip's facing hint, else the old default (facing left)
+  var noHead = { dir: 1, nose: 0.1, eyes: 0.1, ears: 0.1 };
+  eq('computeMetrics, facing right, no head, hint 1', signs(ctx.computeMetrics(sidePose(noHead), { facing: 1 })), R);
+  eq('computeMetrics, facing right, no head, no hint: old default flips the signs', signs(ctx.computeMetrics(sidePose(noHead))), [-10, -0.3, 0.4]);
+  eq('computeMetrics, facing right, no head, a bad hint is ignored', signs(ctx.computeMetrics(sidePose(noHead), { facing: 0 })), [-10, -0.3, 0.4]);
+  eq('computeMetrics, facing left, no head, hint -1', signs(ctx.computeMetrics(sidePose({ dir: -1, nose: 0.1, eyes: 0.1, ears: 0.1 }), { facing: -1 })), R);
+  eq('computeMetrics, a confident nose beats the hint', signs(ctx.computeMetrics(sidePose({ dir: 1 }), { facing: -1 })), R);
+  eq('computeMetrics, confident eyes/ears beat the hint', signs(ctx.computeMetrics(sidePose({ dir: 1, nose: 0.1 }), { facing: -1 })), R);
+  // angles and missing keypoints
+  var k = sidePose({ dir: 1 });
+  var m = ctx.computeMetrics(k);
+  near('computeMetrics: lKnee is the hip-knee-ankle angle', m.lKnee, ctx.calcAngle(k[11], k[13], k[15]), 1e-9);
+  near('computeMetrics: rHip is the shoulder-hip-knee angle', m.rHip, ctx.calcAngle(k[6], k[12], k[14]), 1e-9);
+  near('computeMetrics: lElbow is the shoulder-elbow-wrist angle', m.lElbow, ctx.calcAngle(k[5], k[7], k[9]), 1e-9);
+  var noAnkle = ctx.computeMetrics(sidePose({ dir: 1, lAnkleScore: 0.1 }));
+  eq('computeMetrics: a low-scored ankle gives no lFoot or lKnee', ['lFoot' in noAnkle, 'lKnee' in noAnkle, 'rFoot' in noAnkle], [false, false, true]);
+  var noSh = sidePose({ dir: 1 }); noSh[6].score = 0.1;
+  m = ctx.computeMetrics(noSh);
+  eq('computeMetrics: no shoulder pair, no trunk or foot offsets', ['trunk' in m, 'lFoot' in m, 'lKnee' in m], [false, false, true]);
+  eq('computeMetrics: empty pose gives {}', JSON.stringify(ctx.computeMetrics([])), '{}');
+
+  // End to end: a right-facing runner whose nose is missed on the foot-strike frames
+  // (cap brim) keeps the right torso grade when the clip's facing is known.
+  function phasesFrom(hints) {
+    var p = {};
+    ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'].forEach(function (pk) {
+      var kps = sidePose({ dir: 1, lean: 12.5, lFoot: 0.05, rFoot: 0.05, nose: /_foot$/.test(pk) ? 0.1 : 0.9, eyes: 0.1, ears: 0.1 });
+      var mm = ctx.computeMetrics(kps, hints);
+      ctx.addFunctionalMetrics(mm, pk, kps);
+      p[pk] = { metrics: mm, sideView: true };
+    });
+    return p;
+  }
+  sex(null); ranges({});
+  ctx.phases = phasesFrom({ facing: 1 });
+  var iss = ctx.detectIssues();
+  eq('computeMetrics -> detectIssues, nose missed, hint: torso clear', iss.torsoPosition.detected, false);
+  ctx.phases = phasesFrom(undefined);
+  iss = ctx.detectIssues();
+  eq('computeMetrics -> detectIssues, nose missed, no hint: the old flip (too upright)', [iss.torsoPosition.detected, iss.torsoPosition.cueKey], [true, 'torsoUpright']);
+  ctx.phases = {};
+}
+
+// ── 9. reference-data/index.html keeps copies of this maths: they must agree ──
+var REF_HTML = fs.readFileSync(path.join(__dirname, '..', 'reference-data', 'index.html'), 'utf8');
+// The source of a top-level `function name(...) {...}` in the page, by brace matching.
+function extractFn(src, name) {
+  var start = src.indexOf('\nfunction ' + name + '(');
+  if (start < 0) throw new Error('reference-data has no function ' + name);
+  var i = src.indexOf('{', start), depth = 0;
+  for (; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(start + 1, i + 1);
+  }
+  throw new Error('unbalanced function ' + name);
+}
+var refCtx = { console: console, MIN_CONF: 0.25 };
+vm.createContext(refCtx);
+['calcAngle', 'facingDir', 'computeMetrics'].forEach(function (n) {
+  vm.runInContext(extractFn(REF_HTML, n), refCtx, { filename: 'reference-data#' + n });
+});
+function refParityChecks() {
+  var poses = {
+    'facing right': sidePose({ dir: 1 }),
+    'facing left': sidePose({ dir: -1, lean: 6, lFoot: -0.1, rFoot: 0.5 }),
+    'facing right, nose missed': sidePose({ dir: 1, nose: 0.1 }),
+    'facing left, nose missed': sidePose({ dir: -1, nose: 0.1 }),
+    'facing right, no head': sidePose({ dir: 1, nose: 0.1, eyes: 0.1, ears: 0.1 })
+  };
+  Object.keys(poses).forEach(function (k) {
+    eq('reference-data computeMetrics matches, ' + k, JSON.stringify(refCtx.computeMetrics(poses[k])), JSON.stringify(ctx.computeMetrics(poses[k])));
+  });
+}
+
 try {
   rangeChecks();
   angleChecks();
+  computeMetricsChecks();
+  refParityChecks();
 } catch (e) {
   console.log('  FAIL threw: ' + (e && e.stack || e));
   process.exit(1);

@@ -70,10 +70,28 @@ function drawMiniSkeleton(ctx,kps,sx,sy){SKELETON.forEach(function(pair){var a=p
 function calcAngle(a,b,c){if(!a||!b||!c)return null;var ba={x:a.x-b.x,y:a.y-b.y},bc={x:c.x-b.x,y:c.y-b.y};var dot=ba.x*bc.x+ba.y*bc.y,mag=Math.hypot(ba.x,ba.y)*Math.hypot(bc.x,bc.y);if(!mag||!isFinite(mag))return null;return Math.acos(Math.max(-1,Math.min(1,dot/mag)))*180/Math.PI;}
 
 
-function computeMetrics(kps){
+// Which way a side-view runner faces: 1 = toward image +x (right), -1 = toward -x (left).
+// In order: the nose ahead of or behind the hip midpoint (when the nose is confident);
+// else the eyes ahead of the same-side ears (both of a pair confident; pairs summed);
+// else hints.facing (the clip's facing from the detector); else -1, the old default.
+function eflFacingDir(kps, hiM, hints){
+  var g=function(i){return (kps[i]&&kps[i].score>=MIN_CONF)?kps[i]:null;};
+  var nose=g(0);
+  if(nose) return nose.x>hiM.x?1:-1;
+  var d=0,pairs=0;
+  [[1,3],[2,4]].forEach(function(p){var eye=g(p[0]),ear=g(p[1]);if(eye&&ear){d+=eye.x-ear.x;pairs++;}});
+  if(pairs&&d!==0) return d>0?1:-1;
+  if(hints&&(hints.facing===1||hints.facing===-1)) return hints.facing;
+  return -1;
+}
+
+// Side-view metrics. hints (optional): {facing: 1|-1}, used only when the frame's own
+// head keypoints can't tell which way the runner faces (see eflFacingDir). trunk, lFoot
+// and rFoot are signed by facing: + = forward lean / ankle ahead of the hips.
+function computeMetrics(kps, hints){
   var g2=function(i){return (kps[i]&&kps[i].score>=MIN_CONF)?kps[i]:null;};var m={};
-  var lSh=g2(5),rSh=g2(6),lHi=g2(11),rHi=g2(12),lAn=g2(15),rAn=g2(16),nose=g2(0);
-  if(lSh&&rSh&&lHi&&rHi){var shM={x:(lSh.x+rSh.x)/2,y:(lSh.y+rSh.y)/2},hiM={x:(lHi.x+rHi.x)/2,y:(lHi.y+rHi.y)/2};var dir=(nose&&nose.x>hiM.x)?1:-1;var rawLean=Math.atan2(shM.x-hiM.x,hiM.y-shM.y)*180/Math.PI;m.trunk=dir*rawLean;var th=Math.abs(hiM.y-shM.y);if(lAn&&th>0)m.lFoot=dir*(lAn.x-hiM.x)/th;if(rAn&&th>0)m.rFoot=dir*(rAn.x-hiM.x)/th;}
+  var lSh=g2(5),rSh=g2(6),lHi=g2(11),rHi=g2(12),lAn=g2(15),rAn=g2(16);
+  if(lSh&&rSh&&lHi&&rHi){var shM={x:(lSh.x+rSh.x)/2,y:(lSh.y+rSh.y)/2},hiM={x:(lHi.x+rHi.x)/2,y:(lHi.y+rHi.y)/2};var dir=eflFacingDir(kps,hiM,hints);var rawLean=Math.atan2(shM.x-hiM.x,hiM.y-shM.y)*180/Math.PI;m.trunk=dir*rawLean;var th=Math.abs(hiM.y-shM.y);if(lAn&&th>0)m.lFoot=dir*(lAn.x-hiM.x)/th;if(rAn&&th>0)m.rFoot=dir*(rAn.x-hiM.x)/th;}
   var lKnA=calcAngle(g2(11),g2(13),g2(15));if(lKnA!==null)m.lKnee=lKnA;var rKnA=calcAngle(g2(12),g2(14),g2(16));if(rKnA!==null)m.rKnee=rKnA;
   var lHiA=calcAngle(g2(5),g2(11),g2(13));if(lHiA!==null)m.lHip=lHiA;var rHiA=calcAngle(g2(6),g2(12),g2(14));if(rHiA!==null)m.rHip=rHiA;
   var lElA=calcAngle(g2(5),g2(7),g2(9));if(lElA!==null)m.lElbow=lElA;var rElA=calcAngle(g2(6),g2(8),g2(10));if(rElA!==null)m.rElbow=rElA;
