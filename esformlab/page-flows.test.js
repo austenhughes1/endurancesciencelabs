@@ -134,8 +134,8 @@ function strikePose(dx) {
 }
 // A front-view runner standing on the leg labelled LEFT (its ankle lower), hips level.
 function frontPose() {
-  return pose([[300, 100], [292, 92], [308, 92], [284, 96], [316, 96], [260, 150], [340, 150], [250, 210], [350, 210], [255, 260], [345, 260],
-    [275, 300], [325, 300], [278, 400], [322, 380], [280, 500], [320, 460]]);
+  return pose([[300, 100], [292, 92], [308, 92], [284, 96], [316, 96], [250, 150], [350, 150], [240, 210], [360, 210], [245, 260], [355, 260],
+    [270, 300], [330, 300], [274, 400], [326, 380], [276, 500], [324, 460]]);
 }
 function swapChecks() {
   load(['EFL_LR_PAIRS', 'EFL_MIRROR_PHASE', 'EFL_FRAME_FIELDS', 'eflClipSwapped', 'eflRelabelLR', 'eflClipPose', 'eflSwapClipFrames',
@@ -275,9 +275,26 @@ function swapChecks() {
   delete ctx.esLabs;
 }
 
+// ── 4. v1 scan: the wrong-view warning from most poses, not the first ──
+function majorityChecks() {
+  load(['eflMostNotSide']);
+  var side = strikePose(), front = frontPose();
+  ok('made-up poses: side reads as side, front as front', ctx.isSideView(side) && !ctx.isSideView(front));
+  eq('majority: no poses, no warning', [ctx.eflMostNotSide([]), ctx.eflMostNotSide(null)], [false, false]);
+  eq('majority: a side clip that opens facing the camera does not warn', ctx.eflMostNotSide([front, front, side, side, side, side, side]), false);
+  eq('majority: half front/back does not warn', ctx.eflMostNotSide([front, side]), false);
+  eq('majority: most poses front/back warns', ctx.eflMostNotSide([side, front, front]), true);
+  eq('majority: missing poses are not counted', ctx.eflMostNotSide([null, front, undefined]), true);
+  var v1 = body('autoScanAll');
+  ok('v1 scan: no first-pose test any more', v1.indexOf('posesFound===1') === -1);
+  ok('v1 scan: warns from the body-scale-filtered samples', /eflMostNotSide\(samples\.map/.test(v1) && v1.indexOf('filterByBodyScale') < v1.indexOf('eflMostNotSide('));
+  ok('v1 scan: the warning says "most"', v1.indexOf('Most of the side clip\\u2019s poses look front- or back-facing') !== -1);
+}
+
 hintChecks();
 refreshChecks();
 swapChecks();
+majorityChecks();
 
 console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
 if (failures) process.exit(1);

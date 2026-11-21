@@ -1491,6 +1491,13 @@ function clearScanWarnings(){
   var box = document.getElementById('scan-warnings'); if(box) box.hidden = true;
   var list = document.getElementById('scan-warnings-list'); if(list) list.innerHTML = '';
 }
+// The v1 scan's wrong-view test: true when most of the side clip's scanned poses fail
+// isSideView. Never the first pose alone: a side clip often opens with the runner walking in
+// or turning toward the camera (reference-data's scan uses the same majority rule).
+function eflMostNotSide(kpsList){
+  var list = (kpsList || []).filter(function(k){ return !!k; });
+  return list.length > 0 && list.filter(function(k){ return !isSideView(k); }).length * 2 > list.length;
+}
 function pushScanWarning(msg){
   scanWarnings.push(msg);
   var live = document.getElementById('scan-warn-live');
@@ -1621,9 +1628,6 @@ async function autoScanAll(){
     var poses=null;try{poses=await sideScanDet.estimatePoses(sc);}catch(e){}
     if(!poses||!poses.length)continue;
     posesFound++;
-    if(posesFound===1 && !isSideView(poses[0].keypoints)){
-      pushScanWarning('The side clip\u2019s first poses look front- or back-facing \u2014 side-view angles need a dead-on side view.');
-    }
     var kps=poses[0].keypoints;
     drawMiniSkeleton(sctx,kps,1,1); // poses were estimated on sc itself
     var g=function(idx){return (kps[idx]&&kps[idx].score>=MIN_CONF)?kps[idx]:null;};
@@ -1662,6 +1666,9 @@ async function autoScanAll(){
     samples = samples.filter(function(s){return s.scale!=null && s.scale >= thresh;});
     console.log('[scale filter] side: kept',samples.length,'of',before,'(threshold',thresh.toFixed(1)+'px, median',med.toFixed(1)+'px)');
   })();
+  if(eflMostNotSide(samples.map(function(s){return s.kps;}))){
+    pushScanWarning('Most of the side clip\u2019s poses look front- or back-facing \u2014 side-view angles need a dead-on side view.');
+  }
 
   // Detect side phases
   try{findPhases(samples,sideDur);}catch(e){console.error('findPhases:',e);}
