@@ -15,8 +15,11 @@
 //                 time, detected: true, kps: that frame's pose}. Everything the
 //                 user sees (stages, bar shares, step text, phase list, warnings,
 //                 phone cool-downs and TF scope, diag line, summary bar, cards,
-//                 tour, cancel) is v1's. Without a front clip only the side and
-//                 back clips are scanned and the front phases are left out.
+//                 tour, cancel) is v1's, except the side clip's wrong-view
+//                 warning, which goes by most of the runner's posed frames
+//                 (wrongView) instead of the first few. Without a front clip only
+//                 the side and back clips are scanned and the front phases are
+//                 left out.
 //   detector      after initModel loads Thunder, the global becomes a thin proxy.
 //                 Its estimatePoses(canvas) answers with the tracked pose of the
 //                 (clip, time) the canvas was drawn from (EslPoseV2.poseAt),
@@ -39,7 +42,11 @@
 //                 works on these labels.
 //   hints         EslScanV2.hintsFor(videoKey, t) gives the page's metric code
 //                 what the scan knows about a clip: the runner's facing in a
-//                 side clip, the camera tilt (roll) of a front/back clip.
+//                 side clip (at time t: that pass's), the camera tilt (roll) of a
+//                 front/back clip (the page's eflClipRoll over the runner's
+//                 poses: null when the camera rolls during the clip). Each clip's
+//                 hints are stored as soon as it is scanned, so the cards the
+//                 scan analyses at its end already get them.
 //
 // "No pose" behaves as before: estimatePoses resolves to [] when no runner is found
 // at that frame. A frame the tracker did not follow (a frame the user chose away
@@ -235,6 +242,8 @@ var EslScanV2 = (function () {
   // atan2(shM.x - hiM.x, hiM.y - shM.y) (image y grows downward; positive = the axis leans toward
   // image +x). Frames with both shoulders and both hips scored >= 0.3 count; repeated pictures do
   // not. trk: the runner's track (null: every track). -> degrees, or null with fewer than 10 frames.
+  // hintsOf uses it only when the page's eflClipRoll (the same median, plus the moving-camera
+  // test) is missing.
   function rollOf(frames, trk) {
     var a = [];
     (frames || []).forEach(function (f) {
@@ -252,19 +261,44 @@ var EslScanV2 = (function () {
     return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
   }
 
+  // Does the clip in the side slot look front- or back-facing? Most of the runner's posed frames
+  // (track trk; null: every track; repeated pictures not counted) fail isSide (the page's
+  // isSideView). The majority, not the first few frames: on the lab's clips the first five poses
+  // misjudged 6 of 40 side clips, the majority none, while it caught 8 of 8 front and 6 of 7 back
+  // clips put in the side slot. -> true to warn.
+  function wrongView(frames, trk, isSide) {
+    var n = 0, bad = 0;
+    (frames || []).forEach(function (f) {
+      if (!f || !f.kps || f.dup || (trk != null && f.trk !== trk)) return;
+      n++;
+      if (!isSide(f.kps)) bad++;
+    });
+    return n > 0 && bad * 2 > n;
+  }
+
   // What the page's metric code may use about a scanned clip (EslScanV2.hintsFor):
   //   side:        facing  +1 / -1 (the runner moves toward image +x / -x; gait-engine's dir), the
   //                main track's, and facingAt per stored frame (each track or pass its own);
-  //   front/back:  roll    the camera tilt (rollOf) of the runner's track.
+  //   front/back:  roll    the camera tilt of the runner's track: clipRoll (the page's eflClipRoll,
+  //                gait-engine.js) of its posed frames' keypoints, which also gives null when the
+  //                camera rolls during the clip; rollOf without it.
   // In a side view the body axis leans with the runner, so it says nothing about the camera: no
-  // roll; front/back views have no facing. gait = detect()'s result or null, frames = trackClip's.
-  function hintsOf(view, gait, frames) {
+  // roll; front/back views have no facing. gait = detect()'s result or null, frames = trackClip's,
+  // clipRoll = function(kpsList) -> degrees | null, or null.
+  function hintsOf(view, gait, frames, clipRoll) {
     var d = gait && gait.diag ? gait.diag : {};
     if (view === 'side') {
       return { facing: d.dir === 1 || d.dir === -1 ? d.dir : null, facingAt: Array.isArray(d.facingAt) ? d.facingAt : null, roll: null };
     }
     var main = d.tracks && d.tracks.main != null ? d.tracks.main : null;
-    return { facing: null, facingAt: null, roll: rollOf(frames, main) };
+    var roll;
+    if (typeof clipRoll === 'function') {
+      var kpsList = (frames || []).filter(function (f) { return f && f.kps && !f.dup && (main == null || f.trk === main); })
+        .map(function (f) { return f.kps; });
+      roll = clipRoll(kpsList);
+      if (!(typeof roll === 'number' && isFinite(roll))) roll = null;
+    } else roll = rollOf(frames, main);
+    return { facing: null, facingAt: null, roll: roll };
   }
   // hints (hintsOf) -> {facing, roll} for the stored frame at index i (i < 0: the clip's facing).
   function hintsAt(h, i) {
@@ -316,7 +350,7 @@ var EslScanV2 = (function () {
   var core = {
     SIDE_KEYS: SIDE_KEYS, FB_KEYS: FB_KEYS, LEG_PAIRS: LEG_PAIRS, ARM_PAIRS: ARM_PAIRS, toDetectFrames: toDetectFrames, legSwapAt: legSwapAt,
     relabelLegs: relabelLegs, relabelArms: relabelArms, relabelPose: relabelPose, scaleKps: scaleKps, mapPicks: mapPicks, fpsOf: fpsOf,
-    stepInfo: stepInfo, viewWarnings: viewWarnings, rollOf: rollOf, hintsOf: hintsOf, hintsAt: hintsAt,
+    stepInfo: stepInfo, viewWarnings: viewWarnings, wrongView: wrongView, rollOf: rollOf, hintsOf: hintsOf, hintsAt: hintsAt,
     poseOrSearch: poseOrSearch, waitFor: waitFor, trackPacing: trackPacing, TARGETS: TARGETS, missingTargets: missingTargets
   };
   // EslScanV2.hintsFor when v2 is not running: nothing known
@@ -329,7 +363,7 @@ var EslScanV2 = (function () {
      applyStanceFrame, showScanWarningsSummary, buildPhaseGroups, buildSummaryTable, analyzeCard, selectedSex,
      eflSyncWalkthroughLine, isViewingSaved, eflTourDone, startTour, scanInProgress, eflTfScopeOpen, tf,
      EslPoseV2, EslGaitEvents, initModel, epReanalyze, analyzePoseAtT, normalizeAndRetry, epAnalyzing, expandKey,
-     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs */
+     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs, eflClipRoll */
 
   // ?detector=v1 in the page URL keeps the previous detection (still in the main page's code) for
   // comparison: nothing is replaced.
@@ -543,7 +577,8 @@ var EslScanV2 = (function () {
     }
     var legSwap = gait && gait.diag ? gait.diag.legSwap : null;
     var armSwap = gait && gait.diag ? gait.diag.armSwap || null : null;
-    byStore.set(store, { frames: frames, diag: res.diag, gait: gait, legSwap: legSwap, armSwap: armSwap, posed: posed, hints: hintsOf(view, gait, frames) });
+    byStore.set(store, { frames: frames, diag: res.diag, gait: gait, legSwap: legSwap, armSwap: armSwap, posed: posed,
+      hints: hintsOf(view, gait, frames, typeof eflClipRoll === 'function' ? eflClipRoll : null) });
     viewWarnings(view, res.diag, gait, labelsByKey()).forEach(pushScanWarning);
     var picks = {};
     var m = gait ? mapPicks(view, gait.phases, frames) : {};
@@ -643,11 +678,10 @@ var EslScanV2 = (function () {
     var posesFound = side ? side.posed : 0;
     var N = side ? side.n : 0;
     if (side && side.posed) {
-      // the facing check, on the first posed frames (v1 looked at its first pose)
-      var first = side.res.frames.filter(function (f) { return f.kps && !f.dup; }).slice(0, 5);
-      var notSide = first.filter(function (f) { return !isSideView(f.kps); }).length;
-      if (first.length && notSide * 2 > first.length) {
-        pushScanWarning('The side clip’s first poses look front- or back-facing — side-view angles need a dead-on side view.');
+      // the facing check, on the runner's posed frames (v1 looked at its first pose)
+      var sideDiag = side.gait && side.gait.diag, sideMain = sideDiag && sideDiag.tracks ? sideDiag.tracks.main : null;
+      if (wrongView(side.res.frames, sideMain, isSideView)) {
+        pushScanWarning('Most of the side clip’s poses look front- or back-facing — side-view angles need a dead-on side view.');
       }
     }
     if (side && side.picks) {

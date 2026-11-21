@@ -97,18 +97,28 @@ crossing the midline.
 knows about the clip in that slot, for the page's metric code:
 `{facing: 1 | -1 | null, roll: degrees | null}`. `facing` (side clips) is the
 runner's direction, +1 = moving toward image +x (the same sign as gait-engine's
-`dir`); with `t` it is that of the track or pass shown at `t`. `roll` (front and
-back clips) is the camera tilt: the median, over the runner's frames with both
-shoulders and both hips scored >= 0.3, of the body axis's angle from the image
-vertical, `atan2(shM.x - hiM.x, hiM.y - shM.y)` in degrees; null with fewer than
-10 such frames. It returns `{}` under `?detector=v1`, for a slot not scanned by
-v2, and once the clip is replaced by a new upload.
+`dir`); with `t` (a card's time, or any inspector time) it is that of the track or
+pass shown at `t`. `roll` (front and back clips) is the camera tilt from the page's
+`eflClipRoll` (gait-engine.js) over the runner's posed frames: the median, over the
+frames with both shoulders and both hips scored >= 0.3, of the body axis's angle
+from the image vertical, `atan2(shM.x - hiM.x, hiM.y - shM.y)` in degrees; null with
+fewer than 10 such frames, and null when the camera rolls during the clip (a tenth
+of the frames more than 10 degrees from the median; on the lab's 15 front/back
+clips, the 2 filmed while moving). If the page lacks `eflClipRoll`, scan-v2 takes
+the same median itself, without that test. A clip's hints are stored as soon as it
+is scanned, so the cards the scan analyses at its end already get them. It returns
+`{}` under `?detector=v1`, for a slot not scanned by v2, and once the clip is
+replaced by a new upload.
 
 **User-visible differences.** The scan step text names the new stages ("finding the
 runner", "posing frame k of n"); the preview shows frames about once a second
 while posing; "Side poses" in scan details counts posed stored frames; cards
 analyse almost instantly because poses are cached; Rescan reuses the cached poses.
-New scan warnings appear when someone else moves across the runner, when the clip
+The side clip's "look front- or back-facing" warning now goes by most of the
+runner's posed frames, not the first few (on the lab's clips the first five poses
+misjudged 6 of 40 side clips; the majority none, while it caught 8 of 8 front and 6
+of 7 back clips put in the side slot); its text starts "Most of the side clip's
+poses". New scan warnings appear when someone else moves across the runner, when the clip
 also shows another person, another pass or another shot (naming the cards whose
 frames come from it, if any), when the far leg looks hidden (naming the cards that
 may show the other leg), when a clip has few strides, or when a pick was placed

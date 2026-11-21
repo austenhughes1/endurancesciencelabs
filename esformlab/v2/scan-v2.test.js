@@ -273,6 +273,32 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   var hb = C.hintsOf('back', gait, frames);
   ok('hints: back has the roll and no facing', hb.facing === null && Math.abs(hb.roll - 4) < 1e-9, hb);
   ok('hints: front/back roll without a gait result', Math.abs(C.hintsOf('front', null, frames).roll - 4) < 1e-9);
+
+  // with the page's eflClipRoll (gait-engine.js): the runner track's keypoints go to it, and a
+  // camera that rolls during the clip gives no roll at all
+  var fs = require('fs'), vm = require('vm'), ge = { console: console, document: { getElementById: function () { return null; } } };
+  vm.createContext(ge);
+  try {
+    ['gait-data.js', 'gait-engine.js'].forEach(function (f) { vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ge, { filename: f }); });
+  } catch (e) { ok('hints: gait-engine.js loads in a vm (eflClipRoll checks need it)', false, String(e && e.message || e)); }
+  ok('hints: gait-engine.js declares eflClipRoll', typeof ge.eflClipRoll === 'function');
+  if (typeof ge.eflClipRoll === 'function') {
+    var clipRoll = ge.eflClipRoll;
+    var hc = C.hintsOf('back', gait, frames, clipRoll);
+    ok('hints, eflClipRoll: a steady 4 deg tilt reads +4', hc.facing === null && Math.abs(hc.roll - 4) < 1e-9, hc);
+    var rolling = [];
+    for (i = 0; i < 20; i++) rolling.push(tilted(-15 + 1.5 * i, 0));
+    ok('hints, rollOf alone: a camera rolling -15 -> +13.5 deg still gets one clip roll', typeof C.rollOf(rolling, 0) === 'number');
+    eq('hints, eflClipRoll: a camera rolling during the clip gives no roll', C.hintsOf('front', gait, rolling, clipRoll), { facing: null, facingAt: null, roll: null });
+    var withPasser = frames.concat([tilted(40, 1), tilted(40, 1), tilted(40, 1), tilted(40, 1), tilted(40, 1)]);
+    var seen = null;
+    C.hintsOf('back', gait, withPasser, function (list) { seen = list.length; return clipRoll(list); });
+    eq('hints, eflClipRoll: only the runner track\'s posed frames are passed', seen, frames.length);
+    ok('hints, eflClipRoll: another track\'s tilt does not move the roll', Math.abs(C.hintsOf('back', gait, withPasser, clipRoll).roll - 4) < 1e-9);
+    eq('hints, eflClipRoll: fewer than 10 poses -> null', C.hintsOf('back', gait, frames.slice(0, 9), clipRoll).roll, null);
+    eq('hints, eflClipRoll: a non-number answer -> null', C.hintsOf('back', gait, frames, function () { return NaN; }).roll, null);
+    eq('hints, eflClipRoll: side clips still get no roll', C.hintsOf('side', gait, frames, clipRoll).roll, null);
+  }
   var hs = C.hintsOf('side', gait, frames);
   eq('hintsAt: the frame\'s own facing', C.hintsAt(hs, 3), { facing: -1, roll: null });
   eq('hintsAt: frame 0', C.hintsAt(hs, 0), { facing: 1, roll: null });
@@ -280,6 +306,28 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   eq('hintsAt: past the end -> the clip\'s facing', C.hintsAt(hs, 9), { facing: -1, roll: null });
   eq('hintsAt: no hints', C.hintsAt(null, 0), {});
   eq('hintsFor outside the page: nothing known', Scan.hintsFor('side', 1), {});
+})();
+
+// ── wrongView: does the side slot's clip look front- or back-facing? ──
+(function () {
+  var notSide = function (k) { return !k.front; };   // stand-in for the page's isSideView
+  function fr(front, trk, dup) { return { kps: { front: front }, trk: trk, dup: !!dup }; }
+  var sideClip = [];
+  for (var i = 0; i < 20; i++) sideClip.push(fr(i < 6, 0));   // the first 6 poses look frontal (the runner turning in)
+  eq('wrongView: a side clip whose first poses look frontal is not flagged', C.wrongView(sideClip, 0, notSide), false);
+  var frontClip = [];
+  for (i = 0; i < 20; i++) frontClip.push(fr(i % 4 !== 0, 0));
+  eq('wrongView: most poses frontal -> flagged', C.wrongView(frontClip, 0, notSide), true);
+  var passer = sideClip.concat([fr(true, 1), fr(true, 1), fr(true, 1), fr(true, 1), fr(true, 1), fr(true, 1), fr(true, 1), fr(true, 1), fr(true, 1)]);
+  eq('wrongView: another track\'s frontal poses do not count', C.wrongView(passer, 0, notSide), false);
+  eq('wrongView: ... unless the runner\'s track is unknown', C.wrongView(passer, null, notSide), true);
+  var nine = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  var dups = sideClip.slice(6, 14).concat(nine.map(function () { return fr(true, 0, true); }));
+  eq('wrongView: repeated pictures do not count', C.wrongView(dups, 0, notSide), false);
+  eq('wrongView: ... (the same pictures, not repeats, would be most)', C.wrongView(sideClip.slice(6, 14).concat(nine.map(function () { return fr(true, 0); })), 0, notSide), true);
+  eq('wrongView: exactly half is not most', C.wrongView([fr(true, 0), fr(false, 0)], 0, notSide), false);
+  eq('wrongView: no posed frames', C.wrongView([{ kps: null, trk: null }], null, notSide), false);
+  eq('wrongView: no frames', C.wrongView(null, null, notSide), false);
 })();
 
 // ── hand-off to gait-events.js (made-up running pose) ──
@@ -448,11 +496,14 @@ function fakeElement(id, log) {
   return el;
 }
 // opts: front = videoEls.front (a store or null), uploadFront = a front file was chosen,
-// mobile = IS_MOBILE_RUNNER, noFrontBefore = eflNoFront left over from an earlier session.
+// mobile = IS_MOBILE_RUNNER, noFrontBefore = eflNoFront left over from an earlier session,
+// isSideView = the page's (default: every pose is a side view), clipRoll = the page's
+// eflClipRoll (default: none, as when gait-engine.js lacks it). The fake analyzeCard records
+// EslScanV2.hintsFor for its phase's clip and time when it is called (log.cardHints).
 function runScan(opts) {
   var vm = require('vm'), fs = require('fs');
   var noop = function () {};
-  var log = { bar: [], steps: [], warnings: [], tracked: [], detected: [], stance: [], cards: [] };
+  var log = { bar: [], steps: [], warnings: [], tracked: [], detected: [], stance: [], cards: [], cardHints: {} };
   var els = {}, tracks = new Map(), ctx;
   var full = [{ leg: 'left', strike: 1, toeOff: 5 }, { leg: 'right', strike: 9, toeOff: 13 }, { leg: 'left', strike: 17, toeOff: 21 }];
   ctx = {
@@ -472,7 +523,7 @@ function runScan(opts) {
     eflCheckCancel: noop, clearScanWarnings: function () { log.warnings.length = 0; },
     pushScanWarning: function (m) { log.warnings.push(m); },
     showScanWarningsSummary: noop, buildPhaseGroups: noop, buildSummaryTable: noop, eflSyncWalkthroughLine: noop,
-    eflTourDone: function () { return true; }, startTour: noop, isSideView: function () { return true; },
+    eflTourDone: function () { return true; }, startTour: noop, isSideView: opts.isSideView || function () { return true; },
     getVideoFrame: function (store) { return Promise.resolve(store && store.ok ? {} : null); }, drawMiniSkeleton: noop,
     // the page's: builds only the session's phases, so the front ones stay undefined with no front clip
     initPhases: function (midT) {
@@ -496,7 +547,12 @@ function runScan(opts) {
         if (tEl) tEl.textContent = 'manual';
       }
     },
-    autoScanAll: async function () {}, analyzeCard: function (key) { log.cards.push(key); },
+    autoScanAll: async function () {},
+    analyzeCard: function (key) {
+      log.cards.push(key);
+      var ph = ctx.phases[key];
+      log.cardHints[key] = ctx.EslScanV2 && ph ? ctx.EslScanV2.hintsFor(ph.videoKey, ph.t) : 'no hints';
+    },
     epReanalyze: noop, analyzePoseAtT: async function () {}, normalizeAndRetry: function (c) { return c; }, initModel: async function () {},
     EslPoseV2: {
       tracked: function (store) { return tracks.get(store) || null; },
@@ -521,6 +577,7 @@ function runScan(opts) {
       }
     }
   };
+  if (opts.clipRoll) ctx.eflClipRoll = opts.clipRoll;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gait-data.js'), 'utf8'), ctx);
   if (opts.noFrontBefore != null) ctx.eflNoFront = opts.noFrontBefore;
@@ -646,6 +703,38 @@ async function scanChecks() {
   eq('hints: a newly uploaded clip has none until it is scanned', H.hintsFor('back'), {});
   var noFrontScan = await scanned({ front: null, uploadFront: false });
   eq('hints: no front clip, no front hints', noFrontScan.ctx.EslScanV2.hintsFor('front'), {});
+
+  // the cards the scan analyses at its end already get the hints (byStore is set per clip before)
+  var hc = h.log.cardHints;
+  eq('hints at the first analysis: every detected card', Object.keys(hc), ALL_NINE);
+  ok('hints at the first analysis: side cards have the facing at their frame, no roll',
+    ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'].every(function (k) { return hc[k] && hc[k].facing === 1 && hc[k].roll === null; }), hc);
+  ok('hints at the first analysis: front and back cards have the roll, no facing',
+    ['mid_front_l', 'mid_front_r', 'mid_back_l', 'mid_back_r'].every(function (k) { return hc[k] && typeof hc[k].roll === 'number' && hc[k].facing === null; }), hc);
+  // inspector times (epCurrentT): any time on the clip, between stored frames or past its ends
+  eq('hints at an inspector time in the other pass', H.hintsFor('side', 50.4 / SCAN_FPS), { facing: -1, roll: null });
+  eq('hints at an inspector time in the first pass', H.hintsFor('side', 20.3 / SCAN_FPS), { facing: 1, roll: null });
+  eq('hints at an inspector time past the end', H.hintsFor('side', 99), { facing: -1, roll: null });
+  eq('hints at an inspector time before the start', H.hintsFor('side', -1), { facing: 1, roll: null });
+  eq('hints at a back inspector time', H.hintsFor('back', 1.234), H.hintsFor('back'));
+
+  // the page's eflClipRoll decides the front/back roll when the page has it: it gets the runner's
+  // posed keypoints, and its null (a camera that rolls) means no roll
+  var rolls = [];
+  var er = await scanned({ front: clipStore('front'), uploadFront: true, clipRoll: function (list) { rolls.push(list.length); return 7.5; } });
+  ok('eflClipRoll: resolves', !er.threw, er.threw);
+  eq('eflClipRoll: called for the front and back clips with every posed frame', rolls, [SCAN_FRAMES, SCAN_FRAMES]);
+  eq('eflClipRoll: its roll reaches the first analysis', [er.log.cardHints.mid_front_l.roll, er.log.cardHints.mid_back_r.roll], [7.5, 7.5]);
+  var en = await scanned({ front: clipStore('front'), uploadFront: true, clipRoll: function () { return null; } });
+  eq('eflClipRoll: a rolling camera (null) gives no roll', en.ctx.EslScanV2.hintsFor('back', 1), { facing: null, roll: null });
+
+  // the side clip's wrong-view warning goes by most of the runner's poses, not the first few
+  var WRONG_VIEW = 'Most of the side clip’s poses look front- or back-facing — side-view angles need a dead-on side view.';
+  var calls = 0;
+  var firstFew = await scanned({ front: null, uploadFront: false, isSideView: function () { return ++calls > 5; } });
+  eq('wrong view: the first five side poses frontal, the rest side: no warning', firstFew.log.warnings, []);
+  var mostly = await scanned({ front: null, uploadFront: false, isSideView: function (k) { return k[0].x >= 5; } });
+  eq('wrong view: 5 in 7 side poses frontal: the warning', mostly.log.warnings, [WRONG_VIEW]);
 }
 
 // ── build-page.js: the v2 script tags in the main page, and its drift guards ──
@@ -673,6 +762,10 @@ function buildChecks() {
     inp.src.replace(/\nasync function analyzePoseAtT\(/, '\nasync function analysePoseAtT('), null, null, /analyzePoseAtT/);
   fails('build: a changed autoScanAll fails until the v2 copy is reviewed',
     inp.src.replace('\nasync function autoScanAll(){\n', '\nasync function autoScanAll(){\n  // a new line\n'), null, null, /autoScanAll .*changed/);
+  ok('build: eflClipRoll (gait-engine.js) is one of the page globals checked', B.v2Globals(inp.v2).indexOf('eflClipRoll') >= 0);
+  var geIdx = B.V1_MODULES.indexOf('gait-engine');
+  fails('build: gait-engine.js no longer declaring eflClipRoll fails', inp.src, null,
+    inp.modules.map(function (m, k) { return k === geIdx ? m.replace(/\nfunction eflClipRoll\(/, '\nfunction eflClipRollX(') : m; }), /eflClipRoll/);
   ok('declares: comma-list let', B.declares('let a=1, phases={};\n', 'phases'));
   ok('declares: function', B.declares('async function foo(x){\n}\n', 'foo'));
   ok('declares: not a property', !B.declares('  obj.foo = 1;\n', 'foo'));
