@@ -53,7 +53,8 @@ function buildBellCurveSVG(val, metricKey, phaseKey, fmtFn) {
 }
 
 // -- Coverage (display only; mirrors which inputs each check reads in detectIssues) --
-function eflNum(v) { return v !== null && v !== undefined && isFinite(v); }
+// A finite number (a numeric string is not one: saved docs are user-written).
+function eflNum(v) { return typeof v === 'number' && isFinite(v); }
 function eflPhaseUsable(def) {
   var ph = phases[def.key];
   if (!ph || ph.noPose) return false;
@@ -63,29 +64,103 @@ function eflPhaseUsable(def) {
 function eflUnusablePhaseCount() {
   return eflActivePhaseDefs().filter(function(d) { return !eflPhaseUsable(d); }).length;
 }
-// True when detectIssues had at least one input for the check. issue is the stored result.
-function eflCheckMeasured(key, issue) {
-  function m(pk) { return phases[pk] && phases[pk].metrics ? phases[pk].metrics : null; }
-  function fb(pk) { return phases[pk] && phases[pk].frontBackMetrics ? phases[pk].frontBackMetrics : null; }
-  if (key === 'overstriding') {
-    return ['l_foot', 'r_foot'].some(function(pk, i) {
-      var mm = m(pk); if (!mm) return false;
-      if (mm.leadFoot !== undefined) return eflNum(mm.leadFoot);
-      return eflNum(i === 0 ? mm.lFoot : mm.rFoot);
+
+// -- Which checks were measured --
+// One rule for the screen, Compare, and both server PDFs (functions/esformlab-report-data.js
+// has the same functions; functions/esformlab-report-data.test.js checks they agree):
+// a result that says measured: true|false is believed; a detected result was measured; an
+// older result without the flag is measured when the phases hold an input for it, read the
+// way detectIssues reads them (no side metrics from a phase with sideView === false or
+// noPose). With no phases at all (phs not an object) the stored result stands.
+var EFL_SIDE_KEYS = ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'];
+function eflPhaseIn(phs, pk) {
+  if (!phs || typeof phs !== 'object' || !Object.prototype.hasOwnProperty.call(phs, pk)) return null;
+  var ph = phs[pk];
+  return ph && typeof ph === 'object' ? ph : null;
+}
+// A side phase's metrics, or null when it gave none the checks may use.
+function eflSideMetricsIn(phs, pk) {
+  var ph = eflPhaseIn(phs, pk);
+  if (!ph || ph.noPose || ph.sideView === false) return null;
+  return ph.metrics && typeof ph.metrics === 'object' ? ph.metrics : null;
+}
+// A front/back phase's readings (live phases carry them as metrics too).
+function eflFrontBackIn(phs, pk) {
+  var ph = eflPhaseIn(phs, pk);
+  if (!ph || ph.noPose) return null;
+  var m = ph.frontBackMetrics || ph.metrics;
+  return m && typeof m === 'object' ? m : null;
+}
+function eflFbHas(phs, pk, field) { var f = eflFrontBackIn(phs, pk); return !!f && eflNum(f[field]); }
+function eflFootHas(phs, pk, field) {
+  var m = eflSideMetricsIn(phs, pk);
+  if (!m) return false;
+  if (m.leadFoot !== undefined) return eflNum(m.leadFoot);
+  return eflNum(m[field]);
+}
+// Per side (L/R), which sides of a check had an input; null for checks graded as a whole.
+function eflInferSideMeasured(key, issue, phs) {
+  if (key === 'overstriding') return {L: eflFootHas(phs, 'l_foot', 'lFoot'), R: eflFootHas(phs, 'r_foot', 'rFoot')};
+  if (key === 'hipDrop') {
+    return {L: eflFbHas(phs, 'mid_front_l', 'hipDropDeg') || eflFbHas(phs, 'mid_back_l', 'hipDropDeg'),
+            R: eflFbHas(phs, 'mid_front_r', 'hipDropDeg') || eflFbHas(phs, 'mid_back_r', 'hipDropDeg')};
+  }
+  if (key === 'armsCrossing') {
+    return {L: eflFbHas(phs, 'mid_front_l', 'lWristCross') || eflFbHas(phs, 'mid_front_r', 'lWristCross'),
+            R: eflFbHas(phs, 'mid_front_l', 'rWristCross') || eflFbHas(phs, 'mid_front_r', 'rWristCross')};
+  }
+  if (key === 'kneeValgus') {
+    // Results that say which view graded each leg (front, else back): measured where a view is named.
+    if (issue && issue.views && typeof issue.views === 'object') return {L: !!issue.views.L, R: !!issue.views.R};
+    // Older saved results were graded from the front frames only, so only those count.
+    return {L: eflFbHas(phs, 'mid_front_l', 'lKneeValgusDeg'), R: eflFbHas(phs, 'mid_front_r', 'rKneeValgusDeg')};
+  }
+  return null;
+}
+function eflInferMeasured(key, issue, phs) {
+  var sm = eflInferSideMeasured(key, issue, phs);
+  if (sm) return sm.L || sm.R;
+  if (key === 'torsoPosition') {
+    return EFL_SIDE_KEYS.some(function(pk) { var m = eflSideMetricsIn(phs, pk); return !!m && eflNum(m.trunk); });
+  }
+  if (key === 'armAngle') {
+    return ['l_toe', 'r_toe'].some(function(pk) {
+      var m = eflSideMetricsIn(phs, pk);
+      return !!m && (eflNum(m.nearElbow) || eflNum(m.lElbow) || eflNum(m.rElbow));
     });
   }
-  if (key === 'torsoPosition') return ['l_foot','r_foot','l_toe','r_toe','mid'].some(function(pk) { var mm = m(pk); return !!mm && mm.trunk !== undefined; });
-  if (key === 'armAngle') return ['l_toe','r_toe'].some(function(pk) { var mm = m(pk); return !!mm && (eflNum(mm.nearElbow) || eflNum(mm.lElbow) || eflNum(mm.rElbow)); });
-  if (key === 'hipDrop') return ['mid_front_l','mid_front_r','mid_back_l','mid_back_r'].some(function(pk) { var f = fb(pk); return !!f && eflNum(f.hipDropDeg); });
-  if (key === 'armsCrossing') return !!(fb('mid_front_l') || fb('mid_front_r'));
-  if (key === 'kneeValgus') {
-    // Results that say which view graded each leg (front, else back): measured if either leg had one.
-    if (issue && issue.views) return !!(issue.views.L || issue.views.R);
-    // Older saved results were graded from the front frames only, so only those count.
-    var fl = fb('mid_front_l'), fr = fb('mid_front_r');
-    return !!((fl && eflNum(fl.lKneeValgusDeg)) || (fr && eflNum(fr.rKneeValgusDeg)));
-  }
   return true;
+}
+function eflIssueMeasured(key, issue, phs) {
+  if (!issue || typeof issue !== 'object') return false;
+  if (typeof issue.measured === 'boolean') return issue.measured;
+  if (issue.detected === true) return true;
+  if (!phs || typeof phs !== 'object') return true;
+  return eflInferMeasured(key, issue, phs);
+}
+function eflIssueSideMeasured(key, issue, phs) {
+  var sm = issue && issue.sideMeasured;
+  if (sm && typeof sm === 'object' && typeof sm.L === 'boolean' && typeof sm.R === 'boolean') return {L: sm.L, R: sm.R};
+  if (!phs || typeof phs !== 'object') return {L: true, R: true};
+  return eflInferSideMeasured(key, issue, phs) || {L: true, R: true};
+}
+// "Left side only" / "Right arm only" / "Both sides". "only" only when the other side was
+// measured; otherwise "Left arm · right not measured". Fixed words only, never stored text.
+function eflSideTagText(issue, sideMeasured) {
+  if (!issue || issue.detected !== true || !issue.sideSev || typeof issue.sideSev !== 'object') return '';
+  var arm = issue.sideTagLabel === 'arm';
+  var noun = arm ? 'arm' : 'side';
+  var sev = function(v) { return v === 'mild' || v === 'notable'; };
+  var sL = sev(issue.sideSev.L), sR = sev(issue.sideSev.R);
+  var m = sideMeasured || {L: true, R: true};
+  if (sL && sR) return 'Both ' + (arm ? 'arms' : 'sides');
+  if (sL) return m.R ? 'Left ' + noun + ' only' : 'Left ' + noun + ' · right not measured';
+  if (sR) return m.L ? 'Right ' + noun + ' only' : 'Right ' + noun + ' · left not measured';
+  return '';
+}
+// True when the check had at least one input, for the on-screen report (issue = stored result).
+function eflCheckMeasured(key, issue) {
+  return eflIssueMeasured(key, issue || {}, phases);
 }
 var EFL_CHECK_INPUTS = {
   overstriding: 'the L and R foot-strike frames',
@@ -184,14 +259,15 @@ function renderReport(issues) {
     var issue = issues[item.key];
     if(!issue) return;
 
-    var detected = issue.detected;
-    var severity = issue.severity;
+    // Only the known severities count as a finding (saved docs are user-written).
+    var severity = issue.severity === 'notable' || issue.severity === 'mild' ? issue.severity : null;
+    var detected = issue.detected === true && severity !== null;
 
-    // Resolve the report data key (torso has sub-types)
+    // Resolve the report data key (torso has sub-types; only the two known cue keys)
     var dk = item.dataKey;
-    if(item.key === 'torsoPosition' && issue.cueKey) dk = issue.cueKey;
+    if(item.key === 'torsoPosition' && (issue.cueKey === 'torsoUpright' || issue.cueKey === 'torsoLean')) dk = issue.cueKey;
     if(!dk) dk = 'torsoUpright';
-    var rd = REPORT_DATA[dk];
+    var rd = Object.prototype.hasOwnProperty.call(REPORT_DATA, dk) ? REPORT_DATA[dk] : null;
     if(!rd) return;
 
     var summaryText = '';
@@ -217,16 +293,10 @@ function renderReport(issues) {
     }
 
     // Side tag: only when detection has per-side severities and at least one side triggered.
-    // sideTagLabel lets an issue override the noun ("side" by default; arms crossing uses "arm").
-    var sideTag = '';
-    if(detected && issue.sideSev) {
-      var sL = issue.sideSev.L, sR = issue.sideSev.R;
-      var noun = issue.sideTagLabel || 'side';
-      var nounPlural = noun === 'arm' ? 'arms' : 'sides';
-      if(sL && !sR)      sideTag = '<span class="issue-side-tag">Left '+noun+' only</span>';
-      else if(sR && !sL) sideTag = '<span class="issue-side-tag">Right '+noun+' only</span>';
-      else if(sL && sR)  sideTag = '<span class="issue-side-tag">Both '+nounPlural+'</span>';
-    }
+    // The noun is "side", or "arm" for arms crossing; "only" is said only when the other side
+    // was measured (eflSideTagText: fixed words, never stored text).
+    var sideTagText = detected ? eflSideTagText(issue, eflIssueSideMeasured(item.key, issue, phases)) : '';
+    var sideTag = sideTagText ? '<span class="issue-side-tag">' + sideTagText + '</span>' : '';
 
     var cardClass = 'issue-card';
     if(detected) {
@@ -343,12 +413,15 @@ function renderFrontBackTable(issues) {
   var deg = function(v) { return eflNum(v) ? '<span class="sv">' + v.toFixed(1) + '&deg;</span>' : dash; };
   var pct = function(v) { return eflNum(v) ? '<span class="sv">' + (v * 100).toFixed(1) + '%</span>' : dash; };
   var colSide = function(i) { var def = PHASE_DEFS.find(function(d) { return d.key === cols[i]; }); return def ? def.side : null; };
-  var cap = function(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; };
+  // The stance side is 'left' or 'right' only (else the column's own side): saved docs are
+  // user-written, so nothing stored reaches the HTML as text.
+  var stance = function(f, i) { return f && (f.stanceSide === 'left' || f.stanceSide === 'right') ? f.stanceSide : colSide(i); };
+  var sideWord = { left: 'Left', right: 'Right' };
   var wrist = function(key) { return function(f, i) { return isFrontKey(cols[i]) ? (f ? pct(f[key]) : dash) : notApplicable; }; };
   var rows = [
-    ['Stance side', function(f, i) { var sd = f ? (f.stanceSide || colSide(i)) : null; return sd ? '<span class="sv">' + cap(sd) + '</span>' : dash; }],
+    ['Stance side', function(f, i) { var sd = f ? stance(f, i) : null; return sideWord[sd] ? '<span class="sv">' + sideWord[sd] + '</span>' : dash; }],
     ['Hip drop', function(f) { return f ? deg(f.hipDropDeg) : dash; }],
-    ['Stance-knee FPPA', function(f, i) { if (!f) return dash; var sd = f.stanceSide || colSide(i); return deg(sd === 'left' ? f.lKneeValgusDeg : sd === 'right' ? f.rKneeValgusDeg : null); }]
+    ['Stance-knee FPPA', function(f, i) { if (!f) return dash; var sd = stance(f, i); return deg(sd === 'left' ? f.lKneeValgusDeg : sd === 'right' ? f.rKneeValgusDeg : null); }]
   ];
   if (!eflNoFront) {
     rows.push(['L wrist crossing (% of shoulder width)', wrist('lWristCross')]);
@@ -423,10 +496,13 @@ function updateSummaryCol(key){
   if(!m)return;
   // Only update for side-view phases in the summary
   if(SUMMARY_COL_ORDER.indexOf(key) === -1) return;
+  // A frame that failed the side-view test gives no angles (detectIssues ignores them too).
+  var notSide = phases[key].sideView === false;
   METRIC_ROWS.forEach(function(r){
     var cell=document.getElementById('sc-'+key+'-'+r.key);if(!cell)return;
     if(!isRelevant(key,r.key)){cell.innerHTML='<span class="sv na" title="Not applicable for this phase" aria-label="Not applicable">&ndash;</span>';return;}
-    var v=m[r.key],d=v!=null?r.fmt(v):'--';var pos=v!=null?positionLabel(v,r.key,key):'';var sym=v!=null?positionSymbol(v,r.key,key):'';
+    if(notSide){cell.innerHTML='<span class="sv na pending" title="This frame is not a side view, so its angles are not used">needs side view</span>';return;}
+    var v=eflNum(m[r.key])?m[r.key]:null,d=v!=null?r.fmt(v):'--';var pos=v!=null?positionLabel(v,r.key,key):'';var sym=v!=null?positionSymbol(v,r.key,key):'';
     cell.innerHTML=v!=null?'<span class="sv">'+sym+' '+d+'<span class="sv-pos">'+pos+'</span></span>':'<span class="sv na pending">not analyzed</span>';
   });
 }
