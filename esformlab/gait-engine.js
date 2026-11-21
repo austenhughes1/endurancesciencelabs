@@ -552,6 +552,25 @@ Object.keys(REPORT_DATA).forEach(function(k) {
 function detectIssues() {
   var issues = {};
 
+  // Inputs, consistent with eflPhaseUsable (report-render.js): a phase with no pose
+  // (noPose) gives nothing, and a side phase the page marked "Needs side view"
+  // (sideView === false) gives no side-view metrics, so a frame the page calls unusable
+  // never drives a finding. Values must be finite numbers.
+  var sideMetricsOf = function(pk) {
+    var ph = phases[pk];
+    if(!ph || ph.noPose || ph.sideView === false || !ph.metrics) return null;
+    return ph.metrics;
+  };
+  var frontBackOf = function(pk) {
+    var ph = phases[pk];
+    if(!ph || ph.noPose || !ph.frontBackMetrics) return null;
+    return ph.frontBackMetrics;
+  };
+  var finiteOrNull = function(v) { return typeof v === 'number' && isFinite(v) ? v : null; };
+  // Every result carries measured: true when the check had at least one usable input,
+  // false when it had none (then detected is false and severity null, and the readers
+  // show "Not measured" rather than a clear result).
+
   // 1. OVERSTRIDING (side: l_foot + r_foot)
   // Elite baseline: L and R foot-strike leadFoot values pooled into one distribution
   // (symmetric gait assumption) → single pooled center + spread. Each user side is
@@ -559,18 +578,17 @@ function detectIssues() {
   // top-level severity is the worst of the two. z > 1 = mild, z > 2 = notable.
   // The baseline comes from getPooledStats: the selected sex's pooled entry, else the
   // sex-combined one, else the default band (mean 0.05, SD 0.15: mild > 0.20, notable > 0.35).
-  var lFootM = phases.l_foot && phases.l_foot.metrics ? phases.l_foot.metrics : null;
-  var rFootM = phases.r_foot && phases.r_foot.metrics ? phases.r_foot.metrics : null;
+  var lFootM = sideMetricsOf('l_foot');
+  var rFootM = sideMetricsOf('r_foot');
   var getSideVal = function(m, sideLetter) {
     if(!m) return null;
-    if(m.leadFoot !== undefined) return m.leadFoot;
-    var fallback = sideLetter === 'l' ? m.lFoot : m.rFoot;
-    return fallback !== undefined ? fallback : null;
+    if(m.leadFoot !== undefined) return finiteOrNull(m.leadFoot);
+    return finiteOrNull(sideLetter === 'l' ? m.lFoot : m.rFoot);
   };
   var lVal = getSideVal(lFootM, 'l');
   var rVal = getSideVal(rFootM, 'r');
   if(lVal === null && rVal === null) {
-    issues.overstriding = {detected:false, severity:null, details:COACHING_CUES.overstriding.clear};
+    issues.overstriding = {detected:false, severity:null, details:COACHING_CUES.overstriding.clear, measured:false};
   } else {
     var poolStats = getPooledStats('leadFoot');
     var gradeZ = function(z) {
@@ -602,9 +620,9 @@ function detectIssues() {
         : poolStats.source === 'live' ? 'elite pooled' : 'default baseline';
       var detail = 'L: ' + formatSide(lVal, zL, sevL) + ' \u00b7 R: ' + formatSide(rVal, zR, sevR) +
         ' \u00b7 ' + baseline + ' ' + poolStats.mean.toFixed(2) + ' \u00b1 ' + poolStats.sd.toFixed(2);
-      issues.overstriding = {detected:true, severity:topSev, details:detail, sideSev:{L:sevL, R:sevR}};
+      issues.overstriding = {detected:true, severity:topSev, details:detail, sideSev:{L:sevL, R:sevR}, measured:true};
     } else {
-      issues.overstriding = {detected:false, severity:null, details:COACHING_CUES.overstriding.clear};
+      issues.overstriding = {detected:false, severity:null, details:COACHING_CUES.overstriding.clear, measured:true};
     }
   }
 
@@ -614,14 +632,14 @@ function detectIssues() {
   // the front has no reading (always the case with no front clip). Thresholds are in degrees and
   // derived from the CPD literature (Bramah 2018, Dingenen 2019, Willson & Davis 2008).
   // Females run ~1-2 deg higher average pelvic obliquity, so thresholds get a +1 deg bump.
-  var frontL_FBM = phases.mid_front_l && phases.mid_front_l.frontBackMetrics ? phases.mid_front_l.frontBackMetrics : null;
-  var frontR_FBM = phases.mid_front_r && phases.mid_front_r.frontBackMetrics ? phases.mid_front_r.frontBackMetrics : null;
-  var backL_FBM  = phases.mid_back_l  && phases.mid_back_l.frontBackMetrics  ? phases.mid_back_l.frontBackMetrics  : null;
-  var backR_FBM  = phases.mid_back_r  && phases.mid_back_r.frontBackMetrics  ? phases.mid_back_r.frontBackMetrics  : null;
+  var frontL_FBM = frontBackOf('mid_front_l');
+  var frontR_FBM = frontBackOf('mid_front_r');
+  var backL_FBM  = frontBackOf('mid_back_l');
+  var backR_FBM  = frontBackOf('mid_back_r');
 
   var blendCPD = function(front, back) {
-    var fVal = front && front.hipDropDeg !== null && front.hipDropDeg !== undefined ? front.hipDropDeg : null;
-    var bVal = back  && back.hipDropDeg  !== null && back.hipDropDeg  !== undefined ? back.hipDropDeg  : null;
+    var fVal = front ? finiteOrNull(front.hipDropDeg) : null;
+    var bVal = back  ? finiteOrNull(back.hipDropDeg)  : null;
     if(fVal === null && bVal === null) return null;
     if(fVal === null) return bVal;
     if(bVal === null) return fVal;
@@ -668,9 +686,9 @@ function detectIssues() {
     var fmtCPD = function(deg, sev){ if(deg===null) return 'no data'; return deg.toFixed(1)+'\u00b0'+(sev?' '+sev:' clear'); };
     var cpdDetail = 'L-stance: '+fmtCPD(lCPD, sevL)+' \u00b7 R-stance: '+fmtCPD(rCPD, sevR);
     if(asymFlag) cpdDetail += ' \u00b7 asymmetry '+Math.abs(lCPD-rCPD).toFixed(1)+'\u00b0';
-    issues.hipDrop = {detected:true, severity:topCPDSev, details:cpdDetail, sideSev:{L:sevL, R:sevR}};
+    issues.hipDrop = {detected:true, severity:topCPDSev, details:cpdDetail, sideSev:{L:sevL, R:sevR}, measured:true};
   } else {
-    issues.hipDrop = {detected:false, severity:null, details:COACHING_CUES.hipDrop.clear};
+    issues.hipDrop = {detected:false, severity:null, details:COACHING_CUES.hipDrop.clear, measured:lCPD !== null || rCPD !== null};
   }
 
   // 3. ARMS CROSSING MIDLINE (front view) -- per-arm detection.
@@ -680,23 +698,33 @@ function detectIssues() {
   // can reflect compensatory trunk rotation from a lower-body issue.
   // Only the front view shows it. With no front clip (eflNoFront) the check is left out:
   // issues has no armsCrossing key, so the report and PDF drop it rather than call it
-  // "Not measured". A front clip that failed to decode still gets {detected:false}.
+  // "Not measured". A front clip that failed to decode still gets {detected:false} with
+  // measured:false.
+  // An arm is measured only when a front frame has a reading for its wrist (a wrist scored
+  // below MIN_CONF gives null, never 0): sideMeasured {L, R} says which, measured is
+  // either, and sideSev and the details cover the measured arms only.
   var noFrontClip = typeof eflNoFront !== 'undefined' && eflNoFront === true;
   if(!noFrontClip) {
-    var crossAt = function(fbm, key){ return fbm && fbm[key] !== null && fbm[key] !== undefined ? fbm[key] : 0; };
-    var hasFront = !!(frontL_FBM || frontR_FBM);
-    var peakLCross = Math.max(crossAt(frontL_FBM, 'lWristCross'), crossAt(frontR_FBM, 'lWristCross'));
-    var peakRCross = Math.max(crossAt(frontL_FBM, 'rWristCross'), crossAt(frontR_FBM, 'rWristCross'));
-    var gradeCross = function(v){ if(v > 0.15) return 'notable'; if(v > 0.05) return 'mild'; return null; };
-    var sevLArm = hasFront ? gradeCross(peakLCross) : null;
-    var sevRArm = hasFront ? gradeCross(peakRCross) : null;
+    var peakCross = function(key){
+      var vals = [frontL_FBM, frontR_FBM].map(function(f){ return f ? finiteOrNull(f[key]) : null; })
+        .filter(function(v){ return v !== null; });
+      return vals.length ? Math.max.apply(null, vals) : null;
+    };
+    var peakLCross = peakCross('lWristCross');
+    var peakRCross = peakCross('rWristCross');
+    var armSideMeasured = {L: peakLCross !== null, R: peakRCross !== null};
+    var gradeCross = function(v){ if(v === null) return null; if(v > 0.15) return 'notable'; if(v > 0.05) return 'mild'; return null; };
+    var sevLArm = gradeCross(peakLCross);
+    var sevRArm = gradeCross(peakRCross);
     var topArmSev = worstCPD(sevLArm, sevRArm);
     if(topArmSev) {
-      var fmtArm = function(v, sev){ return (v*100).toFixed(1)+'% '+(sev||'clear'); };
+      var fmtArm = function(v, sev){ return v === null ? 'not measured' : (v*100).toFixed(1)+'% '+(sev||'clear'); };
       var armDetail = 'L arm: '+fmtArm(peakLCross, sevLArm)+' \u00b7 R arm: '+fmtArm(peakRCross, sevRArm);
-      issues.armsCrossing = {detected:true, severity:topArmSev, details:armDetail, sideSev:{L:sevLArm, R:sevRArm}, sideTagLabel:'arm'};
+      issues.armsCrossing = {detected:true, severity:topArmSev, details:armDetail, sideSev:{L:sevLArm, R:sevRArm}, sideTagLabel:'arm',
+        measured:true, sideMeasured:armSideMeasured};
     } else {
-      issues.armsCrossing = {detected:false, severity:null, details:COACHING_CUES.armsCrossing.clear};
+      issues.armsCrossing = {detected:false, severity:null, details:COACHING_CUES.armsCrossing.clear,
+        measured:armSideMeasured.L || armSideMeasured.R, sideMeasured:armSideMeasured};
     }
   }
 
@@ -706,15 +734,16 @@ function detectIssues() {
   var TRUNK_PHASES = ['l_foot','r_foot','l_toe','r_toe','mid'];
   var trunkZs = [], userTrunks = [], eliteTrunks = [];
   TRUNK_PHASES.forEach(function(pk) {
-    var pm = phases[pk] && phases[pk].metrics ? phases[pk].metrics : null;
-    if(!pm || pm.trunk === undefined) return;
+    var pm = sideMetricsOf(pk);
+    var trunk = pm ? finiteOrNull(pm.trunk) : null;
+    if(trunk === null) return;
     var st = getRangeStats(pk, 'trunk');
     if(!st.sd || st.sd <= 0) return;
-    trunkZs.push((pm.trunk - st.mean) / st.sd);
-    userTrunks.push(pm.trunk);
+    trunkZs.push((trunk - st.mean) / st.sd);
+    userTrunks.push(trunk);
     eliteTrunks.push(st.mean);
   });
-  issues.torsoPosition = {detected:false, severity:null, details:COACHING_CUES.torsoUpright.clear};
+  issues.torsoPosition = {detected:false, severity:null, details:COACHING_CUES.torsoUpright.clear, measured:trunkZs.length > 0};
   if(trunkZs.length > 0) {
     var avgZ = trunkZs.reduce(function(a,b){return a+b;}, 0) / trunkZs.length;
     var userAvg = userTrunks.reduce(function(a,b){return a+b;}, 0) / userTrunks.length;
@@ -722,13 +751,13 @@ function detectIssues() {
     var zStr = (avgZ>=0?'+':'')+avgZ.toFixed(2);
     var detailStr = 'Trunk lean: avg '+userAvg.toFixed(1)+'\u00b0 vs elite '+eliteAvg.toFixed(1)+'\u00b0 (z='+zStr+' across '+trunkZs.length+' phases)';
     if(avgZ < -2) {
-      issues.torsoPosition = {detected:true, severity:'notable', details:detailStr, cueKey:'torsoUpright'};
+      issues.torsoPosition = {detected:true, severity:'notable', details:detailStr, cueKey:'torsoUpright', measured:true};
     } else if(avgZ > 2) {
-      issues.torsoPosition = {detected:true, severity:'notable', details:detailStr, cueKey:'torsoLean'};
+      issues.torsoPosition = {detected:true, severity:'notable', details:detailStr, cueKey:'torsoLean', measured:true};
     } else if(avgZ < -1) {
-      issues.torsoPosition = {detected:true, severity:'mild', details:detailStr, cueKey:'torsoUpright'};
+      issues.torsoPosition = {detected:true, severity:'mild', details:detailStr, cueKey:'torsoUpright', measured:true};
     } else if(avgZ > 1) {
-      issues.torsoPosition = {detected:true, severity:'mild', details:detailStr, cueKey:'torsoLean'};
+      issues.torsoPosition = {detected:true, severity:'mild', details:detailStr, cueKey:'torsoLean', measured:true};
     }
   }
 
@@ -737,12 +766,14 @@ function detectIssues() {
   // covers both ends of the arm-swing cycle. Uses SEX-COMBINED elite range: no strong evidence
   // for sex differences in elbow carriage, and pooling gives a more stable baseline.
   function elbowAt(phaseKey){
-    var m = phases[phaseKey] && phases[phaseKey].metrics ? phases[phaseKey].metrics : null;
+    var m = sideMetricsOf(phaseKey);
     if(!m) return null;
-    if(m.nearElbow !== undefined && m.nearElbow !== null) return m.nearElbow;
+    var near = finiteOrNull(m.nearElbow);
+    if(near !== null) return near;
     var eCount = 0, eSum = 0;
-    if(m.lElbow !== undefined && m.lElbow !== null) { eSum += m.lElbow; eCount++; }
-    if(m.rElbow !== undefined && m.rElbow !== null) { eSum += m.rElbow; eCount++; }
+    var lE = finiteOrNull(m.lElbow), rE = finiteOrNull(m.rElbow);
+    if(lE !== null) { eSum += lE; eCount++; }
+    if(rE !== null) { eSum += rE; eCount++; }
     return eCount ? eSum / eCount : null;
   }
   var lToeElbow = elbowAt('l_toe');
@@ -752,17 +783,17 @@ function detectIssues() {
   else if(lToeElbow !== null) armElbow = lToeElbow;
   else if(rToeElbow !== null) armElbow = rToeElbow;
   if(armElbow === null) {
-    issues.armAngle = {detected:false, severity:null, details:COACHING_CUES.armAngle.clear};
+    issues.armAngle = {detected:false, severity:null, details:COACHING_CUES.armAngle.clear, measured:false};
   } else {
     var armStats = getCombinedStats('arm_drive', 'nearElbow');
     var armMild = armStats.mean + 2 * armStats.sd;
     var armNotable = armStats.mean + 4 * armStats.sd;
     if(armElbow > armNotable) {
-      issues.armAngle = {detected:true, severity:'notable', details:'Elbow: '+armElbow.toFixed(0)+'\u00b0 (mean L+R toe-off; elite '+armStats.mean.toFixed(0)+' \u00b1 '+armStats.sd.toFixed(0)+', pooled sexes)'};
+      issues.armAngle = {detected:true, severity:'notable', details:'Elbow: '+armElbow.toFixed(0)+'\u00b0 (mean L+R toe-off; elite '+armStats.mean.toFixed(0)+' \u00b1 '+armStats.sd.toFixed(0)+', pooled sexes)', measured:true};
     } else if(armElbow > armMild) {
-      issues.armAngle = {detected:true, severity:'mild', details:'Elbow: '+armElbow.toFixed(0)+'\u00b0 (mean L+R toe-off; elite '+armStats.mean.toFixed(0)+' \u00b1 '+armStats.sd.toFixed(0)+', pooled sexes)'};
+      issues.armAngle = {detected:true, severity:'mild', details:'Elbow: '+armElbow.toFixed(0)+'\u00b0 (mean L+R toe-off; elite '+armStats.mean.toFixed(0)+' \u00b1 '+armStats.sd.toFixed(0)+', pooled sexes)', measured:true};
     } else {
-      issues.armAngle = {detected:false, severity:null, details:COACHING_CUES.armAngle.clear};
+      issues.armAngle = {detected:false, severity:null, details:COACHING_CUES.armAngle.clear, measured:true};
     }
   }
 
@@ -775,7 +806,7 @@ function detectIssues() {
   // (Nakagawa 2012: females show ~3.9deg greater knee abduction in SLS). Asymmetry
   // >= 3deg with the higher side exceeding the 4deg 2D noise floor flags the higher
   // side as mild and upgrades an existing mild to notable -- same pattern as hip drop.
-  var fppaNum = function(fbm, key){ return fbm && fbm[key] !== null && fbm[key] !== undefined && isFinite(fbm[key]) ? fbm[key] : null; };
+  var fppaNum = function(fbm, key){ return fbm ? finiteOrNull(fbm[key]) : null; };
   var lValgusFront = fppaNum(frontL_FBM, 'lKneeValgusDeg');
   var rValgusFront = fppaNum(frontR_FBM, 'rKneeValgusDeg');
   var lValgusDeg = lValgusFront !== null ? lValgusFront : fppaNum(backL_FBM, 'lKneeValgusDeg');
@@ -815,9 +846,10 @@ function detectIssues() {
     var fmtV = function(deg, sev, view){ if(deg===null) return 'no data'; return deg.toFixed(1)+'\u00b0 '+(sev||'clear')+' ('+view+' view)'; };
     var vDetail = 'L-stance: '+fmtV(lValgusDeg, sevLV, lValgusView)+' \u00b7 R-stance: '+fmtV(rValgusDeg, sevRV, rValgusView);
     if(vAsymFlag) vDetail += ' \u00b7 asymmetry '+Math.abs(lValgusDeg-rValgusDeg).toFixed(1)+'\u00b0';
-    issues.kneeValgus = {detected:true, severity:topValgusSev, details:vDetail, sideSev:{L:sevLV, R:sevRV}, views:valgusViews};
+    issues.kneeValgus = {detected:true, severity:topValgusSev, details:vDetail, sideSev:{L:sevLV, R:sevRV}, views:valgusViews, measured:true};
   } else {
-    issues.kneeValgus = {detected:false, severity:null, details:COACHING_CUES.kneeValgus.clear, views:valgusViews};
+    issues.kneeValgus = {detected:false, severity:null, details:COACHING_CUES.kneeValgus.clear, views:valgusViews,
+      measured:lValgusDeg !== null || rValgusDeg !== null};
   }
 
   return issues;

@@ -288,7 +288,154 @@ function overstridingChecks() {
   ranges({});
 }
 
-// ── 6. the on-screen report ──
+// ── 6. torso and arm angle findings ──
+function torsoArmChecks() {
+  noFront(false);
+  sex(null); ranges({});
+  // trunk default band: mean 12.5, SD 5 per phase; |avg z| > 1 mild, > 2 notable
+  function trunks(v, extra) {
+    var p = cleanSide();
+    ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'].forEach(function (pk) { p[pk].metrics.trunk = v; });
+    return Object.assign(p, extra || {});
+  }
+  setPhases(trunks(2));
+  var tp = issues().torsoPosition;
+  eq('torso, avg 2.0: notable too upright', [tp.detected, tp.severity, tp.cueKey, tp.measured], [true, 'notable', 'torsoUpright', true]);
+  eq('torso, avg 2.0: details', tp.details, 'Trunk lean: avg 2.0° vs elite 12.5° (z=-2.10 across 5 phases)');
+  setPhases(trunks(6));
+  eq('torso, avg 6.0: mild too upright', [issues().torsoPosition.severity, issues().torsoPosition.cueKey], ['mild', 'torsoUpright']);
+  setPhases(trunks(19));
+  eq('torso, avg 19.0: mild excessive lean', [issues().torsoPosition.severity, issues().torsoPosition.cueKey], ['mild', 'torsoLean']);
+  setPhases(trunks(24));
+  eq('torso, avg 24.0: notable excessive lean', [issues().torsoPosition.severity, issues().torsoPosition.cueKey], ['notable', 'torsoLean']);
+  setPhases(trunks(15));
+  eq('torso, avg 15.0: clear', [issues().torsoPosition.detected, issues().torsoPosition.measured], [false, true]);
+  var p = trunks(12.5); p.mid.metrics.trunk = null; p.l_toe.metrics.trunk = 'x';
+  setPhases(p);
+  eq('torso, a null or non-number trunk is skipped: still clear', issues().torsoPosition.detected, false);
+  p = trunks(2); p.l_toe.metrics.trunk = null; p.r_toe.metrics.trunk = null; p.mid.metrics.trunk = null;
+  setPhases(p);
+  has('torso, two phases with a reading: counted as two', issues().torsoPosition.details, 'across 2 phases');
+
+  // arm angle: combined default 80 +/- 20; mild above 120, notable above 160
+  function elbows(l, r) { var q = cleanSide(); q.l_toe = sidePhase(l); q.r_toe = sidePhase(r); return q; }
+  setPhases(elbows({ nearElbow: 125 }, { nearElbow: 135 }));
+  var aa = issues().armAngle;
+  eq('arm angle, mean 130: mild', [aa.detected, aa.severity, aa.measured], [true, 'mild', true]);
+  eq('arm angle, mean 130: details', aa.details, 'Elbow: 130° (mean L+R toe-off; elite 80 ± 20, pooled sexes)');
+  setPhases(elbows({ nearElbow: 165 }, { nearElbow: 175 }));
+  eq('arm angle, mean 170: notable', issues().armAngle.severity, 'notable');
+  setPhases(elbows({ lElbow: 150, rElbow: 110 }, {}));
+  eq('arm angle, no near elbow: mean of the raw elbows (130) from one toe-off', issues().armAngle.severity, 'mild');
+  setPhases(elbows({ nearElbow: 90 }, { nearElbow: 100 }));
+  eq('arm angle, mean 95: clear and measured', [issues().armAngle.detected, issues().armAngle.measured], [false, true]);
+  setPhases(elbows({}, {}));
+  eq('arm angle, no elbow reading: not measured', [issues().armAngle.detected, issues().armAngle.severity, issues().armAngle.measured], [false, null, false]);
+}
+
+// ── 7. frames the page calls unusable never drive a finding ──
+function unusableChecks() {
+  noFront(false);
+  sex(null); ranges({});
+  // Side phases marked "Needs side view" (sideView false): their raw values would flag
+  // overstriding, torso and arm angle; they must be ignored.
+  function bad(m) { return { metrics: Object.assign({ trunk: -1 }, m), sideView: false }; }
+  setPhases({ l_foot: bad({ lFoot: 0.82, rFoot: 0.6 }), r_foot: bad({ lFoot: 0.5, rFoot: 0.7 }),
+    l_toe: bad({ lElbow: 175, rElbow: 170 }), r_toe: bad({ lElbow: 172, rElbow: 168 }), mid: bad({}) },
+    front({ lWristCross: 0 }, { rWristCross: 0 }));
+  var iss = issues();
+  eq('unusable side frames: overstriding not measured', [iss.overstriding.detected, iss.overstriding.measured], [false, false]);
+  eq('unusable side frames: torso not measured', [iss.torsoPosition.detected, iss.torsoPosition.measured], [false, false]);
+  eq('unusable side frames: arm angle not measured', [iss.armAngle.detected, iss.armAngle.measured], [false, false]);
+  ok('unusable side frames: every side phase counted unusable', ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'].every(function (k) {
+    return !ctx.eflPhaseUsable(run('PHASE_DEFS').find(function (d) { return d.key === k; }));
+  }));
+  // one usable foot strike: graded from that side only
+  var p = cleanSide(); p.l_foot = bad({ leadFoot: 0.9 }); p.r_foot = sidePhase({ leadFoot: 0.4 });
+  setPhases(p);
+  var os = issues().overstriding;
+  eq('one foot strike unusable: the other is still graded', [os.severity, os.sideSev], ['notable', { L: null, R: 'notable' }]);
+  has('one foot strike unusable: details say no data for it', os.details, 'L: no data');
+  // noPose phases give nothing, side or front/back
+  p = cleanSide(); p.l_foot = { metrics: { leadFoot: 0.9, trunk: 12.5 }, sideView: true, noPose: true };
+  setPhases(p);
+  eq('noPose foot strike: ignored', issues().overstriding.detected, false);
+  eq('noPose foot strike: the other side still measured', issues().overstriding.measured, true);
+  noFront(true);
+  setPhases(cleanSide(), back({ hipDropDeg: 14, lKneeValgusDeg: 12 }, { hipDropDeg: 3, rKneeValgusDeg: 2 }));
+  ctx.phases.mid_back_l.noPose = true;
+  iss = issues();
+  eq('noPose back frame: its hip drop is ignored', [iss.hipDrop.detected, iss.hipDrop.measured], [false, true]);
+  eq('noPose back frame: its valgus is ignored', [iss.kneeValgus.detected, iss.kneeValgus.views], [false, { L: null, R: 'back' }]);
+  noFront(false);
+  // sideView undefined (older saved sessions) still counts
+  setPhases({ l_foot: { metrics: { leadFoot: 0.45, trunk: 12.5 } }, r_foot: { metrics: { leadFoot: 0.05, trunk: 12.5 } } });
+  eq('sideView not recorded: still graded', issues().overstriding.severity, 'notable');
+}
+
+// ── 8. measured: every check says whether it had an input ──
+var CHECKS = ['overstriding', 'hipDrop', 'armsCrossing', 'torsoPosition', 'armAngle', 'kneeValgus'];
+function measuredChecks() {
+  sex('male'); ranges({});
+  noFront(false);
+  // everything measured, all clear
+  setPhases(cleanSide(), front({ hipDropDeg: 4, lKneeValgusDeg: 3, lWristCross: 0, rWristCross: 0.02 }, { hipDropDeg: 5, rKneeValgusDeg: 2, lWristCross: 0.01, rWristCross: 0 }),
+    back({ hipDropDeg: 4 }, { hipDropDeg: 5 }));
+  var iss = issues();
+  eq('measured, full clean run: all six measured', CHECKS.map(function (k) { return iss[k].measured; }), [true, true, true, true, true, true]);
+  eq('measured, full clean run: nothing detected', CHECKS.map(function (k) { return iss[k].detected; }), [false, false, false, false, false, false]);
+  eq('measured, full clean run: both arms measured', iss.armsCrossing.sideMeasured, { L: true, R: true });
+
+  // nothing at all
+  setPhases({});
+  iss = issues();
+  CHECKS.forEach(function (k) {
+    eq('measured, no phases: ' + k + ' not measured, not detected', [iss[k].measured, iss[k].detected, iss[k].severity], [false, false, null]);
+  });
+
+  // a detected issue is always measured
+  setPhases(cleanSide(), front({ hipDropDeg: 13, lKneeValgusDeg: 12, lWristCross: 0.3 }, null), back(null, null));
+  iss = issues();
+  ['hipDrop', 'armsCrossing', 'kneeValgus'].forEach(function (k) {
+    eq('measured, ' + k + ' detected: measured', [iss[k].detected, iss[k].measured], [true, true]);
+  });
+
+  // F07: front frames exist but no wrist was seen on either: not measured, never "clear"
+  setPhases(cleanSide(), front({ hipDropDeg: 4, lWristCross: null, rWristCross: null }, { hipDropDeg: 5, lWristCross: null, rWristCross: null }), back({}, {}));
+  var ac = issues().armsCrossing;
+  eq('arms, no wrist on either front frame: not measured', [ac.detected, ac.severity, ac.measured, ac.sideMeasured], [false, null, false, { L: false, R: false }]);
+  // one arm unseen, the other crossing: graded on the seen arm only
+  setPhases(cleanSide(), front({ lWristCross: null, rWristCross: 0.2 }, { lWristCross: null, rWristCross: 0.03 }));
+  ac = issues().armsCrossing;
+  eq('arms, left wrist unseen, right crossing 0.2: notable on the right', [ac.detected, ac.severity, ac.sideSev], [true, 'notable', { L: null, R: 'notable' }]);
+  eq('arms, left wrist unseen: sideMeasured', ac.sideMeasured, { L: false, R: true });
+  eq('arms, left wrist unseen: details', ac.details, 'L arm: not measured · R arm: 20.0% notable');
+  // one arm unseen, the other clear: measured, clear
+  setPhases(cleanSide(), front({ lWristCross: 0.01, rWristCross: null }, null));
+  ac = issues().armsCrossing;
+  eq('arms, right unseen, left clear: measured clear', [ac.detected, ac.measured, ac.sideMeasured], [false, true, { L: true, R: false }]);
+  // a wrist seen on one front frame only still counts for that arm
+  setPhases(cleanSide(), front({ lWristCross: null }, { lWristCross: 0.08 }));
+  ac = issues().armsCrossing;
+  eq('arms, left wrist seen on the R front frame only: mild', [ac.severity, ac.sideSev, ac.sideMeasured], ['mild', { L: 'mild', R: null }, { L: true, R: false }]);
+  // front not decoded: arms crossing not measured
+  setPhases(cleanSide(), { mid_front_l: {}, mid_front_r: {} }, back({ hipDropDeg: 4 }, { hipDropDeg: 5 }));
+  eq('arms, front not decoded: not measured', [issues().armsCrossing.measured, issues().armsCrossing.sideMeasured], [false, { L: false, R: false }]);
+  // NaN readings are not measurements
+  setPhases(cleanSide(), back({ hipDropDeg: NaN, lKneeValgusDeg: NaN }, { hipDropDeg: NaN }));
+  iss = issues();
+  eq('measured, NaN back readings: hip drop and valgus not measured', [iss.hipDrop.measured, iss.kneeValgus.measured], [false, false]);
+  // no front clip: no arms crossing key, the rest still say measured
+  noFront(true);
+  setPhases(cleanSide(), back({ hipDropDeg: 4, lKneeValgusDeg: 3 }, { hipDropDeg: 5, rKneeValgusDeg: 2 }));
+  iss = issues();
+  eq('measured, no front clip: no armsCrossing', 'armsCrossing' in iss, false);
+  eq('measured, no front clip: five measured', Object.keys(iss).sort().map(function (k) { return iss[k].measured; }), [true, true, true, true, true]);
+  noFront(false);
+  sex('male');
+}
+
+// ── 9. the on-screen report ──
 function headers(h) {
   var out = [], re = /<th(?: [^>]*)?>([^<]*)<\/th>/g, m;
   while ((m = re.exec(h))) out.push(m[1]);
@@ -445,7 +592,7 @@ function reportChecks() {
   has('report, front not decoded: banner counts 9 phases', html('anomaly-banner'), '<em>2</em> of 9 phases have no usable frame');
 }
 
-// ── 7. the banner's phase count ──
+// ── 10. the banner's phase count ──
 function bannerChecks() {
   sex('male');
   noFront(true);
@@ -490,6 +637,9 @@ try {
   armsCrossingChecks();
   hipDropChecks();
   overstridingChecks();
+  torsoArmChecks();
+  unusableChecks();
+  measuredChecks();
   reportChecks();
   bannerChecks();
   eq('end: PHASE_DEFS unchanged', JSON.stringify(run('PHASE_DEFS')), DEFS_BEFORE);
