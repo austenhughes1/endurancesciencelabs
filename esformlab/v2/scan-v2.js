@@ -26,10 +26,17 @@
 //                 canvas goes to the real Thunder detector, reset first so the
 //                 call does not inherit the previous call's crop. moveNetModel is
 //                 passed through (pose-v2.js reuses those weights).
-//   legs          every pose handed to the page has its leg keypoints (11/12,
-//                 13/14, 15/16) relabelled with gait-events' diag.legSwap, so
-//                 "left" is the runner's anatomical left. Swap L/R in the
-//                 inspector then works on the corrected labels as before.
+//   labels        every pose handed to the page has its leg keypoints (11/12,
+//                 13/14, 15/16) relabelled where gait-events' diag.legSwap says
+//                 so, and its upper body (eyes, ears, shoulders, elbows, wrists)
+//                 where diag.armSwap says so. Side view: legSwap undoes the
+//                 frames where MoveNet's labels jump to the other leg; the
+//                 labels most of the clip carries are kept, so a clip MoveNet
+//                 labels the wrong way round throughout stays that way.
+//                 Front/back: legs and upper body are each put in anatomical
+//                 order for the view (the runner's left on the image right in a
+//                 front view), decided separately. Swap L/R in the inspector
+//                 works on these labels.
 //   hints         EslScanV2.hintsFor(videoKey, t) gives the page's metric code
 //                 what the scan knows about a clip: the runner's facing in a
 //                 side clip, the camera tilt (roll) of a front/back clip.

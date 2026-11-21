@@ -25,10 +25,28 @@
 //   (null without a pose) and cut (optional) marks the first frame after a scene
 //   cut: each run of one track is analysed on its own (see segmentSeries).
 //
-// Nothing else is known: facing direction and which leg is near the camera are
-// inferred here. The method is purely kinematic (no learned model): the ankle's
-// forward/backward reach relative to the hips in a side view, the trunk's
-// vertical bounce in front/back views. Classic browser script, no
+//   diag, side view:  facing 'left'|'right' and dir -1|+1 (the runner's track; +1 = moving
+//                     toward image +x), facingAt (the same per input frame: each track or pass
+//                     its own), legSwap (per input frame: the frame's leg labels were found on
+//                     the wrong legs), armSwap (all false), confidence ({key: number, or null when
+//                     the pick was placed from the other steps}), tracks ({main, count}: the
+//                     runner's track and the posed frames of each), pickTrk ({key: track of the
+//                     pick's frame}), legsCoincide ({leg, keys}: picks that may show the other leg
+//                     because the far leg looks hidden; else null), coincide, swaps, spikes, P.
+//   diag, front/back: facing 'toward'|'away', legSwap and armSwap (per input frame: hips, knees,
+//                     ankles / shoulders, elbows, wrists, eyes, ears relabelled into anatomical
+//                     order), confidence, tracks, pickTrk, mirrored, mids, P.
+//
+// Nothing else is known. The runner's facing direction is inferred here, per
+// track. Leg identity is MoveNet's own left/right labels: in a side view the
+// labels the majority of frames carry are kept, and only the frames where they
+// jump to the other leg are repaired (continuity, see repairLegs); nothing
+// decides which leg is near the camera. In front/back views the labels are put
+// into anatomical order for the view, hips and legs separately from shoulders,
+// arms and face (fixMirror). The method is purely kinematic (no learned model):
+// side-view contacts come from the turning points of each ankle's forward/
+// backward position relative to the hips plus fixed time offsets; front/back
+// mid-stance from the trunk's vertical bounce. Classic browser script, no
 // dependencies, no DOM; node loads it through module.exports for the tests.
 var EslGaitEvents = (function () {
   'use strict';

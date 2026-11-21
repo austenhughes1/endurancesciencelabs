@@ -9,13 +9,16 @@
 // generator draws MoveNet-style keypoints (17 x [x, y, score], pixels) for a
 // runner with a known stride: periodic hip and ankle trajectories whose first
 // contacts and toe-offs are known to the millisecond, plus small keypoint noise.
-// Foot strike is LOAD ONSET (the owner's definition: when the foot starts seeing
-// load, not when the rubber touches the ground); for the synthetic runner that
-// is its first contact + LOAD_DELAY (55 ms), so l_foot/r_foot are checked
-// against that instant and contacts[].strike stays first contact.
+// Foot strike is the moment the foot first FULLY contacts the ground (the
+// owner's definition, not the first picture where the shoe seems to touch); for
+// the synthetic runner that is its first contact + LOAD_DELAY (55 ms), so
+// l_foot/r_foot are checked against that instant and contacts[].strike stays
+// first contact.
 // Side views (facing left and right), front and back views; 15, 30 and 60 fps;
 // duplicated frames; a run of frames with MoveNet's left/right labels swapped;
-// a clip only two strides long.
+// a clip only two strides long; a clip that also holds a bigger passer-by, or
+// the runner's second pass the other way (pose-v2 tracks, frames[].trk); a
+// hidden far leg; front/back frames where MoveNet mirrors the whole body.
 //
 // The kinematics follow running: the ankle's hip-relative forward reach peaks
 // just before touchdown (10 ms) and its backward reach just after toe-off
@@ -153,7 +156,7 @@ function runner(o) {
 // ── truth: frames as the detector reports them ────────────────────
 // Unique pictures only (a duplicate shows an earlier picture). A first contact (strike) is the
 // first picture at or after its instant; a toe-off the last picture at or before the toe-off; a
-// foot strike (load onset) and a mid-stance the picture nearest the instant.
+// foot strike (full contact) and a mid-stance the picture nearest the instant.
 function uniq(input) { return input.frames.filter(function (f) { return !f.dup; }); }
 function frameOf(U, tau, kind) {
   var q;
@@ -198,7 +201,7 @@ function checkSide(name, sim) {
   eq(name + ': no hidden-leg flag', out.diag.legsCoincide, null);
   return out;
 }
-// Foot strike (load onset) lies between first contact and mid-stance: each foot-strike pick sits in
+// Foot strike (full contact) lies between first contact and mid-stance: each foot-strike pick sits in
 // the first half of a true stance of its leg (from its first-contact picture to its mid-stance
 // picture), and so does every contact's load frame, which is never before its own strike frame.
 function checkLoadInStance(name, sim, out) {

@@ -31,15 +31,19 @@ pose depends on the previous frame, often from another clip. v2 locates the runn
 in every stored frame (duplicate and scene-cut detection, motion and grid seeds,
 forward and backward tracking with MoveNet Lightning), then poses a square crop
 around them with MoveNet Thunder, statelessly. Small runners are posed at full
-model resolution. Bystanders, runners entering and leaving, growth toward the
-camera and screen-recording borders are handled by the tracker.
+model resolution. Each person it follows is a track (`frames[].trk`): a
+bystander who overlaps the runner is dropped (and makes the clip "ambiguous"),
+while someone in frames the runner is not in, the runner's second pass, or
+another shot of a montage is kept as its own track. Growth toward the camera and
+screen-recording borders are handled by the tracker.
 
 **Phase picking (gait-events.js).** The previous detection samples 150 frames, picks each leg's
 "lowest ankle" frame independently and walks a plateau (front/back: about 50
 samples scored by which ankle is lower). v2 uses every frame:
 
-- Side view: first contact and toe-off come from each foot's motion relative to the
-  hips plus the foot stopping on the ground, with fixed offsets in seconds. Foot
+- Side view: first contact and toe-off are the turning points of each ankle's
+  forward/backward position relative to the hips (furthest forward, furthest
+  back), with fixed offsets in seconds; nothing else marks contact. Foot
   strike is the frame where the foot first fully contacts the ground (the owner's
   definition, and the moment his elite reference frames were picked at). A shoe,
   thick-soled ones especially, can look grounded a frame or two before it truly is,
@@ -50,25 +54,60 @@ samples scored by which ankle is lower). v2 uses every frame:
   owner's chosen setting). 0.07 s, about 50 ms, matched his own hand-picked frames
   more closely; if foot strikes come out consistently too early, set `LOAD_DELAY`
   back to 0.07.
-  Legs are identified by continuity (MoveNet swaps left/right ankle labels on a few
-  percent of frames), and anatomical left/right comes from the inferred facing
-  direction. When a clip has several strides, the stride whose frame lands closest
-  to the true event time is preferred. Two phases never share a frame.
+  Leg identity is MoveNet's own left/right labels: the labels most frames carry
+  are kept, and the few frames where they jump to the other leg (MoveNet swaps
+  them on a few percent of frames, mostly as the legs cross) are repaired by
+  continuity. The facing direction only says which way "forward" is; nothing
+  works out which leg is near the camera. When a clip has several strides, the
+  stride whose frame lands closest to the true event time is preferred. Two
+  phases never share a frame. If the far leg is hidden (a rail, a treadmill panel,
+  the near leg) MoveNet may put both legs' labels on the near leg; a foot-strike or
+  toe-off pick whose stride the other leg shares then gets a lower confidence and a
+  scan warning that its card may show the other leg.
 - Front and back views: mid-stance instants come from the trunk's vertical bounce,
   with the stance leg decided by leg evidence around each instant, so both legs
-  are always picked.
+  are always picked. Left/right labels are put in anatomical order for the view
+  (the runner's left on the image right in a front view), the legs from the hips
+  and the upper body from the shoulders, separately: MoveNet sometimes mirrors only
+  the legs, sometimes the whole body.
+- Several tracks in one clip (another person, the runner's second pass, another
+  shot): each track, and each stretch between scene cuts, is analysed on its own,
+  with its own facing direction, so a pass the other way is not read backwards.
+  The runner is the track posed in the most frames (pose-v2 ranks a larger, nearer
+  person first). Other tracks' strides still count, at half their quality, so a
+  pick lands on them only when the runner's own are missing or much worse, and the
+  scan then says which cards to check. The body-size term of a stride's quality is
+  measured against its own track, so a bigger person does not win on size.
 - A phase is left "manual" only when the clip has no usable runner.
 
 **Leg labels on cards.** The page computes lead/trail metrics from the pose's
 left/right labels, so `scan-v2.js` relabels hips, knees and ankles on every frame
-where the detector found MoveNet's labels on the wrong leg (`diag.legSwap`).
+where the detector found MoveNet's labels on the wrong leg (`diag.legSwap`), and on
+front/back frames the eyes, ears, shoulders, elbows and wrists where it found the
+upper body mirrored (`diag.armSwap`). Without the second, a whole-body mirror would
+leave the arms on the wrong side of the corrected hips and read as both arms
+crossing the midline.
+
+**Hints for the metrics.** `EslScanV2.hintsFor(videoKey, t)` returns what the scan
+knows about the clip in that slot, for the page's metric code:
+`{facing: 1 | -1 | null, roll: degrees | null}`. `facing` (side clips) is the
+runner's direction, +1 = moving toward image +x (the same sign as gait-engine's
+`dir`); with `t` it is that of the track or pass shown at `t`. `roll` (front and
+back clips) is the camera tilt: the median, over the runner's frames with both
+shoulders and both hips scored >= 0.3, of the body axis's angle from the image
+vertical, `atan2(shM.x - hiM.x, hiM.y - shM.y)` in degrees; null with fewer than
+10 such frames. It returns `{}` under `?detector=v1`, for a slot not scanned by
+v2, and once the clip is replaced by a new upload.
 
 **User-visible differences.** The scan step text names the new stages ("finding the
 runner", "posing frame k of n"); the preview shows frames about once a second
 while posing; "Side poses" in scan details counts posed stored frames; cards
 analyse almost instantly because poses are cached; Rescan reuses the cached poses.
-New scan warnings appear when another moving person is in the clip, when a clip
-has few strides, or when a pick was placed from the surrounding steps. A frame the
+New scan warnings appear when someone else moves across the runner, when the clip
+also shows another person, another pass or another shot (naming the cards whose
+frames come from it, if any), when the far leg looks hidden (naming the cards that
+may show the other leg), when a clip has few strides, or when a pick was placed
+from the surrounding steps. A frame the
 user picks where the tracker did not follow the runner (or any frame of a clip
 where no runner was tracked) is posed by a single-frame search, as v1 posed any
 chosen frame. If the user uploads before Thunder has loaded, the scan waits for
@@ -123,8 +162,15 @@ labellers agreed, which makes them a somewhat easier test.
 - Front/back mid-stance at 15 fps is covered by synthetic tests only; no real
   15 fps front or back clip was available.
 - Side-view leg identity follows MoveNet's majority labels. A clip that MoveNet
-  mislabels from start to end gets left and right swapped (the existing Swap L/R
-  control fixes it).
+  mislabels from start to end gets left and right swapped, and nothing in v2
+  detects it; the user has to spot it on the cards (Swap L/R in the inspector).
+- Whether a second track is the runner's second pass or someone else is not
+  decided; the scan warns and the user checks the cards.
+- On the lab's front and back clips (25 clip views, 4,250 posed frames) MoveNet
+  mirrored the whole body on 2% of frames, the legs alone on 0.2% and the upper
+  body alone on 0.1%; none of the 50 picks landed on such a frame. A hidden far
+  leg was flagged on 3 of 45 side clip views, none of them labelled real uploads.
+  Beyond that set neither rate is known.
 
 ## Related
 
