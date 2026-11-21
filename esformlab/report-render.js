@@ -176,30 +176,52 @@ function eflCheckInputs(key) {
   if (eflNoFront && (key === 'hipDrop' || key === 'kneeValgus')) return 'the back mid-stance frames';
   return EFL_CHECK_INPUTS[key] || 'its frames';
 }
+// The checks the report shows (arms crossing needs a front clip) and what counts as a
+// finding (only the known severities: saved docs are user-written). The report grid and
+// the locked teaser banner count from these, so they never disagree.
+var EFL_REPORT_CHECKS = ['overstriding', 'hipDrop', 'armsCrossing', 'torsoPosition', 'armAngle', 'kneeValgus'];
+function eflReportChecks() {
+  return EFL_REPORT_CHECKS.filter(function(k) { return !(eflNoFront && k === 'armsCrossing'); });
+}
+function eflIssueFound(issue) {
+  return !!issue && issue.detected === true && (issue.severity === 'notable' || issue.severity === 'mild');
+}
+// The report's checks that found nothing because they had no input ("Not measured").
+function eflUnmeasuredChecks(issues) {
+  return eflReportChecks().filter(function(k) {
+    var iss = issues ? issues[k] : null;
+    return !!iss && !eflIssueFound(iss) && !eflCheckMeasured(k, iss);
+  });
+}
 
 function renderAnomalyBanner(issues) {
   var banner = document.getElementById('anomaly-banner');
   if (!banner) return;
   var notable = 0, mild = 0, total = 0;
-  if (issues) {
-    Object.keys(issues).forEach(function(k){
-      var iss = issues[k];
-      if (iss && iss.detected) {
-        total++;
-        if (iss.severity === 'notable') notable++;
-        else if (iss.severity === 'mild') mild++;
-      }
-    });
-  }
+  var checks = eflReportChecks();
+  checks.forEach(function(k) {
+    var iss = issues ? issues[k] : null;
+    if (!eflIssueFound(iss)) return;
+    total++;
+    if (iss.severity === 'notable') notable++;
+    else mild++;
+  });
   var tone, icon, headline, sub;
+  // A check can go unmeasured with every phase usable (e.g. no wrist visible on the front
+  // frames), so "Clean run" needs both: every phase usable and every check measured. Unusable
+  // phases are named first (the cards to fix); else the checks that could not run.
+  var unmeasured = eflUnmeasuredChecks(issues).length;
   var unusable = eflUnusablePhaseCount();
   var phaseTotal = eflActivePhaseDefs().length;
   var reviewLink = isViewingSaved ? '' : ' <a href="#phase-groups" class="ab-link" onclick="event.preventDefault();var pg=document.getElementById(\'phase-groups\');if(pg)pg.scrollIntoView({block:\'start\'})">Review the phase cards</a>';
-  if (total === 0 && unusable > 0) {
+  if (total === 0 && (unusable > 0 || unmeasured > 0)) {
     tone = 'warn';
     icon = '&#9888;';
-    headline = 'Your scan is incomplete &mdash; <em>' + unusable + '</em> of ' + phaseTotal + ' phases have no usable frame';
-    sub = 'Some checks couldn&rsquo;t run, so &ldquo;no issues&rdquo; isn&rsquo;t a clean result yet. ' + (isViewingSaved ? 'Start a new analysis with clearer clips before you rely on this report.' : 'Pick a usable frame on each flagged card (or re-film that view) before you rely on this report.' + reviewLink);
+    headline = unusable > 0
+      ? 'Your scan is incomplete &mdash; <em>' + unusable + '</em> of ' + phaseTotal + ' phases have no usable frame'
+      : 'Your scan is incomplete &mdash; <em>' + unmeasured + '</em> of ' + checks.length + ' checks couldn&rsquo;t be run';
+    var fix = unusable > 0 ? 'Pick a usable frame on each flagged card (or re-film that view)' : 'Pick a clearer frame on the phase cards those checks read (or re-film that view)';
+    sub = 'Some checks couldn&rsquo;t run, so &ldquo;no issues&rdquo; isn&rsquo;t a clean result yet. ' + (isViewingSaved ? 'Start a new analysis with clearer clips before you rely on this report.' : fix + ' before you rely on this report.' + reviewLink);
   } else if (total === 0) {
     tone = 'clear';
     icon = '&#10003;';
@@ -219,6 +241,7 @@ function renderAnomalyBanner(issues) {
       sub = 'Mild but worth addressing. Unlock the full report for the <strong>form cues and personalized PDF</strong> showing exactly what to work on before they get worse.';
     }
     if (unusable > 0) sub += ' <span class="ab-incomplete">Note: ' + unusable + ' of ' + phaseTotal + ' phases have no usable frame, so some checks couldn&rsquo;t run.</span>' + reviewLink;
+    else if (unmeasured > 0) sub += ' <span class="ab-incomplete">Note: ' + unmeasured + ' of ' + checks.length + ' checks couldn&rsquo;t be run.</span>' + reviewLink;
   }
   banner.className = 'anomaly-banner ' + tone;
   banner.innerHTML =
@@ -239,16 +262,9 @@ function renderReport(issues) {
   // by applyPaywallState() so this is safe to call even when unlocked.
   renderAnomalyBanner(issues);
 
-  var issueList = [
-    {key:'overstriding',  dataKey:'overstriding'},
-    {key:'hipDrop',       dataKey:'hipDrop'},
-    {key:'armsCrossing',  dataKey:'armsCrossing'},
-    {key:'torsoPosition', dataKey:null},
-    {key:'armAngle',      dataKey:'armAngle'},
-    {key:'kneeValgus',    dataKey:'kneeValgus'},
-  ];
-  // Arms crossing needs a front clip; without one it is not part of the report at all.
-  if(eflNoFront) issueList = issueList.filter(function(item) { return item.key !== 'armsCrossing'; });
+  // Arms crossing needs a front clip; without one it is not part of the report at all
+  // (eflReportChecks). Torso position reads its REPORT_DATA key from the result's cue.
+  var issueList = eflReportChecks().map(function(k) { return {key: k, dataKey: k === 'torsoPosition' ? null : k}; });
 
   var cardsHtml = '';
   var detailsHtml = '';
@@ -260,8 +276,8 @@ function renderReport(issues) {
     if(!issue) return;
 
     // Only the known severities count as a finding (saved docs are user-written).
-    var severity = issue.severity === 'notable' || issue.severity === 'mild' ? issue.severity : null;
-    var detected = issue.detected === true && severity !== null;
+    var detected = eflIssueFound(issue);
+    var severity = detected ? issue.severity : null;
 
     // Resolve the report data key (torso has sub-types; only the two known cue keys)
     var dk = item.dataKey;
@@ -501,7 +517,7 @@ function updateSummaryCol(key){
   METRIC_ROWS.forEach(function(r){
     var cell=document.getElementById('sc-'+key+'-'+r.key);if(!cell)return;
     if(!isRelevant(key,r.key)){cell.innerHTML='<span class="sv na" title="Not applicable for this phase" aria-label="Not applicable">&ndash;</span>';return;}
-    if(notSide){cell.innerHTML='<span class="sv na pending" title="This frame is not a side view, so its angles are not used">needs side view</span>';return;}
+    if(notSide){cell.innerHTML='<span class="sv na warn" title="This frame looks front- or back-facing, so its angles are not used">side view needed</span>';return;}
     var v=eflNum(m[r.key])?m[r.key]:null,d=v!=null?r.fmt(v):'--';var pos=v!=null?positionLabel(v,r.key,key):'';var sym=v!=null?positionSymbol(v,r.key,key):'';
     cell.innerHTML=v!=null?'<span class="sv">'+sym+' '+d+'<span class="sv-pos">'+pos+'</span></span>':'<span class="sv na pending">not analyzed</span>';
   });

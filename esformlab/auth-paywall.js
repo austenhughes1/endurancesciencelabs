@@ -15,7 +15,7 @@
 //   getDetectionQuality, eflNoFront, eflActivePhaseDefs,
 //   capturePhaseImages; from saved-analyses.js: eflBuildAnalysisDoc,
 //   eflSessionNameDate, eflStoreFrameSnapshot, eflSnapClearAll,
-//   eflWithTimeout, runCompare.
+//   eflSnapKeepOnly, eflWithTimeout, runCompare.
 // ════════════════════════════════════════════════════════════════
 
 // -- Read-only fetch of the computed_ranges reference data --------
@@ -76,7 +76,7 @@ function openCustomerPortal() { return esLabs.openCustomerPortal(); }
 // the effective user changes away from a signed-in uid -- sign-out, another account, act-as
 // starting or stopping -- the page reloads instead of showing it to the next person. First
 // sign-in (from the initial null) and the same uid again (a repeat notification) do nothing.
-// The local frame snapshots are cleared first.
+// The local frame snapshots are cleared first. Returns the promise that ends in the reload.
 var eflAuthUid;   // undefined until the first notification
 function eflEffectiveUserChanged(uid) {
   var prev = eflAuthUid;
@@ -87,12 +87,25 @@ function eflLeaveForOtherUser() {
   // Nothing can be saved to either account while the reload is pending.
   currentUser = null;
   savedAnalysesList = [];
-  eflWithTimeout(eflSnapClearAll(), 1500, null).then(function () { window.location.reload(); });
+  return eflWithTimeout(eflSnapClearAll(), 1500, null).then(function () { window.location.reload(); });
+}
+// A sign-out or switch on another page (or a session that expired between visits) never
+// reaches this page's listener, so once auth has resolved on each page load the snapshots
+// of every other account go: all of them when nobody is signed in, else all but the
+// signed-in user's (and, while acting as an athlete, the admin's own). Never blocks anything.
+function eflPruneSnapshotsFor(user) {
+  if (!user || !user.uid) return eflWithTimeout(eflSnapClearAll(), 5000, null);
+  var keep = [user.uid];
+  if (user.realUid) keep.push(user.realUid);
+  return eflWithTimeout(eflSnapKeepOnly(keep), 5000, null);
+}
+if (typeof esLabs.whenAuthReady === 'function') {
+  esLabs.whenAuthReady().then(eflPruneSnapshotsFor, function () {});
 }
 
 // Wire auth + pass state from the shared module to esFormLab's DOM.
 esLabs.onAuthChange(async function (user) {
-  if (eflEffectiveUserChanged(user && user.uid ? user.uid : null)) { eflLeaveForOtherUser(); return; }
+  if (eflEffectiveUserChanged(user && user.uid ? user.uid : null)) return eflLeaveForOtherUser();
   currentUser = user;
   updateAuthUI();
   eflHandlePaidReturn();

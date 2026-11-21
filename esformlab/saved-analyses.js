@@ -260,7 +260,9 @@ async function saveAnalysis() {
 // 'esformlab-local', store 'frameSnapshots', key uid + '/' + docId, value
 // {images, savedAt}. Never uploaded. At most 5 are kept, none older than 30
 // days; deleting the saved session deletes its snapshot, and every snapshot
-// goes when the signed-in user changes or signs out. Opening a saved session
+// goes when the signed-in user changes or signs out on this page. A sign-out
+// elsewhere is caught on the next load: once auth resolves, every other
+// account's snapshots go (all of them when signed out). Opening a saved session
 // sets window.eflSavedFrameImages = {docId, images} (else null), which the
 // PDF download uses for phases whose clip is not loaded. Any IndexedDB
 // failure only means no snapshot: it never blocks checkout or opening.
@@ -359,14 +361,32 @@ function eflSnapDelete(uid, docId) {
 function eflSnapClearAll() {
   return eflSnapTx('readwrite', function(store) { store.clear(); }).catch(function() {});
 }
+// Deletes every snapshot that is not one of these users' (keys are uid + '/' + docId).
+function eflSnapKeepOnly(uids) {
+  var prefixes = (uids || []).filter(function(u) { return !!u; }).map(function(u) { return String(u) + '/'; });
+  return eflSnapTx('readwrite', function(store) {
+    var cur = store.openCursor();
+    cur.onsuccess = function() {
+      var c = cur.result;
+      if (!c) return;
+      var k = String(c.key);
+      if (!prefixes.some(function(p) { return k.indexOf(p) === 0; })) store.delete(c.key);
+      c.continue();
+    };
+  }).catch(function() {});
+}
 // Capture this run's phase frames and keep them for docId. Resolves true when stored; never
-// rejects, and gives up after 15 s so checkout is never held up.
+// rejects. Capturing the frames may take up to 12 s; the local write has its own 3 s cap, so
+// a stalled IndexedDB (local and optional) never holds checkout for the capture's budget.
+var EFL_SNAP_CAPTURE_MS = 12000, EFL_SNAP_WRITE_MS = 3000;
 function eflStoreFrameSnapshot(uid, docId) {
-  var work = Promise.resolve().then(function() {
-    if (typeof capturePhaseImages !== 'function') return false;
-    return capturePhaseImages().then(function(images) { return eflSnapPut(uid, docId, images); });
+  var capture = Promise.resolve().then(function() {
+    return typeof capturePhaseImages === 'function' ? capturePhaseImages() : null;
   });
-  return eflWithTimeout(work, 15000, false);
+  return eflWithTimeout(capture, EFL_SNAP_CAPTURE_MS, null).then(function(images) {
+    if (!images) return false;
+    return eflWithTimeout(eflSnapPut(uid, docId, images), EFL_SNAP_WRITE_MS, false);
+  });
 }
 // Opening a saved session: no snapshot until it is found for this doc.
 function eflLoadSavedFrameImages(uid, docId) {

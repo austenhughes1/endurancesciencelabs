@@ -43,6 +43,12 @@ function lacks(label, text, part) {
   ok(label, !hit, { found: String(part), in: String(text).slice(0, 400) });
 }
 function wait(ms) { return new Promise(function (r) { setTimeout(r, ms || 0); }); }
+// Waits for an effect, not a fixed time: resolves true once pred() holds, false at the deadline.
+async function until(pred, ms) {
+  var end = Date.now() + (ms || 5000);
+  while (!pred()) { if (Date.now() > end) return false; await wait(5); }
+  return true;
+}
 
 // ── fake DOM ──
 var els = {};
@@ -173,12 +179,14 @@ var fakeIDB = {
 function snapMap() { var db = idbState.dbs['esformlab-local']; return db && db.stores.frameSnapshots ? db.stores.frameSnapshots : new Map(); }
 
 // ── esLabs stub ──
-var auth = { cb: null, initial: null, acting: false, pass: false, calls: [], toasts: [] };
+var auth = { cb: null, initial: null, acting: false, pass: false, calls: [], toasts: [], ready: null };
 var esLabs = {
   db: fakeDb,
   firebase: firebase,
   get user() { return null; },
   onAuthChange: function (cb) { auth.cb = cb; cb(auth.initial); return function () {}; },
+  // resolved by the test (auth.ready(user)) to stand for Firebase reporting the session
+  whenAuthReady: function () { return new Promise(function (r) { auth.ready = r; }); },
   onPassChange: function () {},
   getPassState: function () { return { unlocked: auth.pass }; },
   requireNotActing: function () {
@@ -387,6 +395,58 @@ function screenChecks() {
   run('isViewingSaved = false;');
 }
 
+// ── 3b. the locked teaser banner: never "Clean run" when a check could not run ──
+function bannerChecks() {
+  freshDom();
+  run('eflNoFront = false; selectedSex = "male"; isViewingSaved = false;');
+  // every phase usable; the front frames have no wrist readings
+  function allUsable(wrist) {
+    var out = {};
+    run('PHASE_DEFS').forEach(function (d) {
+      out[d.key] = d.videoKey === 'side'
+        ? { key: d.key, detected: true, sideView: true, metrics: { trunk: 12, leadFoot: 0.05, nearElbow: 80, leadKnee: 160 } }
+        : { key: d.key, detected: true, frontBackMetrics: { hipDropDeg: 3, lWristCross: wrist, rWristCross: wrist, lKneeValgusDeg: 2, rKneeValgusDeg: 2, avgConfidence: 0.7, stanceSide: d.side } };
+      if (!out[d.key].metrics) out[d.key].metrics = out[d.key].frontBackMetrics;
+    });
+    return out;
+  }
+  function strip(h) { return String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); }
+  run('phases = ' + JSON.stringify(allUsable(null)) + ';');
+  var issues = run('detectIssues()');
+  eq('banner setup: arms crossing not measured, every phase usable', [issues.armsCrossing.measured, run('eflUnusablePhaseCount()')], [false, 0]);
+  run('renderReport(' + JSON.stringify(issues) + ')');
+  var b = html('anomaly-banner');
+  lacks('banner: no "Clean run" with a check that could not run', b, 'Clean run');
+  has('banner: says how many checks could not run, as the grid does', b, '<em>1</em> of 6 checks couldn&rsquo;t be run');
+  has('banner: the grid agrees', html('report-issues-grid'), '1 of 6 checks couldn&rsquo;t be run');
+  ok('banner: warn tone', /\bwarn\b/.test(els['anomaly-banner'].className), els['anomaly-banner'].className);
+  // every check measured, nothing found: the clean-run teaser as before
+  run('phases = ' + JSON.stringify(allUsable(0.01)) + ';');
+  issues = run('detectIssues()');
+  run('renderReport(' + JSON.stringify(issues) + ')');
+  has('banner: all measured and clear: "Clean run"', strip(html('anomaly-banner')), 'Clean run');
+  // a finding plus an unmeasured check: the note counts checks
+  run('phases = ' + JSON.stringify(allUsable(null)) + ';');
+  var found = run('detectIssues()');
+  found.overstriding = { detected: true, severity: 'mild', measured: true, details: 'made up' };
+  run('renderReport(' + JSON.stringify(found) + ')');
+  b = html('anomaly-banner');
+  has('banner: one issue', strip(b), '1 issue detected');
+  has('banner: and a note that 1 of 6 checks could not run', b, 'Note: 1 of 6 checks couldn&rsquo;t be run.');
+  // an unknown severity is not a finding on the banner either (as in the grid)
+  run('renderReport(' + JSON.stringify(Object.assign({}, issues, { hipDrop: { detected: true, severity: 'huge', measured: true } })) + ')');
+  has('banner: an unknown severity is no finding', strip(html('anomaly-banner')), 'Clean run');
+  // no front clip: arms crossing is not one of the checks (5 of them)
+  run('eflNoFront = true;');
+  var nf = allUsable(null);
+  Object.keys(nf).forEach(function (k) { if (/^mid_front_/.test(k)) delete nf[k]; });
+  run('phases = ' + JSON.stringify(nf) + ';');
+  issues = run('detectIssues()');
+  run('renderReport(' + JSON.stringify(issues) + ')');
+  has('banner, no front clip: arms crossing is not counted', strip(html('anomaly-banner')), 'Clean run');
+  run('eflNoFront = false;');
+}
+
 // ── 4. Compare: Not measured, and the paywall ──
 async function compareChecks() {
   freshDom();
@@ -468,7 +528,8 @@ async function saveChecks() {
   await run('viewSavedAnalysis("s1")');
   eq('open: sideView restored from the doc', [run('phases.r_foot.sideView'), run('phases.l_foot.sideView')], [false, true]);
   eq('open: the not-side-view phase is unusable', run('eflPhaseUsable(PHASE_DEFS[1])'), false);
-  has('open: the summary table marks the not-side-view phase', els['sc-r_foot-trunk'] ? els['sc-r_foot-trunk'].innerHTML : '', 'needs side view');
+  has('open: the summary table marks the not-side-view phase as the legend does', els['sc-r_foot-trunk'] ? els['sc-r_foot-trunk'].innerHTML : '', 'class="sv na warn"');
+  has('open: in the legend’s words', els['sc-r_foot-trunk'] ? els['sc-r_foot-trunk'].innerHTML : '', '>side view needed<');
   lacks('open: and shows none of its angles', els['sc-r_foot-trunk'] ? els['sc-r_foot-trunk'].innerHTML : '', '+8.0');
   await run('viewSavedAnalysis("o1")');
   eq('open: old doc without the flag: as before', run('phases.r_foot.sideView'), true);
@@ -544,6 +605,16 @@ async function checkoutChecks() {
   await run('startPassCheckout()');
   eq('no IndexedDB at all: still checked out', auth.calls.filter(function (c) { return Array.isArray(c); }).length, 1);
   run('indexedDB = __idb;');
+  // a stalled IndexedDB holds checkout only for the write's own cap, not the capture's
+  ok('caps: the local write has its own short cap inside the 15 s budget', run('EFL_SNAP_WRITE_MS <= 3000 && EFL_SNAP_CAPTURE_MS + EFL_SNAP_WRITE_MS <= 15000'));
+  run('var __w0 = EFL_SNAP_WRITE_MS; EFL_SNAP_WRITE_MS = 60;');
+  idbState.mode = 'hang'; run('window.__eflSavedThisRun = false;'); auth.calls = []; store.adds = [];
+  var th = Date.now();
+  await run('startPassCheckout()');
+  var tookHang = Date.now() - th;
+  eq('IndexedDB hang: still saved and checked out', [store.adds.length, auth.calls.filter(function (c) { return Array.isArray(c); }).length], [1, 1]);
+  ok('IndexedDB hang: after the write cap, not the capture cap', tookHang < 5000, tookHang);
+  run('EFL_SNAP_WRITE_MS = __w0;');
   idbState.mode = 'ok';
   captureImpl = function () { return Promise.reject(new Error('decode failed')); };
   run('window.__eflSavedThisRun = false;'); auth.calls = [];
@@ -574,18 +645,21 @@ async function snapshotChecks() {
   idbState.dbs = {}; idbState.mode = 'ok';
   freshDom();
   run('currentUser = {uid: "u_test"}; isViewingSaved = false;');
+  // viewSavedAnalysis and deleteAnalysis start these without awaiting them; keep the last
+  // promise of each so the checks wait for the effect itself.
+  run('var __lastLoad = null, __lastSnapDelete = null, __load0 = eflLoadSavedFrameImages, __del0 = eflSnapDelete;' +
+      'eflLoadSavedFrameImages = function (u, d) { return (__lastLoad = __load0(u, d)); };' +
+      'eflSnapDelete = function (u, d) { return (__lastSnapDelete = __del0(u, d)); };');
+  async function opened(id) { run('__lastLoad = null;'); await run('viewSavedAnalysis("' + id + '")'); await run('__lastLoad'); }
   setDocs([{ id: 'd1', data: normalDoc('One', '2026-11-01') }, { id: 'd2', data: normalDoc('Two', '2026-11-02') }]);
   await run('loadAnalysesList()');
   await run('eflSnapPut("u_test", "d1", {l_foot: "data:image/jpeg;base64,AAAA"})');
-  await run('viewSavedAnalysis("d1")');
-  await wait(30);
+  await opened('d1');
   eq('open: the snapshot is offered for that doc', run('window.eflSavedFrameImages'), { docId: 'd1', images: { l_foot: 'data:image/jpeg;base64,AAAA' } });
-  await run('viewSavedAnalysis("d2")');
-  await wait(30);
+  await opened('d2');
   eq('open: none for a doc without one', run('window.eflSavedFrameImages'), null);
   await run('eflSnapPut("other_user", "d2", {l_foot: "data:image/jpeg;base64,CCCC"})');
-  await run('viewSavedAnalysis("d2")');
-  await wait(30);
+  await opened('d2');
   eq('open: another user’s snapshot is never used', run('window.eflSavedFrameImages'), null);
   idbState.mode = 'hang';
   await run('viewSavedAnalysis("d1")');
@@ -599,23 +673,28 @@ async function snapshotChecks() {
   entries.push({ key: 'u/bad', savedAt: 'x' });
   eq('prune plan: oldest beyond 5 and stale ones', run('eflSnapPrunePlan')(entries, now).sort(), ['u/bad', 'u/k5', 'u/k6', 'u/old']);
   idbState.dbs = {};
-  for (var j = 0; j < 7; j++) { await run('eflSnapPut("u_test", "p' + j + '", {mid: "data:image/png;base64,QQ"})'); await wait(2); }
+  // a fake clock inside the page, so each snapshot has its own savedAt
+  run('var __now0 = Date.now, __fakeNow = null; Date.now = function () { return __fakeNow !== null ? __fakeNow : __now0(); };');
+  for (var j = 0; j < 7; j++) { run('__fakeNow = ' + (now + j * 1000) + ';'); await run('eflSnapPut("u_test", "p' + j + '", {mid: "data:image/png;base64,QQ"})'); }
+  run('__fakeNow = null;');
   eq('store: keeps the newest 5', Array.from(snapMap().keys()).sort(), ['u_test/p2', 'u_test/p3', 'u_test/p4', 'u_test/p5', 'u_test/p6']);
   var m = snapMap(); var e = m.get('u_test/p6'); e.savedAt = now - 31 * day; m.set('u_test/p6', e);
   eq('store: a snapshot older than 30 days is not used', await run('eflSnapGet("u_test", "p6")'), null);
   eq('store: and is deleted', snapMap().has('u_test/p6'), false);
   // deleting the saved session deletes its snapshot and the saved flag
   await run('eflSnapPut("u_test", "d1", {l_foot: "data:image/jpeg;base64,AAAA"})');
-  run('window.__eflSavedThisRun = "d1";');
+  run('window.__eflSavedThisRun = "d1"; __lastSnapDelete = null;');
   await run('deleteAnalysis("d1")');
-  await wait(30);
+  await run('__lastSnapDelete');
   eq('delete: snapshot gone', snapMap().has('u_test/d1'), false);
   eq('delete: a later checkout does not resume the deleted doc', run('window.__eflSavedThisRun'), false);
   eq('delete: Firestore delete', store.deletes.slice(-1), ['users/u_test/analyses/d1']);
   ok('snapshots are never written to Firestore', store.adds.every(function (x) { return !JSON.stringify(x.data).match(/base64/); }));
+  run('eflLoadSavedFrameImages = __load0; eflSnapDelete = __del0; Date.now = __now0;');
 }
 
 // ── 8. a different user, or sign-out: reload ──
+// The listener returns its work (the reload when the user changed), so each step is awaited.
 async function authChecks() {
   var cb = auth.cb;
   idbState.mode = 'ok';
@@ -623,7 +702,7 @@ async function authChecks() {
   async function seq(uids) {
     run('eflAuthUid = undefined;');
     reloads = 0;
-    for (var u of uids) { cb(u ? { uid: u } : null); await wait(15); }
+    for (var u of uids) await cb(u ? { uid: u } : null);
     return reloads;
   }
   eq('first sign-in from the initial null: no reload', await seq([null, 'A']), 0);
@@ -632,22 +711,57 @@ async function authChecks() {
   eq('sign-out: reload', await seq([null, 'A', null]), 1);
   eq('another account: reload', await seq(['A', 'B']), 1);
   eq('act-as start or stop (effective uid changes): reload', await seq(['ADMIN', 'ATHLETE']), 1);
+  eq('act-as stop: reload', await seq(['ATHLETE', 'ADMIN']), 1);
   eq('signed out throughout: no reload', await seq([null, null]), 0);
   // sign-out clears every local snapshot first, and nothing more can be saved
   idbState.dbs = {};
   await run('eflSnapPut("A", "d9", {l_foot: "data:image/jpeg;base64,AAAA"})');
   run('eflAuthUid = undefined;'); reloads = 0;
-  cb({ uid: 'A' }); await wait(10);
-  cb(null);
+  await cb({ uid: 'A' });
+  var leaving = cb(null);
   eq('sign-out: no user while the reload is pending', run('currentUser'), null);
-  await wait(40);
+  await leaving;
   eq('sign-out: snapshots cleared, then reload', [snapMap().size, reloads], [0, 1]);
   // a hung IndexedDB still reloads (after the 1.5 s cap)
   idbState.mode = 'hang';
   run('eflAuthUid = undefined;'); reloads = 0;
-  cb({ uid: 'A' }); await wait(5); cb(null);
-  await wait(1700);
+  await cb({ uid: 'A' });
+  var t0 = Date.now();
+  await cb(null);
   eq('sign-out with a hung IndexedDB: still reloads', reloads, 1);
+  ok('and only after the cap, not before', Date.now() - t0 >= 1400, Date.now() - t0);
+  idbState.mode = 'ok';
+}
+
+// ── 9. a sign-out on another page: the next load drops other accounts' snapshots ──
+async function pruneChecks() {
+  idbState.mode = 'ok';
+  async function seed() {
+    idbState.dbs = {};
+    for (var k of ['A/d1', 'A/d2', 'B/d3', 'ADMIN/d4', 'AB/d5']) {
+      var i = k.indexOf('/');
+      await run('eflSnapPut(' + JSON.stringify(k.slice(0, i)) + ', ' + JSON.stringify(k.slice(i + 1)) + ', {mid: "data:image/png;base64,QQ"})');
+    }
+  }
+  function keys() { return Array.from(snapMap().keys()).sort(); }
+  // the page's own wiring: Firebase reports B signed in on a fresh load
+  await seed();
+  ok('wired to whenAuthReady at load', typeof auth.ready === 'function');
+  auth.ready({ uid: 'B' });
+  ok('first resolved sign-in: only B’s snapshots stay', await until(function () { return keys().join() === 'B/d3'; }), keys());
+  // the rule itself
+  await seed();
+  await run('eflPruneSnapshotsFor({uid: "A"})');
+  eq('signed in as A: A’s stay (not AB’s)', keys(), ['A/d1', 'A/d2']);
+  await seed();
+  await run('eflPruneSnapshotsFor({uid: "B", isActingAs: true, realUid: "ADMIN"})');
+  eq('acting as B: B’s and the admin’s own stay', keys(), ['ADMIN/d4', 'B/d3']);
+  await seed();
+  await run('eflPruneSnapshotsFor(null)');
+  eq('resolved signed out: every snapshot goes', keys(), []);
+  // never blocks: a hung or missing IndexedDB settles (5 s cap) and never throws
+  idbState.mode = 'throw';
+  eq('IndexedDB throws: settles', await run('eflPruneSnapshotsFor({uid: "A"})'), undefined);
   idbState.mode = 'ok';
 }
 
@@ -656,11 +770,13 @@ async function authChecks() {
     sanitizerChecks();
     await sinkChecks();
     screenChecks();
+    bannerChecks();
     await compareChecks();
     await saveChecks();
     await checkoutChecks();
     await snapshotChecks();
     await authChecks();
+    await pruneChecks();
   } catch (e) {
     console.log('  FAIL threw: ' + (e && e.stack || e));
     process.exit(1);
