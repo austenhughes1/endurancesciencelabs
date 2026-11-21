@@ -802,6 +802,15 @@ function getVideoKeyForPhase(key) {
   return def ? def.videoKey : 'side';
 }
 
+// What the scan knows about the clip a phase's frame comes from, for computeMetrics and
+// computeFrontBackMetrics (EslScanV2.hintsFor): the runner's facing at time t in a side clip,
+// the camera's tilt (roll) in a front/back clip. {} under ?detector=v1, before a v2 scan, or
+// when scan-v2.js isn't loaded; the metric code then measures from the pose alone.
+function eflMetricHints(phaseKey, t){
+  if(typeof EslScanV2 === 'undefined' || !EslScanV2 || typeof EslScanV2.hintsFor !== 'function') return {};
+  try { return EslScanV2.hintsFor(getVideoKeyForPhase(phaseKey), t) || {}; } catch(e){ return {}; }
+}
+
 // Builds the session's phases: all nine, or seven with no front clip (eflNoFront), when
 // phases.mid_front_l / mid_front_r stay undefined.
 function initPhases(midT){
@@ -1011,10 +1020,10 @@ function swapLegs(){
   var isFrontBack = (vKey==='front'||vKey==='back');
 
   if(isFrontBack){
-    ph.frontBackMetrics = computeFrontBackMetrics(kps);
+    ph.frontBackMetrics = computeFrontBackMetrics(kps, eflMetricHints(expandKey, ph.t));
     ph.metrics = ph.frontBackMetrics;
   } else {
-    ph.metrics = computeMetrics(kps);
+    ph.metrics = computeMetrics(kps, eflMetricHints(expandKey, ph.t));
     if(ph.sideView) { addFunctionalMetrics(ph.metrics, expandKey, kps); }
   }
 
@@ -1025,7 +1034,7 @@ function swapLegs(){
   var ovCanvas = document.getElementById('canvas-'+expandKey);
   ++epDrawToken; // supersede any scrub draw still decoding
   drawVideoFrame(vidEl, epCurrentT, ctx, W, H).then(function(){
-    drawPose(ctx, kps, W, H);
+    drawPose(ctx, kps, W, H, {view: vKey});
     if(ovCanvas){
       try{ ovCanvas.getContext('2d').drawImage(canvas, 0, 0, ovCanvas.width, ovCanvas.height); }catch(e){}
     }
@@ -2231,17 +2240,17 @@ async function analyzeCard(key){
   ph.analyzedT=ph.t; // UI-only: which time the shown pose/metrics belong to
 
   if(isFrontBack){
-    ph.frontBackMetrics = computeFrontBackMetrics(kps);
+    ph.frontBackMetrics = computeFrontBackMetrics(kps, eflMetricHints(key, ph.t));
     ph.metrics = ph.frontBackMetrics; // mark as analyzed
     ph.sideView = false;
-    drawPose(ctx,kps,W,H);
+    drawPose(ctx,kps,W,H,{view:vKey});
     renderMiniMetricsFrontBack(key, ph.frontBackMetrics);
   } else {
-    ph.metrics=computeMetrics(kps);ph.sideView=isSideView(kps);
+    ph.metrics=computeMetrics(kps, eflMetricHints(key, ph.t));ph.sideView=isSideView(kps);
     if(ph.sideView) {
       addFunctionalMetrics(ph.metrics, key, kps);
     }
-    drawPose(ctx,kps,W,H);
+    drawPose(ctx,kps,W,H,{view:vKey});
     if(!ph.sideView){renderSideViewWarning(key);}else{renderMiniMetrics(key,ph.metrics);updateSummaryCol(key);renderLegSwapWarning(key,ph.metrics);}
   }
   setCardQualityBadge(key, kps, !isFrontBack && !ph.sideView);if(loading)loading.classList.remove('show');
@@ -2431,9 +2440,9 @@ async function analyzePoseAtT(t, phaseKey){
   var isFrontBack = (vKey === 'front' || vKey === 'back');
   var metrics;
   if(isFrontBack){
-    metrics = computeFrontBackMetrics(kps);
+    metrics = computeFrontBackMetrics(kps, eflMetricHints(phaseKey, t));
   } else {
-    metrics = computeMetrics(kps);
+    metrics = computeMetrics(kps, eflMetricHints(phaseKey, t));
     if(isSideView(kps)) addFunctionalMetrics(metrics, phaseKey, kps);
   }
   return {t: t, kps: kps, metrics: metrics};
@@ -3068,7 +3077,7 @@ async function drawExpandFrame(t,kps){
   // Resize only once the frame is ready, so the canvas never flashes blank.
   canvas.width=W;canvas.height=H;var ctx=canvas.getContext('2d');
   if(img){try{ctx.drawImage(img,0,0,W,H);}catch(e){}}
-  if(kps)drawPose(ctx,kps,W,H);
+  if(kps)drawPose(ctx,kps,W,H,{view:getVideoKeyForPhase(expandKey)});
 }
 function epScrub(val){
   epCurrentT=parseFloat(val);document.getElementById('ep-time').textContent=epCurrentT.toFixed(2)+'s';
@@ -3191,18 +3200,18 @@ async function eflReanalyzeOnce(){
     // the card's thumbnail is copied from this canvas below.
     if(frameImg){try{ctx.drawImage(frameImg,0,0,W,H);}catch(e){}}
     if(isFrontBack){
-      ph.frontBackMetrics = computeFrontBackMetrics(kps);
+      ph.frontBackMetrics = computeFrontBackMetrics(kps, eflMetricHints(expandKey, runT));
       ph.metrics = ph.frontBackMetrics;
       ph.sideView = false;
-      drawPose(ctx,kps,W,H);
+      drawPose(ctx,kps,W,H,{view:vKey});
       renderExpandMetricsFrontBack(ph.frontBackMetrics);
       renderMiniMetricsFrontBack(expandKey, ph.frontBackMetrics);
     } else {
-      ph.metrics=computeMetrics(kps);ph.sideView=isSideView(kps);
+      ph.metrics=computeMetrics(kps, eflMetricHints(expandKey, runT));ph.sideView=isSideView(kps);
       if(ph.sideView) {
         addFunctionalMetrics(ph.metrics, expandKey, kps);
       }
-      drawPose(ctx,kps,W,H);
+      drawPose(ctx,kps,W,H,{view:vKey});
       if(!ph.sideView){
         document.getElementById('ep-metrics').innerHTML=
           '<div class="ep-no-data ep-no-data-warn">&#9888; Side view required for angle analysis — this frame appears to be front or back facing</div>';
@@ -3333,7 +3342,7 @@ async function capturePhaseImages() {
       var cx = cv.getContext('2d');
       cx.scale(scale, scale);                            // draw in pose coords, downscale via transform
       if (!(await drawVideoFrame(vidEl, ph.t, cx, vw, vh))) continue;
-      drawPose(cx, ph.kps, vw, vh);                      // skeleton + angle overlays (side view)
+      drawPose(cx, ph.kps, vw, vh, {view: getVideoKeyForPhase(key)}); // skeleton (+ angles on a side view)
       out[key] = cv.toDataURL('image/jpeg', JPEG_Q);
     } catch (e) { /* skip this phase's image on any capture/seek error */ }
   }
