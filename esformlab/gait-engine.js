@@ -110,16 +110,52 @@ function computeMetrics(kps, hints){
   return m;
 }
 
+// Camera tilt for hip drop. A pose's body tilt is the angle of its body axis (hip midpoint
+// to shoulder midpoint) from the image vertical: atan2(shM.x - hiM.x, hiM.y - shM.y) in
+// degrees, image y down, + = leaning toward image +x. null unless both shoulders and both
+// hips score at least minScore.
+function eflBodyTilt(kps, minScore){
+  var g=function(i){return (kps&&kps[i]&&kps[i].score>=minScore)?kps[i]:null;};
+  var lSh=g(5),rSh=g(6),lHi=g(11),rHi=g(12);
+  if(!lSh||!rSh||!lHi||!rHi) return null;
+  var shM={x:(lSh.x+rSh.x)/2,y:(lSh.y+rSh.y)/2},hiM={x:(lHi.x+rHi.x)/2,y:(lHi.y+rHi.y)/2};
+  if(shM.x===hiM.x&&shM.y===hiM.y) return null;
+  return Math.atan2(shM.x-hiM.x,hiM.y-shM.y)*180/Math.PI;
+}
+// A clip's roll (computeFrontBackMetrics' hints.roll) from the poses of its runner: the
+// median body tilt over the poses whose shoulders and hips all score >= 0.3. null (hip drop
+// then keeps the trunk reference) with fewer than 10 such poses, or when the camera rolls
+// during the clip: then the tilts spread, and a tenth of them sit more than 10 deg from
+// the median. On the lab's 15 front/back clips that spread (90th percentile of the
+// distance from the median) is at most about 5 deg on the static-camera clips and 18-19
+// deg on the two filmed while moving, where one clip-wide roll would be 10-18 deg wrong
+// for many frames and add that error to hip drop.
+var EFL_ROLL_MIN_SCORE = 0.3, EFL_ROLL_MIN_POSES = 10, EFL_ROLL_MAX_SPREAD = 10;
+function eflClipRoll(kpsList){
+  var tilts=[];
+  (kpsList||[]).forEach(function(k){var a=k?eflBodyTilt(k,EFL_ROLL_MIN_SCORE):null;if(a!==null&&isFinite(a))tilts.push(a);});
+  if(tilts.length<EFL_ROLL_MIN_POSES) return null;
+  tilts.sort(function(a,b){return a-b;});
+  var n=tilts.length, med=n%2?tilts[(n-1)/2]:(tilts[n/2-1]+tilts[n/2])/2;
+  var dev=tilts.map(function(a){return Math.abs(a-med);}).sort(function(a,b){return a-b;});
+  return dev[Math.min(n-1,Math.floor(n*0.9))]>EFL_ROLL_MAX_SPREAD ? null : med;
+}
+// A frame whose own body tilt is more than this far from the clip's roll keeps the trunk
+// reference: sideways trunk lean that large is beyond what runners show (no static-camera
+// lab frame reached it), so the camera rolled at that moment and the clip's roll doesn't
+// describe the frame.
+var EFL_ROLL_FRAME_MAX_DEV = 10;
+
 // Front/Back metrics. Every measurement below except tilt-corrected hip drop is expressed
 // in a BODY-RELATIVE frame (body-up = hipMid->shMid, body-lateral = perpendicular to it),
 // so image rotation or camera roll doesn't affect any reported value. Pose keypoint
 // positions are used only via projections onto body-frame axes and via rotation-invariant
 // cross products.
-// hints (optional): {roll: degrees}, the clip's camera tilt = the median over the clip's
-// tracked poses of atan2(shM.x - hiM.x, hiM.y - shM.y) in degrees (shM/hiM = shoulder and
-// hip midpoints, image y down; positive = body axis leaning toward image +x). With it, hip
-// drop is measured against the image horizontal rotated by roll (hipDropRef
-// 'tilt-corrected'); without it, against the trunk as before (hipDropRef 'trunk').
+// hints (optional): {roll: degrees}, the clip's camera tilt (eflClipRoll: the median body
+// tilt over the clip's tracked poses; positive = body axis leaning toward image +x). With
+// it, hip drop is measured against the image horizontal rotated by roll (hipDropRef
+// 'tilt-corrected'); without it, or on a frame whose own body tilt is more than
+// EFL_ROLL_FRAME_MAX_DEV from it, against the trunk as before (hipDropRef 'trunk').
 function computeFrontBackMetrics(kps, hints) {
   var g3=function(i){return (kps[i]&&kps[i].score>=MIN_CONF)?kps[i]:null;};
   var lSh=g3(5),rSh=g3(6),lHi=g3(11),rHi=g3(12),lKn=g3(13),rKn=g3(14),lAn=g3(15),rAn=g3(16),lWr=g3(9),rWr=g3(10);
@@ -167,6 +203,11 @@ function computeFrontBackMetrics(kps, hints) {
   var roll = hints && typeof hints.roll === 'number' && isFinite(hints.roll) ? hints.roll : null;
   if(bodyUp && bodyLat && lHi && rHi) {
     var upAxis = bodyUp, latAxis = bodyLat, ref = 'trunk';
+    if(roll !== null) {
+      // this frame's body tilt against the clip's roll, wrapped to [-180, 180)
+      var frameTilt = Math.atan2(shMid.x - hipMid.x, hipMid.y - shMid.y) * 180 / Math.PI;
+      if(Math.abs(((frameTilt - roll) % 360 + 540) % 360 - 180) > EFL_ROLL_FRAME_MAX_DEV) roll = null;
+    }
     if(roll !== null) {
       var rr = roll * Math.PI / 180;
       upAxis  = {x: Math.sin(rr), y: -Math.cos(rr)};  // the clip's "up" (image up tilted by roll)

@@ -271,9 +271,9 @@ function frontBackChecks() {
     // [label, pose, trunk-relative value, tilt-corrected value]
     ['back, drop 5 only', { drop: 5 }, 5, 5],
     ['back, lean 5 only', { lean: 5 }, 5, 0],
-    ['back, drop 5 + lean 5 toward the dropped side', { drop: 5, lean: 5 }, 10, 5],
-    ['back, drop 4 + lean 4 the other way', { drop: 4, lean: -4 }, 0, 4],
-    ['front, drop 5 + lean 5', { view: 'front', drop: 5, lean: 5 }, 0, 5],
+    ['back, drop 5 + lean 5 toward the raised hip', { drop: 5, lean: 5 }, 10, 5],
+    ['back, drop 4 + lean 4 toward the dropped side', { drop: 4, lean: -4 }, 0, 4],
+    ['front, drop 5 + lean 5 toward the dropped side', { view: 'front', drop: 5, lean: 5 }, 0, 5],
     ['front, drop 8 only', { view: 'front', drop: 8 }, 8, 8]
   ];
   cases.forEach(function (cs) {
@@ -298,6 +298,35 @@ function frontBackChecks() {
   // a non-finite roll is ignored
   eq('hip drop, roll NaN: trunk reference', fbm(fbPose({ drop: 5 }), { roll: NaN }).hipDropRef, 'trunk');
   eq('hip drop, roll null: trunk reference', fbm(fbPose({ drop: 5 }), { roll: null }).hipDropRef, 'trunk');
+  // a frame whose own body tilt is more than 10 deg off the clip's roll (the camera rolled
+  // at that moment) keeps the trunk reference; up to 10 deg counts as the runner's lean
+  function refAndDeg(o, roll) { var r = fbm(fbPose(o), { roll: roll }); return [r.hipDropRef, +r.hipDropDeg.toFixed(6)]; }
+  eq('hip drop, camera rolled 12 deg past the clip roll: trunk reference', refAndDeg({ drop: 5, tilt: 12 }, 0), ['trunk', 5]);
+  eq('hip drop, camera rolled 10.1 deg: trunk reference', refAndDeg({ drop: 5, tilt: 10.1 }, 0), ['trunk', 5]);
+  eq('hip drop, lean 9.9 deg: still tilt-corrected', refAndDeg({ drop: 5, lean: 9.9 }, 0), ['tilt-corrected', 5]);
+  eq('hip drop, lean 8 toward the raised hip on a tilted camera: tilt-corrected', refAndDeg({ drop: 5, lean: 8, tilt: -6 }, -6), ['tilt-corrected', 5]);
+  eq('hip drop, lean 5 + camera rolled 7 more: trunk reference adds the lean', refAndDeg({ drop: 5, lean: 5, tilt: 7 }, 0), ['trunk', 10]);
+  eq('hip drop, frame tilt 179 vs roll -179: 2 deg apart across the wrap, tilt-corrected', refAndDeg({ drop: 5, tilt: 179 }, -179), ['tilt-corrected', 7]);
+
+  // eflClipRoll: the clip's roll from its runner's poses
+  function tilted(list) { return list.map(function (t) { return fbPose({ tilt: t }); }); }
+  var ten = [0, 1, -1, 2, -2, 3, 1, 0, 2, 1];
+  near('eflClipRoll: median body tilt', ctx.eflClipRoll(tilted(ten.map(function (t) { return t + 4; }))), 5, 1e-9);
+  near('eflClipRoll: even count averages the middle two', ctx.eflClipRoll(tilted([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])), 5.5, 1e-9);
+  eq('eflClipRoll: fewer than 10 poses -> null', ctx.eflClipRoll(tilted(ten.slice(0, 9))), null);
+  var weak = tilted(ten); weak[0][5].score = 0.29;
+  eq('eflClipRoll: a pose with a shoulder under 0.3 does not count', ctx.eflClipRoll(weak), null);
+  eq('eflClipRoll: empty or missing list -> null', [ctx.eflClipRoll([]), ctx.eflClipRoll(null), ctx.eflClipRoll(undefined)], [null, null, null]);
+  near('eflClipRoll: null entries skipped', ctx.eflClipRoll([null].concat(tilted(ten))), 1, 1e-9);
+  var steady = []; for (var i = 0; i < 20; i++) steady.push(i % 2 ? 2 : -2);
+  steady[0] = 25;
+  near('eflClipRoll: one stray pose in 20 does not cancel the roll', ctx.eflClipRoll(tilted(steady)), 2, 1e-9);
+  var moving = steady.slice(); moving[1] = 25; moving[2] = -25;
+  eq('eflClipRoll: a tenth or more of the poses over 10 deg off -> camera rolls -> null', ctx.eflClipRoll(tilted(moving)), null);
+  var swaying = []; for (i = 0; i < 30; i++) swaying.push(15 * Math.sin(i / 3));
+  eq('eflClipRoll: a camera swaying +/-15 deg -> null', ctx.eflClipRoll(tilted(swaying)), null);
+  near('eflBodyTilt: the tilt of the body axis', ctx.eflBodyTilt(fbPose({ tilt: -7 }), 0.3), -7, 1e-9);
+  eq('eflBodyTilt: missing hip -> null', ctx.eflBodyTilt((function () { var k = fbPose({}); k[11].score = 0.2; return k; })(), 0.3), null);
   // legacy signed ratio follows the same reference: + = left hip lower
   ok('hip drop sign, left hip lower: positive', fbm(fbPose({ drop: 5 }), { roll: 0 }).hipDrop > 0);
   ok('hip drop sign, right hip lower: negative', fbm(fbPose({ drop: -5 }), { roll: 0 }).hipDrop < 0);
@@ -337,7 +366,7 @@ function frontBackChecks() {
   eq('wrists, low-scored wrists: null, not 0', [lowWr.lWristCross, lowWr.rWristCross], [null, null]);
   near('avgConfidence: mean keypoint score', fbm(fbPose({})).avgConfidence, 0.9, 1e-9);
 
-  // End to end, no front clip: a healthy 5 deg drop with 5 deg lean toward the dropped side.
+  // End to end, no front clip: a healthy 5 deg drop with 5 deg lean toward the raised hip.
   sex('male'); ranges({});
   run('eflNoFront = true;');
   function backPhases(hints) {
