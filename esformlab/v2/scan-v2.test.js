@@ -227,8 +227,9 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   vm.createContext(ctx);
   try {
     ['gait-data.js', 'gait-engine.js'].forEach(function (f) { vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f }); });
-  } catch (e) { console.log('  (gait-engine.js could not be loaded: front/back metrics section SKIPPED)'); return; }
-  if (typeof ctx.computeFrontBackMetrics !== 'function') { console.log('  (no computeFrontBackMetrics: section SKIPPED)'); return; }
+  } catch (e) { ok('mirror: gait-data.js and gait-engine.js load in a vm (this check needs them)', false, String(e && e.message || e)); return; }
+  ok('mirror: gait-engine.js declares computeFrontBackMetrics (this check needs it)', typeof ctx.computeFrontBackMetrics === 'function');
+  if (typeof ctx.computeFrontBackMetrics !== 'function') return;
   // front view: the runner's left side is on the image right
   var P = { 0: [500, 200], 1: [508, 192], 2: [492, 192], 3: [516, 196], 4: [484, 196], 5: [550, 260], 6: [450, 260],
     7: [560, 330], 8: [440, 330], 9: [556, 395], 10: [444, 395], 11: [530, 410], 12: [470, 410], 13: [532, 510], 14: [468, 510], 15: [534, 610], 16: [466, 610] };
@@ -285,7 +286,8 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
 (function () {
   var GE;
   try { GE = require(path.join(__dirname, 'gait-events.js')); } catch (e) { GE = null; }
-  if (!GE) { console.log('  (gait-events.js not found: hand-off section SKIPPED)'); return; }
+  ok('hand-off: gait-events.js loads (this check needs it)', !!GE);
+  if (!GE) return;
   // a made-up side-view runner at 30 fps facing right: legs swing in antiphase about the hip
   var fps = 30, n = 120, P = 0.7, frames = [];
   for (var i = 0; i < n; i++) {

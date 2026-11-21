@@ -272,7 +272,7 @@ function roiCentre(r) { return [r[0] + r[2] / 2, r[1] + r[2] / 2]; }
     var sel = C.selectTracks(cs, 100, 8);
     var kept = sel.tracks.filter(function (t) { return t.kept; }).map(function (t) { return t.quality; });
     eq('kept: main + second pass; overlap, weak bystander and low-confidence track dropped', kept, [500, 300]);
-    eq('kept tracks numbered by rank, 0 = the runner (frame 70 -> id 1)', sel.ownerId[70], 1);
+    eq('kept tracks numbered by rank, 0 = the best-ranked (frame 70 -> id 1)', sel.ownerId[70], 1);
     eq('ids of all candidates: kept 0 and 1, dropped null', sel.tracks.map(function (t) { return t.id; }), [0, null, null, 1, null]);
     eq('frame 95 owned by nobody', sel.owner[95], null);
     eq('the overlapping strong track is a rival (0.8 of the runner)', sel.rivals.map(function (r) { return [r.quality, r.ratio, r.overlap]; }), [[400, 0.8, 60]]);
