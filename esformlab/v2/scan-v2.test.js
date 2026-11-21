@@ -3,8 +3,12 @@
 //
 // Checks of scan-v2.js's pure helpers (EslScanV2._core), its all-or-nothing
 // page hook-up (in a node vm), its autoScanAll with and without a front clip
-// (in a node vm with the real gait-data.js and a fake page), and build-page.js's
-// guards. Run with plain node:
+// (in a node vm with the real gait-data.js and a fake page: also the side clip's
+// wrong-view warning, and the hints the page's metrics get from hintsFor, at the
+// scan's own card analysis and at inspector times), the camera roll through the
+// page's real eflClipRoll and the arm relabel through its real
+// computeFrontBackMetrics (gait-engine.js in a vm; these fail, never skip, if it
+// cannot load), and build-page.js's guards. Run with plain node:
 //
 //   node esformlab/v2/scan-v2.test.js
 //
