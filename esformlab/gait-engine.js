@@ -780,7 +780,7 @@ function detectIssues() {
   // Each phase is compared to its own elite mean/SD (mid-stance lean differs from peak-KF lean),
   // then z-scores are averaged. |avg z| > 1 = mild, > 2 = notable. Sign picks upright vs lean.
   var TRUNK_PHASES = ['l_foot','r_foot','l_toe','r_toe','mid'];
-  var trunkZs = [], userTrunks = [], eliteTrunks = [];
+  var trunkZs = [], userTrunks = [], eliteTrunks = [], trunkLive = 0;
   TRUNK_PHASES.forEach(function(pk) {
     var pm = sideMetricsOf(pk);
     var trunk = pm ? finiteOrNull(pm.trunk) : null;
@@ -790,6 +790,7 @@ function detectIssues() {
     trunkZs.push((trunk - st.mean) / st.sd);
     userTrunks.push(trunk);
     eliteTrunks.push(st.mean);
+    if(st.source === 'live') trunkLive++;
   });
   issues.torsoPosition = {detected:false, severity:null, details:COACHING_CUES.torsoUpright.clear, measured:trunkZs.length > 0};
   if(trunkZs.length > 0) {
@@ -797,7 +798,9 @@ function detectIssues() {
     var userAvg = userTrunks.reduce(function(a,b){return a+b;}, 0) / userTrunks.length;
     var eliteAvg = eliteTrunks.reduce(function(a,b){return a+b;}, 0) / eliteTrunks.length;
     var zStr = (avgZ>=0?'+':'')+avgZ.toFixed(2);
-    var detailStr = 'Trunk lean: avg '+userAvg.toFixed(1)+'\u00b0 vs elite '+eliteAvg.toFixed(1)+'\u00b0 (z='+zStr+' across '+trunkZs.length+' phases)';
+    // Name the baseline honestly: elite reference data, the default band, or a mix of both.
+    var trunkBase = trunkLive === trunkZs.length ? 'elite' : trunkLive === 0 ? 'default baseline' : 'elite + default baseline';
+    var detailStr = 'Trunk lean: avg '+userAvg.toFixed(1)+'\u00b0 vs '+trunkBase+' '+eliteAvg.toFixed(1)+'\u00b0 (z='+zStr+' across '+trunkZs.length+' phases)';
     if(avgZ < -2) {
       issues.torsoPosition = {detected:true, severity:'notable', details:detailStr, cueKey:'torsoUpright', measured:true};
     } else if(avgZ > 2) {
@@ -836,10 +839,14 @@ function detectIssues() {
     var armStats = getCombinedStats('arm_drive', 'nearElbow');
     var armMild = armStats.mean + 2 * armStats.sd;
     var armNotable = armStats.mean + 4 * armStats.sd;
+    // Name the baseline honestly: elite data for both sexes or one, or the default band.
+    var armDetail = 'Elbow: '+armElbow.toFixed(0)+'\u00b0 (mean L+R toe-off; '+
+      (armStats.source === 'live' ? 'elite ' : 'default baseline ')+armStats.mean.toFixed(0)+' \u00b1 '+armStats.sd.toFixed(0)+
+      (armStats.scope === 'combined' ? ', pooled sexes' : '')+')';
     if(armElbow > armNotable) {
-      issues.armAngle = {detected:true, severity:'notable', details:'Elbow: '+armElbow.toFixed(0)+'\u00b0 (mean L+R toe-off; elite '+armStats.mean.toFixed(0)+' \u00b1 '+armStats.sd.toFixed(0)+', pooled sexes)', measured:true};
+      issues.armAngle = {detected:true, severity:'notable', details:armDetail, measured:true};
     } else if(armElbow > armMild) {
-      issues.armAngle = {detected:true, severity:'mild', details:'Elbow: '+armElbow.toFixed(0)+'\u00b0 (mean L+R toe-off; elite '+armStats.mean.toFixed(0)+' \u00b1 '+armStats.sd.toFixed(0)+', pooled sexes)', measured:true};
+      issues.armAngle = {detected:true, severity:'mild', details:armDetail, measured:true};
     } else {
       issues.armAngle = {detected:false, severity:null, details:COACHING_CUES.armAngle.clear, measured:true};
     }

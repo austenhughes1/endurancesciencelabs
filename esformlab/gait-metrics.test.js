@@ -79,13 +79,15 @@ function rangeChecks() {
   eq('positionLabel: above', ctx.positionLabel(13, 'trunk', 'mid'), 'Above range');
   eq('positionLabel: no value', ctx.positionLabel(null, 'trunk', 'mid'), '');
 
-  // getCombinedStats: combined doc first, else the selected sex, else defaults
+  // getCombinedStats: combined doc first, else the selected sex, else defaults; scope names which
   ranges({ combined: { arm_drive: { nearElbow: robust(85, 10) } }, male: { arm_drive: { nearElbow: robust(70, 5) } } });
-  eq('getCombinedStats: combined doc', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 85, sd: 10, source: 'live', n: 12 });
+  eq('getCombinedStats: combined doc', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 85, sd: 10, source: 'live', n: 12, scope: 'combined' });
+  ranges({ combined: { arm_drive: { nearElbow: classical(84, 9) } } });
+  eq('getCombinedStats: combined classical stats', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 84, sd: 9, source: 'live', n: 12, scope: 'combined' });
   ranges({ male: { arm_drive: { nearElbow: robust(70, 5) } } });
-  eq('getCombinedStats: no combined doc -> selected sex', ctx.getCombinedStats('arm_drive', 'nearElbow').mean, 70);
+  eq('getCombinedStats: no combined doc -> selected sex', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 70, sd: 5, source: 'live', n: 12, scope: 'male' });
   ranges({});
-  eq('getCombinedStats: nothing live -> defaults', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 80, sd: 20, source: 'default', n: 0 });
+  eq('getCombinedStats: nothing live -> defaults', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 80, sd: 20, source: 'default', n: 0, scope: 'default' });
 
   // getPooledStats: sex pooled -> combined pooled -> per-phase (live only) -> defaults
   sex('male');

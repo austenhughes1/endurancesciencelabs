@@ -304,7 +304,15 @@ function torsoArmChecks() {
   setPhases(trunks(2));
   var tp = issues().torsoPosition;
   eq('torso, avg 2.0: notable too upright', [tp.detected, tp.severity, tp.cueKey, tp.measured], [true, 'notable', 'torsoUpright', true]);
-  eq('torso, avg 2.0: details', tp.details, 'Trunk lean: avg 2.0° vs elite 12.5° (z=-2.10 across 5 phases)');
+  eq('torso, avg 2.0, no reference data: details name the default baseline', tp.details, 'Trunk lean: avg 2.0° vs default baseline 12.5° (z=-2.10 across 5 phases)');
+  // with live trunk ranges the baseline is named elite; a mix of live and default says so
+  function trunkRange(c) { return { reliable: true, n: 12, center: c, spread: 4, green: [c - 4, c + 4], warn: [c - 8, c + 8] }; }
+  var allLive = {}; ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'].forEach(function (pk) { allLive[pk] = { trunk: trunkRange(12) }; });
+  sex('male'); ranges({ male: allLive });
+  eq('torso, avg 2.0, live ranges for every phase: elite', issues().torsoPosition.details, 'Trunk lean: avg 2.0° vs elite 12.0° (z=-2.50 across 5 phases)');
+  ranges({ male: { mid: { trunk: trunkRange(12) } } });
+  has('torso, live range for one phase only: elite + default baseline', issues().torsoPosition.details, 'vs elite + default baseline ');
+  sex(null); ranges({});
   setPhases(trunks(6));
   eq('torso, avg 6.0: mild too upright', [issues().torsoPosition.severity, issues().torsoPosition.cueKey], ['mild', 'torsoUpright']);
   setPhases(trunks(19));
@@ -325,7 +333,13 @@ function torsoArmChecks() {
   setPhases(elbows({ nearElbow: 125 }, { nearElbow: 135 }));
   var aa = issues().armAngle;
   eq('arm angle, mean 130: mild', [aa.detected, aa.severity, aa.measured], [true, 'mild', true]);
-  eq('arm angle, mean 130: details', aa.details, 'Elbow: 130° (mean L+R toe-off; elite 80 ± 20, pooled sexes)');
+  eq('arm angle, mean 130, no reference data: details name the default baseline', aa.details, 'Elbow: 130° (mean L+R toe-off; default baseline 80 ± 20)');
+  function armRange(c, sd) { return { arm_drive: { nearElbow: { reliable: true, n: 12, center: c, spread: sd } } }; }
+  ranges({ combined: armRange(85, 10) });
+  eq('arm angle, combined reference data: elite, pooled sexes', issues().armAngle.details, 'Elbow: 130° (mean L+R toe-off; elite 85 ± 10, pooled sexes)');
+  sex('female'); ranges({ female: armRange(70, 5) });
+  eq('arm angle, only the selected sex has data: elite, not pooled', issues().armAngle.details, 'Elbow: 130° (mean L+R toe-off; elite 70 ± 5)');
+  sex(null); ranges({});
   setPhases(elbows({ nearElbow: 165 }, { nearElbow: 175 }));
   eq('arm angle, mean 170: notable', issues().armAngle.severity, 'notable');
   setPhases(elbows({ lElbow: 150, rElbow: 110 }, {}));

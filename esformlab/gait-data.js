@@ -130,21 +130,15 @@ function getRangeStats(phaseKey, metricKey) {
 
 // Sex-combined stats (reads computed_ranges/combined). Used for metrics where there's
 // no strong evidence of sex differences, so pooling gives a more stable baseline. Falls
-// back to the currently selected sex's stats if the combined doc isn't present.
+// back to the currently selected sex's stats if the combined doc isn't present. scope
+// says which baseline it is: 'combined', the selected sex, or 'default'.
 function getCombinedStats(phaseKey, metricKey) {
   var cRanges = liveRanges.combined;
-  if (cRanges) {
-    var r = cRanges[phaseKey] ? cRanges[phaseKey][metricKey] : null;
-    if (r && r.reliable && r.n >= MIN_N) {
-      if (r.center != null && r.spread != null && r.spread > 0) {
-        return {mean: r.center, sd: r.spread, source: 'live', n: r.n};
-      }
-      if (r.mean != null && r.sd != null && r.sd > 0) {
-        return {mean: r.mean, sd: r.sd, source: 'live', n: r.n};
-      }
-    }
-  }
-  return getRangeStats(phaseKey, metricKey);
+  var c = eflLiveStats(cRanges && cRanges[phaseKey] ? cRanges[phaseKey][metricKey] : null);
+  if (c) return {mean: c.mean, sd: c.sd, source: 'live', n: c.n, scope: 'combined'};
+  var st = getRangeStats(phaseKey, metricKey);
+  st.scope = st.source === 'live' ? selectedSex : 'default';
+  return st;
 }
 
 // The live {mean, sd, n} of one range entry (robust centre/spread first, then classical
