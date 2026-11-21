@@ -356,6 +356,60 @@ function frontBackChecks() {
   ctx.phases = {}; sex(null);
 }
 
+// ── 6. isSideView and drawPose's overlay choice ──
+// A torso seen at some yaw: shoulders shW and hips hipW apart (px, along the image x
+// axis before roll), torso T px, turned by roll degrees.
+function torsoPose(shW, hipW, T, roll) {
+  var r = (roll || 0) * D2R, c = Math.cos(r), s = Math.sin(r);
+  function place(x, y) { return kp(400 + x * c - y * s, 400 + x * s + y * c); }
+  var k = [];
+  for (var i = 0; i < 17; i++) k[i] = place(0, -T - 40);
+  k[5] = place(-shW / 2, -T); k[6] = place(shW / 2, -T);
+  k[11] = place(-hipW / 2, 0); k[12] = place(hipW / 2, 0);
+  k[13] = place(-hipW / 2, 180); k[14] = place(hipW / 2, 180); k[15] = place(-hipW / 2, 360); k[16] = place(hipW / 2, 360);
+  return k;
+}
+function fakeCanvas() {
+  var texts = [];
+  var c = { texts: texts, fillText: function (t) { texts.push(String(t)); }, measureText: function (t) { return { width: String(t).length * 8 }; } };
+  ['save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'stroke', 'arc', 'fill', 'closePath', 'setLineDash', 'roundRect', 'rect'].forEach(function (n) { c[n] = function () {}; });
+  return c;
+}
+var OVERLAY_ONLY = 'Front/back view -- pose overlay only';
+function sideViewChecks() {
+  var side = sidePose({ dir: 1 }), back = fbPose({}), front = fbPose({ view: 'front' });
+  eq('isSideView: side pose', ctx.isSideView(side), true);
+  eq('isSideView: side pose facing left', ctx.isSideView(sidePose({ dir: -1 })), true);
+  eq('isSideView: back pose', ctx.isSideView(back), false);
+  eq('isSideView: front pose', ctx.isSideView(front), false);
+  eq('isSideView: back pose, camera tilted 30', ctx.isSideView(fbPose({ tilt: 30 })), false);
+  // the old test (hip x spread / torso height < 0.7) passed these frontal poses
+  eq('isSideView: frontal, hips 0.5 torso apart (old test said side)', ctx.isSideView(torsoPose(140, 100, 200)), false);
+  eq('isSideView: frontal, hips 0.35 torso apart (old test said side)', ctx.isSideView(torsoPose(130, 70, 200)), false);
+  eq('isSideView: side with some torso rotation', ctx.isSideView(torsoPose(60, 20, 200)), true);
+  eq('isSideView: side with a lot of shoulder rotation', ctx.isSideView(torsoPose(140, 20, 200)), true);
+  eq('isSideView: three-quarter view (shoulders 0.45, hips 0.25 torso)', ctx.isSideView(torsoPose(90, 50, 200)), true);
+  eq('isSideView: just under the threshold', ctx.isSideView(torsoPose(110, 79, 200)), true);
+  eq('isSideView: just over the threshold', ctx.isSideView(torsoPose(110, 81, 200)), false);
+  eq('isSideView: roll does not change the answer', [ctx.isSideView(torsoPose(110, 79, 200, 40)), ctx.isSideView(torsoPose(110, 81, 200, -40))], [true, false]);
+  var noHip = fbPose({}); noHip[11].score = 0.1;
+  eq('isSideView: a hip missing -> can\'t tell -> side', ctx.isSideView(noHip), true);
+  var noSh = fbPose({}); noSh[6].score = 0.1;
+  eq('isSideView: a shoulder missing -> can\'t tell -> side', ctx.isSideView(noSh), true);
+  eq('isSideView: zero torso length -> side', ctx.isSideView(torsoPose(110, 80, 0)), true);
+  eq('isSideView: empty pose -> side', ctx.isSideView([]), true);
+
+  // drawPose: opts.view decides; without it, isSideView
+  function draw(kps, opts) { var c = fakeCanvas(); ctx.drawPose(c, kps, 800, 600, opts); return c.texts; }
+  var t = draw(side);
+  ok('drawPose, side pose, no view: angle labels', t.some(function (x) { return /°$/.test(x); }) && t.indexOf(OVERLAY_ONLY) < 0, t);
+  eq('drawPose, back pose, no view: overlay-only note', draw(back), [OVERLAY_ONLY]);
+  eq('drawPose, side pose in a front/back clip: overlay-only note', [draw(side, { view: 'front' }), draw(side, { view: 'back' })], [[OVERLAY_ONLY], [OVERLAY_ONLY]]);
+  t = draw(back, { view: 'side' });
+  ok('drawPose, frontal-looking pose in the side clip: angle labels', t.length > 1 && t.indexOf(OVERLAY_ONLY) < 0, t);
+  eq('drawPose, an unknown view falls back to isSideView', draw(back, { view: 'diagonal' }), [OVERLAY_ONLY]);
+}
+
 // ── 9. reference-data/index.html keeps copies of this maths: they must agree ──
 var REF_HTML = fs.readFileSync(path.join(__dirname, '..', 'reference-data', 'index.html'), 'utf8');
 // The source of a top-level `function name(...) {...}` in the page, by brace matching.
@@ -371,7 +425,7 @@ function extractFn(src, name) {
 }
 var refCtx = { console: console, MIN_CONF: 0.25 };
 vm.createContext(refCtx);
-['calcAngle', 'facingDir', 'computeMetrics'].forEach(function (n) {
+['calcAngle', 'facingDir', 'computeMetrics', 'isSideView'].forEach(function (n) {
   vm.runInContext(extractFn(REF_HTML, n), refCtx, { filename: 'reference-data#' + n });
 });
 function refParityChecks() {
@@ -385,6 +439,21 @@ function refParityChecks() {
   Object.keys(poses).forEach(function (k) {
     eq('reference-data computeMetrics matches, ' + k, JSON.stringify(refCtx.computeMetrics(poses[k])), JSON.stringify(ctx.computeMetrics(poses[k])));
   });
+  var views = [sidePose({ dir: 1 }), fbPose({}), fbPose({ view: 'front', tilt: 20 }), torsoPose(110, 79, 200), torsoPose(110, 81, 200),
+    torsoPose(140, 100, 200), torsoPose(90, 50, 200, -30), torsoPose(110, 80, 0), []];
+  eq('reference-data isSideView matches on ' + views.length + ' poses', views.map(function (k) { return refCtx.isSideView(k); }),
+    views.map(function (k) { return ctx.isSideView(k); }));
+  // hip angles can't exceed 180, so neither may the reference tool's plausibility limits
+  var plaus = REF_HTML.match(/const PLAUSIBILITY = \{([\s\S]*?)\n\};/);
+  ok('reference-data: PLAUSIBILITY found', !!plaus);
+  ['lHip', 'rHip', 'plantHip', 'leadHip', 'trailHip'].forEach(function (k) {
+    var m = plaus && plaus[1].match(new RegExp('\\b' + k + ':\\s*\\{min:\\s*(\\d+),\\s*max:\\s*(\\d+)'));
+    eq('reference-data: ' + k + ' plausible up to 180', m ? +m[2] : null, 180);
+  });
+  // the overstriding fallback in the thresholds table matches DEFAULTS.leadFoot
+  var thr = REF_HTML.match(/leadFoot:\s*\{mean:\s*([\d.]+),\s*sd:\s*([\d.]+)\}/);
+  var d = ctx.getRangeStats('l_foot', 'leadFoot');
+  eq('reference-data: THR_FALLBACK.leadFoot matches DEFAULTS', thr ? [+thr[1], +thr[2]] : null, [+d.mean.toFixed(4), +d.sd.toFixed(4)]);
 }
 
 try {
@@ -392,6 +461,7 @@ try {
   angleChecks();
   computeMetricsChecks();
   frontBackChecks();
+  sideViewChecks();
   refParityChecks();
 } catch (e) {
   console.log('  FAIL threw: ' + (e && e.stack || e));

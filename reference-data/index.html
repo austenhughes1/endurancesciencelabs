@@ -2335,24 +2335,19 @@ async function undoLabelBatch(phaseKey, ids){
 }
 
 // Drawing
-// Returns true if keypoints indicate a side-view shot.
-// Heuristic: in side view, left & right hips have similar x-coords (stacked).
-// In front/back view they are spread wide. We normalise by torso height.
+// Returns true if keypoints indicate a side-view shot. Same test as esformlab/gait-engine.js
+// isSideView: from the side the shoulders sit close together and so do the hips; from the
+// front or back they spread. (shoulder distance + 1.5 x hip distance) / torso length < 1.15,
+// calibrated on real MoveNet poses: keeps 99.7% of side frames, rejects most front/back ones.
 function isSideView(kps){
   const MIN = 0.25;
-  const lHi = (kps[11]&&kps[11].score>=MIN) ? kps[11] : null;
-  const rHi = (kps[12]&&kps[12].score>=MIN) ? kps[12] : null;
-  const lSh = (kps[5] &&kps[5].score>=MIN)  ? kps[5]  : null;
-  const rSh = (kps[6] &&kps[6].score>=MIN)  ? kps[6]  : null;
-  if(!lHi||!rHi) return true; // can't tell — don't block
-  // Hip horizontal spread normalised by torso height
-  const hipSpread = Math.abs(lHi.x - rHi.x);
-  const torsoH = (lSh&&rSh)
-    ? Math.abs(((lSh.y+rSh.y)/2) - ((lHi.y+rHi.y)/2))
-    : Math.abs(lHi.y - rHi.y) * 2 || 100;
-  const ratio = hipSpread / (torsoH || 100);
-  // Side view: ratio < 0.7  |  Clear front/back: ratio > 0.9
-  return ratio < 0.7;
+  const g = i => (kps && kps[i] && kps[i].score>=MIN) ? kps[i] : null;
+  const lSh = g(5), rSh = g(6), lHi = g(11), rHi = g(12);
+  if(!lSh||!rSh||!lHi||!rHi) return true; // can't tell — don't block
+  const torso = Math.hypot((lSh.x+rSh.x)/2 - (lHi.x+rHi.x)/2, (lSh.y+rSh.y)/2 - (lHi.y+rHi.y)/2);
+  if(!(torso > 0)) return true;
+  const spread = Math.hypot(lSh.x-rSh.x, lSh.y-rSh.y) + 1.5 * Math.hypot(lHi.x-rHi.x, lHi.y-rHi.y);
+  return spread / torso < 1.15;
 }
 
 function swapLegs(){

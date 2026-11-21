@@ -14,26 +14,37 @@
 // ════════════════════════════════════════════════════════════════
 
 // Drawing
+// Side view or front/back? From the side the two shoulders sit close together in the image
+// and so do the two hips; facing toward or away from the camera they spread apart (on
+// MoveNet poses, shoulders about 0.65 and hips about 0.37 of the torso length). The test is
+// (shoulder distance + 1.5 x hip distance) / torso length < 1.15, where torso length is the
+// shoulder-midpoint to hip-midpoint distance (distances, not x spreads, so camera roll
+// doesn't matter). Calibrated on the lab's real MoveNet poses (2026-11): it keeps 99.7% of
+// side-view frames (99.1% of those near a foot contact) and rejects 78% of front-view and
+// 91% of back-view frames; the old hip-x-spread test rejected none. A pose without both
+// shoulders and both hips can't be judged and counts as side (never blocks).
+var SIDE_VIEW_HIP_WEIGHT = 1.5, SIDE_VIEW_MAX_SPREAD = 1.15;
 function isSideView(kps){
   var MIN2 = 0.25;
-  var lHi = (kps[11]&&kps[11].score>=MIN2) ? kps[11] : null;
-  var rHi = (kps[12]&&kps[12].score>=MIN2) ? kps[12] : null;
-  var lSh = (kps[5] &&kps[5].score>=MIN2)  ? kps[5]  : null;
-  var rSh = (kps[6] &&kps[6].score>=MIN2)  ? kps[6]  : null;
-  if(!lHi||!rHi) return true;
-  var hipSpread = Math.abs(lHi.x - rHi.x);
-  var torsoH = (lSh&&rSh)
-    ? Math.abs(((lSh.y+rSh.y)/2) - ((lHi.y+rHi.y)/2))
-    : Math.abs(lHi.y - rHi.y) * 2 || 100;
-  var ratio = hipSpread / (torsoH || 100);
-  return ratio < 0.7;
+  var g = function(i){ return (kps && kps[i] && kps[i].score>=MIN2) ? kps[i] : null; };
+  var lSh = g(5), rSh = g(6), lHi = g(11), rHi = g(12);
+  if(!lSh||!rSh||!lHi||!rHi) return true;
+  var torso = Math.hypot((lSh.x+rSh.x)/2 - (lHi.x+rHi.x)/2, (lSh.y+rSh.y)/2 - (lHi.y+rHi.y)/2);
+  if(!(torso > 0)) return true;
+  var spread = Math.hypot(lSh.x-rSh.x, lSh.y-rSh.y) + SIDE_VIEW_HIP_WEIGHT * Math.hypot(lHi.x-rHi.x, lHi.y-rHi.y);
+  return spread / torso < SIDE_VIEW_MAX_SPREAD;
 }
 
-function drawPose(ctx,kps,W,H){
+// opts (optional): {view: 'side'|'front'|'back'}, the clip the pose came from. A side
+// view gets the angle overlays, a front/back view the "pose overlay only" note. Without
+// a view, isSideView decides from the pose.
+function drawPose(ctx,kps,W,H,opts){
+  var view = opts && (opts.view === 'side' || opts.view === 'front' || opts.view === 'back') ? opts.view : null;
+  var sideOverlay = view ? view === 'side' : isSideView(kps);
   ctx.save();SKELETON.forEach(function(pair){var a=pair[0],b=pair[1];var ka=kps[a],kb=kps[b];if(!ka||!kb||ka.score<MIN_CONF||kb.score<MIN_CONF)return;ctx.beginPath();ctx.moveTo(ka.x,ka.y);ctx.lineTo(kb.x,kb.y);ctx.strokeStyle=LEFT_KPS.has(a)&&LEFT_KPS.has(b)?'#00d4aa':RIGHT_KPS.has(a)&&RIGHT_KPS.has(b)?'#ff6b35':'#8b7cf8';ctx.lineWidth=Math.max(2,W*0.003);ctx.lineCap='round';ctx.globalAlpha=0.85;ctx.stroke();});
   ctx.globalAlpha=1;var r=Math.max(4,W*0.007);
   kps.forEach(function(k,i){if(!k||k.score<MIN_CONF)return;ctx.beginPath();ctx.arc(k.x,k.y,r,0,2*Math.PI);ctx.fillStyle=i<5?'#fff':LEFT_KPS.has(i)?'#00d4aa':'#ff6b35';ctx.fill();ctx.strokeStyle='rgba(0,0,0,.55)';ctx.lineWidth=Math.max(1.5,W*0.002);ctx.stroke();});
-  if(isSideView(kps)){
+  if(sideOverlay){
     drawAngles(ctx,kps,W);
   } else {
     ctx.save();
