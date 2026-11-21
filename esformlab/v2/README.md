@@ -181,6 +181,19 @@ labellers agreed, which makes them a somewhat easier test.
   detects it; the user has to spot it on the cards (Swap L/R in the inspector).
 - Whether a second track is the runner's second pass or someone else is not
   decided; the scan warns and the user checks the cards.
+- The runner is the track posed in the most frames. In a montage (several shots
+  cut together), that can be one short shot; the picks then often land on other
+  shots whose strides are better, and the scan names every such card (all five on
+  the lab's 11-shot side montage, whose shots are all of the same runner). Two
+  other choices were tried on the lab's whole clips, as the page sees them in each
+  slot: the track whose poses best match the slot's view (isSideView), and the track
+  with the most full contacts. Labelled scores did not change, but neither changed
+  the montage's picks, and together they moved 1 of 263 picks into the part of a
+  clip that matches the slot, so neither was adopted.
+- A clip that holds both a front and a back pass of the runner can put the front
+  slot's picks in the back pass, or the other way round (both picks in 3 of the 7
+  slot runs on the lab's labelled mixed clips): isSideView tells side from
+  front/back, not front from back.
 - On the lab's front and back clips (25 clip views, 4,250 posed frames) MoveNet
   mirrored the whole body on 2% of frames, the legs alone on 0.2% and the upper
   body alone on 0.1%; none of the 50 picks landed on such a frame. A hidden far
