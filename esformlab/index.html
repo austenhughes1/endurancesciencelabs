@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/shared/site.css?v=20261028">
-<link rel="stylesheet" href="esformlab.css?v=20261118">
+<link rel="stylesheet" href="esformlab.css?v=20261120">
 </head>
 <body>
 
@@ -566,6 +566,12 @@
         </div>
       </div>
     </div>
+    <!-- Phones: Complete analysis pinned to the bottom of the inspector, so finishing doesn't
+         mean closing it first. Shown whenever the page's Complete bar is (eflSyncInspectorComplete). -->
+    <div class="ep-complete" id="ep-complete" hidden>
+      <div class="ep-complete-status" id="ep-complete-status" role="status"></div>
+      <button type="button" class="btn-complete" id="ep-complete-btn" onclick="eflRequestLeaveExpand(completeAnalysis)">&#9673; Complete analysis &#8594;</button>
+    </div>
   </div>
 </div>
 
@@ -1043,18 +1049,48 @@ function clearOverlay(){
   drawExpandFrame(epCurrentT, null);
 }
 
+// Phases this session has, and how many of them hold an analyzed frame.
+function eflAnalyzedCount(){
+  var activeDefs = eflActivePhaseDefs();
+  var done = activeDefs.filter(function(d){return phases[d.key] && (phases[d.key].metrics || phases[d.key].frontBackMetrics);}).length;
+  return {done: done, total: activeDefs.length};
+}
+
+// The page's Complete bar is hidden while the inspector is open, so on phones the inspector
+// carries its own Complete button (#ep-complete). It shows whenever the bar does, except when
+// only the walkthrough forced the bar on, and is disabled while Analyze is running. Called from
+// checkAllAnalyzed, openExpand and Analyze.
+function eflSyncInspectorComplete(){
+  var box = document.getElementById('ep-complete');
+  if(!box) return;
+  var bar = document.getElementById('complete-analysis-bar');
+  var forced = typeof tourState!=='undefined' && tourState.forcedBarShow;
+  var show = !isViewingSaved && !forced && !!(bar && bar.classList.contains('show'));
+  box.hidden = !show;
+  var panel = box.parentNode; if(panel) panel.classList.toggle('has-complete', show);
+  var btn = document.getElementById('ep-complete-btn'); if(btn) btn.disabled = !!epAnalyzing;
+  var st = document.getElementById('ep-complete-status');
+  if(show && st){
+    var c = eflAnalyzedCount();
+    var txt = c.done>=c.total ? 'All '+c.total+' phases analyzed' : c.done+' of '+c.total+' phases analyzed';
+    if(st.textContent !== txt) st.textContent = txt;
+  }
+}
+
 function checkAllAnalyzed(){
   if (isViewingSaved) return;
   var activeDefs = eflActivePhaseDefs();
-  var frontBackAnalyzed = activeDefs.filter(function(d){return phases[d.key] && (phases[d.key].metrics || phases[d.key].frontBackMetrics);});
   var bar = document.getElementById('complete-analysis-bar');
   var sub = document.getElementById('ca-sub');
   if(!bar) return;
-  var total = activeDefs.length;
-  var done = frontBackAnalyzed.length;
+  var count = eflAnalyzedCount();
+  var total = count.total;
+  var done = count.done;
   var strong = activeDefs.filter(function(d){ var p=phases[d.key]; var q=p&&p.kps&&!p.noPose&&getDetectionQuality(p.kps); return q&&q.level==='strong'; }).length;
   var titleEl = document.getElementById('ca-title');
   if(done>=3){
+    // Now shown for real: the walkthrough must not hide it again when it ends.
+    if(typeof tourState!=='undefined' && tourState.forcedBarShow) tourState.forcedBarShow = false;
     bar.classList.add('show');
     document.body.classList.add('bar-showing');
     if(titleEl) titleEl.textContent = done>=total ? 'All '+total+' phases analyzed \u2014 ready to build your report' : done+' of '+total+' phases analyzed \u2014 '+(total-done)+' still need a frame';
@@ -1063,13 +1099,15 @@ function checkAllAnalyzed(){
     bar.classList.remove('show');
     document.body.classList.remove('bar-showing');
   }
+  eflSyncInspectorComplete();
 }
 
 function completeAnalysis(){
   var rpm=document.getElementById('report-print-meta'); if(rpm) rpm.textContent='Running form report \u00b7 '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+(selectedSex?' \u00b7 '+selectedSex+' ranges':'');
   var sch=document.getElementById('summary-click-hint'); if(sch) sch.textContent='Click any column header to open and re-examine that phase.';
   if (typeof tourState!=='undefined' && tourState.active) endTour(true);
-  // Close expand overlay if open
+  // Close expand overlay if open. Focus goes to the report below, not back to the phase card.
+  eflInspectorTrigger = null;
   closeExpand();
   // Run detection rules
   var issues = detectIssues();
@@ -1095,6 +1133,8 @@ function completeAnalysis(){
   }
   // Scroll to report
   if(reportEl){
+    var rTitle = reportEl.querySelector('.report-section-title');
+    if(rTitle){ rTitle.setAttribute('tabindex','-1'); try{ rTitle.focus({preventScroll:true}); }catch(e){} }
     reportEl.scrollIntoView({behavior:eflScrollBehavior(),block:'start'});
     reportEl.style.transition='box-shadow .4s';
     reportEl.style.boxShadow='0 0 0 2px rgba(0,229,200,.4)';
@@ -2263,9 +2303,11 @@ function eflInspectorTrap(e){
   if(e.shiftKey ? (a===first || !panel.contains(a)) : (a===last || !panel.contains(a))){ e.preventDefault(); (e.shiftKey?last:first).focus(); }
 }
 document.getElementById('expand-overlay').addEventListener('keydown', eflInspectorTrap);
+var epInspectorSeq = 0; // bumped on every open and close of the inspector (see eflReanalyzeOnce)
 function openExpand(key){
   if(!phases[key]) return; // a phase this session doesn't have (front, with no front clip)
   if(!getVideoElForPhase(key)) return; // saved view: no clips to inspect
+  epInspectorSeq++;
   var eflWasOpen = document.getElementById('expand-overlay').classList.contains('open');
   var cpO=document.getElementById('ep-commit-prompt'); if(cpO) cpO.hidden=true;
   if(!eflWasOpen){ var eflA=document.activeElement; eflInspectorTrigger=(eflA && eflA!==document.body)?eflA:document.getElementById('card-'+key); }
@@ -2279,6 +2321,7 @@ function openExpand(key){
   var vidEl = getVideoElForPhase(key);
   document.getElementById('expand-overlay').classList.add('open');
   document.body.classList.add('expand-open');
+  eflSyncInspectorComplete();
   var clipOk = !!(vidEl && vidEl.ok);
   var isUndet=!ph.detected||!ph.kps||!!ph.noPose||!clipOk;
   document.getElementById('ep-hdr').className='ep-hdr'+(isUndet?' undetected':'');
@@ -2500,6 +2543,7 @@ async function labelCorrectFrame(){
   }
 }
 function closeExpand(){
+  epInspectorSeq++;
   var cpX=document.getElementById('ep-commit-prompt'); if(cpX) cpX.hidden=true; eflCommitPending=null;
   var ov=document.getElementById('expand-overlay'); var wasOpen=ov.classList.contains('open'); var lastKey=expandKey;
   ov.classList.remove('open');document.body.classList.remove('expand-open');document.querySelectorAll('.phase-card').forEach(function(c){c.classList.remove('dimmed');});expandKey=null;document.removeEventListener('keydown',onExpandKey);
@@ -3062,91 +3106,135 @@ function epStepSeconds(secs){
   epScrub(newT);
 }
 
-async function epReanalyze(){
+// Analyze runs one at a time. A call while one is running (the commit prompt's "Analyze this
+// frame", say) waits for it: it gets that run's promise when the run is for the frame on screen,
+// and otherwise (the user stepped on meanwhile) a fresh run for the frame on screen, queued after
+// it. The queued call goes through the global epReanalyze, so a wrapper (v2) sees it too.
+var epAnalyzeRun = null, epAnalyzeRunInfo = null;
+function epReanalyze(){
+  if(epAnalyzing){
+    var running = epAnalyzeRun || Promise.resolve(), info = epAnalyzeRunInfo;
+    if(info && info.seq===epInspectorSeq && info.key===expandKey && Math.abs(info.t-epCurrentT)<=1e-3) return running;
+    var again = function(){ return epReanalyze(); };
+    return running.then(again, again);
+  }
+  epAnalyzeRun = eflReanalyzeOnce();
+  return epAnalyzeRun;
+}
+async function eflReanalyzeOnce(){
   if(!detector||epAnalyzing)return;
+  // The inspector can close, or move to another phase, while the pose is being found (the X,
+  // Escape, a jump pill, Complete analysis). Its result then belongs to a frame no longer on
+  // screen: it is dropped, never written into whichever phase is open by then.
+  // runT is the frame this run poses; the result is labelled with it even if the user steps on.
+  var runKey = expandKey, runSeq = epInspectorSeq, runT = epCurrentT;
+  function superseded(){ return runSeq!==epInspectorSeq || expandKey!==runKey; }
   var vidEl = getVideoElForPhase(expandKey);
   if(!vidEl || !phases[expandKey]) return;
   epAnalyzing=true;
+  epAnalyzeRunInfo = {seq: runSeq, key: runKey, t: runT};
   var vKey = getVideoKeyForPhase(expandKey);
   var isFrontBack = (vKey==='front'||vKey==='back');
   var btn=document.getElementById('ep-re-btn'),loading=document.getElementById('ep-loading');
   btn.disabled=true;btn.textContent='Analyzing...';loading.classList.add('show');
-  var canvas=document.getElementById('ep-canvas');var W=vidEl.videoWidth||640,H=vidEl.videoHeight||360;
-  ++epDrawToken; // supersede any scrub draw still decoding
-  var frameImg=await getVideoFrame(vidEl, epCurrentT);
-  canvas.width=W;canvas.height=H;var ctx=canvas.getContext('2d');
-  if(frameImg){try{ctx.drawImage(frameImg,0,0,W,H);}catch(e){}}
-  var poses=null;try{poses=await detector.estimatePoses(canvas);}catch(e){}
-  loading.classList.remove('show');
-  if(!poses||!poses.length){document.getElementById('ep-metrics').innerHTML='<div class="ep-no-data">No pose detected — try a different frame</div>';btn.disabled=false;btn.textContent='\u21bb Analyze this frame';epAnalyzing=false;return;}
-  var kps=poses[0].keypoints;
-  // If weak, retry with brightness-normalized image
-  if(isWeakDetection(kps)){
-    var normCanvas=normalizeAndRetry(canvas);
-    var poses2=null;try{poses2=await detector.estimatePoses(normCanvas);}catch(e){}
-    if(poses2&&poses2.length&&!isWeakDetection(poses2[0].keypoints)){kps=poses2[0].keypoints;}
-  }
-  var ph=phases[expandKey];ph.t=epCurrentT;ph.kps=kps;ph.detected=true;ph.noPose=false;ph.analyzedT=epCurrentT;
-  var ptC=document.getElementById('ptime-'+expandKey); if(ptC) ptC.textContent=epCurrentT.toFixed(2)+'s';
-  // The frame now has a pose: clear the undetected/failed state in the inspector.
-  document.getElementById('ep-hdr').className='ep-hdr';
-  document.getElementById('ep-undetected-notice').className='ep-undetected-notice';
-  var fnR=document.getElementById('ep-failed-notice'); if(fnR) fnR.classList.remove('show');
-  var swapR=document.getElementById('ep-swap-btn'); if(swapR) swapR.disabled=false;
-
-  // Rebuild an undetected card first, so the mini metrics and leg-swap warning land in it.
-  // (The card element keeps its click/keydown listeners from buildPhaseGroups.)
-  var ovCard=document.getElementById('card-'+expandKey);if(ovCard){ovCard.classList.remove('undetected');ovCard.classList.remove('clip-failed');}
-  var ovCanvas=document.getElementById('canvas-'+expandKey);
-  if(!ovCanvas&&ovCard){
-    var def=PHASE_DEFS.find(function(d){return d.key===expandKey;});var num=eflPhaseNum(expandKey);
-    var detects=(phases[expandKey] && phases[expandKey].detectsIssue) || def.detectsIssue;
-    var vk2 = getVideoKeyForPhase(expandKey);
-    var bc2 = vk2==='front'?'front-badge':vk2==='back'?'back-badge':'side-badge';
-    var bl2 = vk2.charAt(0).toUpperCase()+vk2.slice(1);
-    ovCard.innerHTML='<div class="pc-hdr"><div class="pc-num">'+num+'</div><div class="pc-name-wrap"><div class="pc-name">'+def.label+'</div><div class="pc-desc">'+def.desc+'</div></div><span class="pc-video-badge '+bc2+'">'+bl2+'</span><div class="pc-badge ok" id="badge-'+expandKey+'">analyzed</div></div>'+
-      '<div class="pc-detects">Detects: '+detects+'</div>'+
-      '<div class="pc-canvas-wrap"><canvas class="pc-canvas" id="canvas-'+expandKey+'"></canvas><div class="pc-loading" id="loading-'+expandKey+'"><div class="pc-mini-spinner"></div></div></div>'+
-      '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+expandKey+'">'+epCurrentT.toFixed(2)+'s</span><span class="pc-expand-hint">&#8599; Click to adjust</span></div>'+
-      '<div class="pc-metrics-mini" id="metrics-mini-'+expandKey+'"></div>';
-    ovCanvas=document.getElementById('canvas-'+expandKey);
-  } else if(ovCard){
-    var hintR=ovCard.querySelector('.pc-expand-hint'); if(hintR){ hintR.textContent='↗ Click to adjust'; hintR.classList.remove('pc-hint-warn'); }
-  }
-
-  if(isFrontBack){
-    ph.frontBackMetrics = computeFrontBackMetrics(kps);
-    ph.metrics = ph.frontBackMetrics;
-    ph.sideView = false;
-    drawPose(ctx,kps,W,H);
-    renderExpandMetricsFrontBack(ph.frontBackMetrics);
-    renderMiniMetricsFrontBack(expandKey, ph.frontBackMetrics);
-  } else {
-    ph.metrics=computeMetrics(kps);ph.sideView=isSideView(kps);
-    if(ph.sideView) {
-      addFunctionalMetrics(ph.metrics, expandKey, kps);
+  eflSyncInspectorComplete(); // Complete waits until this frame is analyzed
+  try {
+    var canvas=document.getElementById('ep-canvas');var W=vidEl.videoWidth||640,H=vidEl.videoHeight||360;
+    ++epDrawToken; // supersede any scrub draw still decoding
+    var frameImg=await getVideoFrame(vidEl, runT);
+    if(superseded()) return;
+    canvas.width=W;canvas.height=H;var ctx=canvas.getContext('2d');
+    if(frameImg){try{ctx.drawImage(frameImg,0,0,W,H);}catch(e){}}
+    var poses=null;try{poses=await detector.estimatePoses(canvas);}catch(e){}
+    if(superseded()) return;
+    loading.classList.remove('show');
+    if(!poses||!poses.length){document.getElementById('ep-metrics').innerHTML='<div class="ep-no-data">No pose detected — try a different frame</div>';btn.disabled=false;btn.textContent='\u21bb Analyze this frame';epAnalyzing=false;return;}
+    var kps=poses[0].keypoints;
+    // If weak, retry with brightness-normalized image
+    if(isWeakDetection(kps)){
+      // A frame step during the first pass may have drawn another frame here: put this run's back.
+      if(frameImg){try{ctx.drawImage(frameImg,0,0,W,H);}catch(e){}}
+      var normCanvas=normalizeAndRetry(canvas);
+      var poses2=null;try{poses2=await detector.estimatePoses(normCanvas);}catch(e){}
+      if(superseded()) return;
+      if(poses2&&poses2.length&&!isWeakDetection(poses2[0].keypoints)){kps=poses2[0].keypoints;}
     }
-    drawPose(ctx,kps,W,H);
-    if(!ph.sideView){
-      document.getElementById('ep-metrics').innerHTML=
-        '<div class="ep-no-data ep-no-data-warn">&#9888; Side view required for angle analysis — this frame appears to be front or back facing</div>';
-      renderSideViewWarning(expandKey);
+    var ph=phases[expandKey];ph.t=runT;ph.kps=kps;ph.detected=true;ph.noPose=false;ph.analyzedT=runT;
+    var ptC=document.getElementById('ptime-'+expandKey); if(ptC) ptC.textContent=runT.toFixed(2)+'s';
+    // The frame now has a pose: clear the undetected/failed state in the inspector.
+    document.getElementById('ep-hdr').className='ep-hdr';
+    document.getElementById('ep-undetected-notice').className='ep-undetected-notice';
+    var fnR=document.getElementById('ep-failed-notice'); if(fnR) fnR.classList.remove('show');
+    var swapR=document.getElementById('ep-swap-btn'); if(swapR) swapR.disabled=false;
+
+    // Rebuild an undetected card first, so the mini metrics and leg-swap warning land in it.
+    // (The card element keeps its click/keydown listeners from buildPhaseGroups.)
+    var ovCard=document.getElementById('card-'+expandKey);if(ovCard){ovCard.classList.remove('undetected');ovCard.classList.remove('clip-failed');}
+    var ovCanvas=document.getElementById('canvas-'+expandKey);
+    if(!ovCanvas&&ovCard){
+      var def=PHASE_DEFS.find(function(d){return d.key===expandKey;});var num=eflPhaseNum(expandKey);
+      var detects=(phases[expandKey] && phases[expandKey].detectsIssue) || def.detectsIssue;
+      var vk2 = getVideoKeyForPhase(expandKey);
+      var bc2 = vk2==='front'?'front-badge':vk2==='back'?'back-badge':'side-badge';
+      var bl2 = vk2.charAt(0).toUpperCase()+vk2.slice(1);
+      ovCard.innerHTML='<div class="pc-hdr"><div class="pc-num">'+num+'</div><div class="pc-name-wrap"><div class="pc-name">'+def.label+'</div><div class="pc-desc">'+def.desc+'</div></div><span class="pc-video-badge '+bc2+'">'+bl2+'</span><div class="pc-badge ok" id="badge-'+expandKey+'">analyzed</div></div>'+
+        '<div class="pc-detects">Detects: '+detects+'</div>'+
+        '<div class="pc-canvas-wrap"><canvas class="pc-canvas" id="canvas-'+expandKey+'"></canvas><div class="pc-loading" id="loading-'+expandKey+'"><div class="pc-mini-spinner"></div></div></div>'+
+        '<div class="pc-footer"><span class="pc-time-display" id="ptime-'+expandKey+'">'+runT.toFixed(2)+'s</span><span class="pc-expand-hint">&#8599; Click to adjust</span></div>'+
+        '<div class="pc-metrics-mini" id="metrics-mini-'+expandKey+'"></div>';
+      ovCanvas=document.getElementById('canvas-'+expandKey);
+    } else if(ovCard){
+      var hintR=ovCard.querySelector('.pc-expand-hint'); if(hintR){ hintR.textContent='↗ Click to adjust'; hintR.classList.remove('pc-hint-warn'); }
+    }
+
+    // The pose is drawn over this run's frame (a frame step may have drawn another meanwhile);
+    // the card's thumbnail is copied from this canvas below.
+    if(frameImg){try{ctx.drawImage(frameImg,0,0,W,H);}catch(e){}}
+    if(isFrontBack){
+      ph.frontBackMetrics = computeFrontBackMetrics(kps);
+      ph.metrics = ph.frontBackMetrics;
+      ph.sideView = false;
+      drawPose(ctx,kps,W,H);
+      renderExpandMetricsFrontBack(ph.frontBackMetrics);
+      renderMiniMetricsFrontBack(expandKey, ph.frontBackMetrics);
     } else {
-      renderExpandMetrics(ph.metrics);
-      renderMiniMetrics(expandKey,ph.metrics);updateSummaryCol(expandKey);
+      ph.metrics=computeMetrics(kps);ph.sideView=isSideView(kps);
+      if(ph.sideView) {
+        addFunctionalMetrics(ph.metrics, expandKey, kps);
+      }
+      drawPose(ctx,kps,W,H);
+      if(!ph.sideView){
+        document.getElementById('ep-metrics').innerHTML=
+          '<div class="ep-no-data ep-no-data-warn">&#9888; Side view required for angle analysis — this frame appears to be front or back facing</div>';
+        renderSideViewWarning(expandKey);
+      } else {
+        renderExpandMetrics(ph.metrics);
+        renderMiniMetrics(expandKey,ph.metrics);updateSummaryCol(expandKey);
+      }
+      renderLegSwapWarning(expandKey,ph.metrics);
     }
-    renderLegSwapWarning(expandKey,ph.metrics);
-  }
-  renderExpandLegSwapWarning(expandKey);
+    renderExpandLegSwapWarning(expandKey);
 
-  if(ovCanvas){ovCanvas.width=W;ovCanvas.height=H;try{ovCanvas.getContext('2d').drawImage(canvas,0,0);}catch(e){}}
-  setCardQualityBadge(expandKey, kps, !isFrontBack && !ph.sideView);
-  var ptEl=document.getElementById('ptime-'+expandKey);if(ptEl){ptEl.textContent=epCurrentT.toFixed(2)+'s';ptEl.style.color='var(--accent-ink)';}
-  renderQualityCard(kps);
-  epPoseFreshAt = epCurrentT;
-  btn.disabled=false;btn.textContent='↻ Analyze this frame';epAnalyzing=false;
-  syncStale();
-  checkAllAnalyzed();
+    if(ovCanvas){ovCanvas.width=W;ovCanvas.height=H;try{ovCanvas.getContext('2d').drawImage(canvas,0,0);}catch(e){}}
+    setCardQualityBadge(expandKey, kps, !isFrontBack && !ph.sideView);
+    var ptEl=document.getElementById('ptime-'+expandKey);if(ptEl){ptEl.textContent=runT.toFixed(2)+'s';ptEl.style.color='var(--accent-ink)';}
+    renderQualityCard(kps);
+    epPoseFreshAt = runT;
+    // Stepped on while this ran: show the frame now selected (not yet analyzed; syncStale says so).
+    if(Math.abs(epCurrentT-runT)>1e-3) drawExpandFrame(epCurrentT, null);
+    btn.disabled=false;btn.textContent='↻ Analyze this frame';epAnalyzing=false;
+    syncStale();
+    checkAllAnalyzed();
+  } finally {
+    // Reached still analyzing only when the run was dropped or threw: put the controls back.
+    if(epAnalyzing){
+      epAnalyzing=false;
+      loading.classList.remove('show');
+      btn.textContent='\u21bb Analyze this frame';
+      if(runSeq===epInspectorSeq) btn.disabled=false; // a reopened inspector set its own state
+    }
+    eflSyncInspectorComplete();
+  }
 }
 
 function renderExpandMetrics(m){

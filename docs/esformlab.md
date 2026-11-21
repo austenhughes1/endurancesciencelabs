@@ -509,7 +509,7 @@ Stepping (`epStep`, `epStepSeconds`, `epScrub`, `index.html:2974-3008`):
   ↻ Analyze this frame to use it. Until then the card keeps the X.XX s frame, and the
   angles and quality below are from that frame."
 
-Analyze (`epReanalyze`, `index.html:3010-3092`) is the only way a user corrects a
+Analyze (`epReanalyze`, which runs `eflReanalyzeOnce`) is the only way a user corrects a
 phase:
 
 1. The displayed frame is posed with Thunder at full stored size. If the result is
@@ -523,10 +523,21 @@ phase:
    one; the side-view summary column updates (side-on side phases only); the Complete
    analysis bar is re-evaluated. A report already on screen is not touched
    (section 4.7).
+4. One run at a time, and a run is labelled with the frame it posed (`runT`), even if
+   the user steps on while it runs: the card then keeps that frame, and the inspector
+   shows the frame now selected as not yet analysed. A call while a run is going waits
+   for it: it gets that run's promise when the run is for the frame on screen, and
+   otherwise a fresh run for the frame on screen, queued after it. So the prompt's
+   "↻ Analyze this frame" always ends with the frame on screen analysed. If the
+   inspector closes or opens another phase before the pose comes back
+   (`epInspectorSeq` changes on every open and close), the result is dropped, not
+   written into whichever phase is open, and the Analyze button is put back. The phone
+   Complete button is disabled while a run is going.
 
-Leaving with a moved, un-analysed frame (close button, backdrop click, Escape, or a
-jump pill) opens a prompt, "Use this new frame?", with "↻ Analyze this frame" (commits
-if a pose is found, then leaves) and "Keep the previous frame" (`index.html:2463-2497`).
+Leaving with a moved, un-analysed frame (close button, backdrop click, Escape, a
+jump pill, or the phone Complete analysis button) opens a prompt, "Use this new
+frame?", with "↻ Analyze this frame" (commits if a pose is found, then leaves) and
+"Keep the previous frame".
 
 Swap L/R (`swapLegs`, `index.html:984-1030`) exchanges every left/right keypoint pair
 in the committed pose (not only the legs), recomputes the measurements and redraws. It
@@ -574,9 +585,24 @@ Nothing requires every phase or any quality level. A side phase showing "Needs
 side view" and a phase with a weak pose both count as analysed. The bar is hidden by
 CSS while the inspector is open.
 
+On phones (up to 700 px wide, or landscape up to 500 px tall) the inspector carries
+its own copy, so finishing doesn't mean closing it first: a footer pinned to the
+bottom of the panel (`#ep-complete`) with "D of T phases analyzed" (or "All T phases
+analyzed") and the same "◉ Complete analysis →" button. `eflSyncInspectorComplete`
+shows it whenever the bar is showing, except when only the tour forced the bar on; it
+runs from `checkAllAnalyzed` and `openExpand`. The button goes through the same leave
+check as closing (`eflRequestLeaveExpand(completeAnalysis)`), so a moved, un-analysed
+frame gets the "Use this new frame?" prompt first, and is disabled while Analyze runs.
+In landscape it is slimmer and the frame is capped (never below 96 px) so the frame
+and the frame-step buttons still fit together. The panel ends above the act-as banner
+(`--esl-bottom-inset`). Wider screens never show it. Once three phases are analysed
+for real, the walkthrough's "forced" flag on the bar is cleared, so ending the tour
+does not hide it.
+
 "◉ Complete analysis →" (`completeAnalysis`, `index.html:1059-1097`) ends the tour if
 it is running, closes the inspector, runs the issue rules (six, or five without a
-front clip), renders the report, shows the save form, the
+front clip), renders the report, moves focus to the report heading (not back to the
+phase card), shows the save form, the
 report, the measurement tables, the coaching call-to-action and the footnotes below
 the cards, applies the paywall, scrolls to the report, and hides the bar. The cards
 stay on the page above; the user can scroll up and change a frame. Doing so brings
