@@ -61,9 +61,14 @@ samples scored by which ankle is lower). v2 uses every frame:
   works out which leg is near the camera. When a clip has several strides, the
   stride whose frame lands closest to the true event time is preferred. Two
   phases never share a frame. If the far leg is hidden (a rail, a treadmill panel,
-  the near leg) MoveNet may put both legs' labels on the near leg; a foot-strike or
-  toe-off pick whose stride the other leg shares then gets a lower confidence and a
-  scan warning that its card may show the other leg.
+  the near leg) MoveNet may put both legs' labels on the near leg, and the two legs'
+  contacts coincide (a contact with one of the other leg's less than 0.15 strides,
+  at most 0.1 s, away has a "twin"). When at least half the clip's contacts have a
+  twin, a foot-strike or toe-off pick from a twinned contact gets a lower confidence
+  and a scan warning that its card may show the other leg. A lone twin is not a
+  hidden leg: a brief MoveNet label swap leaves one spurious contact on the other
+  leg's real one. Then no warning is given, and both twinned contacts count half as
+  candidates, so each leg's pick takes a clean stride when it has one.
 - Front and back views: mid-stance instants come from the trunk's vertical bounce,
   with the stance leg decided by leg evidence around each instant, so both legs
   are always picked. Left/right labels are put in anatomical order for the view
@@ -169,8 +174,15 @@ labellers agreed, which makes them a somewhat easier test.
 - On the lab's front and back clips (25 clip views, 4,250 posed frames) MoveNet
   mirrored the whole body on 2% of frames, the legs alone on 0.2% and the upper
   body alone on 0.1%; none of the 50 picks landed on such a frame. A hidden far
-  leg was flagged on 3 of 45 side clip views, none of them labelled real uploads.
-  Beyond that set neither rate is known.
+  leg was flagged on 1 of 51 side clip views and whole montage clips (a treadmill
+  clip with a rail in front of the far leg; 55% of its contacts twinned), none of
+  them labelled real uploads. The other single side views had at most 40% of
+  contacts twinned, labelled ones included, so the 50% line has little margin on
+  either side; a whole mixed clip read as a side clip reached 59% (no pick came from
+  a twinned contact, so nothing was flagged). Made-up clips with brief label swaps
+  stay under 37%, and a hidden leg gives 100%. The half-weight for lone twins moved
+  6 picks in 3 unlabelled views (each time to a stride whose left and right events
+  alternate) and none in labelled ones. Beyond that set neither rate is known.
 
 ## Related
 

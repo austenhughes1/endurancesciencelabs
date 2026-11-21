@@ -18,7 +18,8 @@
 // duplicated frames; a run of frames with MoveNet's left/right labels swapped;
 // a clip only two strides long; a clip that also holds a bigger passer-by, or
 // the runner's second pass the other way (pose-v2 tracks, frames[].trk); a
-// hidden far leg; front/back frames where MoveNet mirrors the whole body.
+// hidden far leg, and brief label swaps that only look like one (a lone twin);
+// front/back frames where MoveNet mirrors the whole body.
 //
 // The kinematics follow running: the ankle's hip-relative forward reach peaks
 // just before touchdown (10 ms) and its backward reach just after toe-off
@@ -306,6 +307,41 @@ section('side, 30 fps, only the ankle labels swapped for ~0.13 s', function () {
   var sim = runner({ view: 'side', facing: 1, fps: 30, dur: 3.0, swap: [1.58, 1.71], swapWhat: 'ankle', seed: 41 });
   var out = checkSide('ankle swap', sim);
   checkLegSwap('ankle swap', sim, out);
+});
+
+// A brief ankle-label swap can leave one spurious contact on the other leg's real one (a lone twin,
+// C.COINCIDE_T). That is not a hidden far leg: no flag, no lowered confidence, and the twinned
+// contacts count less as candidates (C.TWIN_PICK), so the pick takes a clean stride of its own leg.
+// (Before, both clips below were flagged 'far leg looks hidden' with r_toe on the left leg.)
+[[4, -1], [7, 1]].forEach(function (c) {
+  section('side, 60 fps, a 0.15 s ankle-label swap leaves a lone twin (seed ' + c[0] + ')', function () {
+    var sim = runner({ view: 'side', facing: c[1], fps: 60, dur: 3.0, seed: c[0], swap: [1.2, 1.35], swapWhat: 'ankle', noise: 1 });
+    var out = G.detect(sim.input), ph = out.phases, name = 'lone twin ' + c[0];
+    // the picks only: contacts[] still lists the spurious contact the swap made
+    var spec = { l_foot: ['load', 0], r_foot: ['load', 1], l_toe: ['toe', 0], r_toe: ['toe', 1] };
+    Object.keys(spec).forEach(function (k) {
+      var e = err(sim, ph[k], spec[k][0], [spec[k][1]]), eo = err(sim, ph[k], spec[k][0], [1 - spec[k][1]]);
+      ok(name + ': ' + k + ' within 1 frame of a true ' + (spec[k][1] ? 'right ' : 'left ') + spec[k][0], e != null && e <= 1, { pick: ph[k], err: e });
+      ok(name + ': ' + k + ' is the anatomical ' + (spec[k][1] ? 'right' : 'left') + ' leg', e != null && eo != null && e < eo, { err: e, otherLegErr: eo });
+    });
+    noShared(name, ph, ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid']);
+    eq(name + ': no hidden-leg flag', out.diag.legsCoincide, null);
+    ok(name + ': no confidence lowered to a hidden leg\'s', ['l_foot', 'r_foot', 'l_toe', 'r_toe'].every(function (k) { return out.diag.confidence[k] > 0.2; }), out.diag.confidence);
+    ok(name + ': some contact has a twin, but under COINCIDE_SHARE', out.diag.coincide > 0 && out.diag.coincide < G._core.C.COINCIDE_SHARE, out.diag.coincide);
+  });
+});
+section('side, brief leg or ankle label swaps over many made-up clips: never the hidden-leg flag', function () {
+  var flagged = 0, n = 0, maxShare = 0;
+  for (var seed = 1; seed <= 40; seed++) [30, 60].forEach(function (fps) {
+    var o = { view: 'side', facing: seed % 2 ? 1 : -1, fps: fps, dur: 2 + (seed % 5) * 0.7, seed: 500 + seed, P: 0.62 + (seed % 7) * 0.03,
+      Tc: 0.2 + (seed % 4) * 0.02, noise: 1 + (seed % 3) * 2, swap: [0.5 + (seed % 5) * 0.2, 0.65 + (seed % 5) * 0.2], swapWhat: seed % 2 ? 'ankle' : 'leg' };
+    var out = G.detect(runner(o).input);
+    n++;
+    if (out.diag.legsCoincide) flagged++;
+    maxShare = Math.max(maxShare, out.diag.coincide);
+  });
+  eq('label swaps: clips flagged as a hidden leg (of ' + n + ')', flagged, 0);
+  ok('label swaps: the share of twinned contacts stays under COINCIDE_SHARE', maxShare < G._core.C.COINCIDE_SHARE, maxShare);
 });
 
 // A rail or the near leg hides the far leg: MoveNet puts both legs' labels on the near leg for the
