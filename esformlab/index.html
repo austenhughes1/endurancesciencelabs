@@ -1051,6 +1051,9 @@ function swapLegs(){
   }
   renderExpandLegSwapWarning(expandKey);
   renderQualityCard(kps);
+  eflRefreshIssues();
+  eflAnalysisChanged();
+  checkAllAnalyzed();
 }
 
 function clearOverlay(){
@@ -1111,6 +1114,27 @@ function checkAllAnalyzed(){
   eflSyncInspectorComplete();
 }
 
+// Once Complete analysis has built the report, every later change to a phase (Analyze on a
+// card or in the inspector, Swap L/R, the grading sex) re-runs the checks, so the report,
+// Save, the pre-checkout autosave and the PDF never pair new measurements with old findings.
+// Before Complete (lastIssues null) and in a saved session's view there is nothing to redo.
+function eflRefreshIssues(){
+  if(lastIssues === null || isViewingSaved) return false;
+  lastIssues = detectIssues();
+  renderReport(lastIssues);
+  return true;
+}
+
+// The live analysis changed (Analyze, Swap L/R, a scan or Re-scan, Complete, a frame set by
+// the label tools, the grading sex): a session saved earlier no longer holds it. Clears the
+// saved flag saveAnalysis sets (window.__eflSavedThisRun, so opening another session asks
+// first) and the "Saved successfully!" status.
+function eflAnalysisChanged(){
+  window.__eflSavedThisRun = false;
+  var st = document.getElementById('save-status');
+  if(st) st.textContent = '';
+}
+
 function completeAnalysis(){
   var rpm=document.getElementById('report-print-meta'); if(rpm) rpm.textContent='Running form report \u00b7 '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+(selectedSex?' \u00b7 '+selectedSex+' ranges':'');
   var sch=document.getElementById('summary-click-hint'); if(sch) sch.textContent='Click any column header to open and re-examine that phase.';
@@ -1121,6 +1145,7 @@ function completeAnalysis(){
   // Run detection rules
   var issues = detectIssues();
   lastIssues = issues;
+  eflAnalysisChanged();
   // Render report
   renderReport(issues);
   // Show sections
@@ -1232,11 +1257,18 @@ function acceptPickedFile(viewKey, f, input){
   });
 });
 // Sex cards are buttons: keep aria-pressed in sync (setSex lives in gait-data.js, unedited).
+// The sex picks the grading ranges, so a change under a live analysis (the profile's gender
+// arriving after sign-in, say) re-grades the report and makes the analysis unsaved.
 (function(){
   var _setSex = setSex;
   setSex = function(s){
+    var was = selectedSex;
     _setSex(s);
     ['male','female'].forEach(function(k){ var el=document.getElementById('sex-card-'+k); if(el) el.setAttribute('aria-pressed', String(s===k)); });
+    if(selectedSex !== was && !isViewingSaved && (lastIssues !== null || PHASE_DEFS.some(function(d){ return phases[d.key] && phases[d.key].metrics; }))){
+      eflRefreshIssues();
+      eflAnalysisChanged();
+    }
   };
   ['male','female'].forEach(function(k){ var el=document.getElementById('sex-card-'+k); if(el) el.setAttribute('aria-pressed', String(selectedSex===k)); });
 })();
@@ -1311,6 +1343,7 @@ function startAllVideos() {
   FrameStore.prime(vid);
   scanInProgress = true;
   eflResetCancel();
+  eflAnalysisChanged(); // a new scan: nothing of it is saved yet
   loadAllVideos(vid).then(autoScanAll).catch(function(e){
     if(eflScanCancelled(e)) return;
     console.error('esFormLab: video load failed', e);
@@ -2227,6 +2260,8 @@ async function analyzeCard(key){
     var npCard=document.getElementById('card-'+key);
     if(npCard){ npCard.classList.add('undetected'); var npHint=npCard.querySelector('.pc-expand-hint'); if(npHint){ npHint.textContent='Pose not found \u2014 open to pick another frame'; npHint.classList.add('pc-hint-warn'); } }
     eflCardLabel(key);
+    eflRefreshIssues(); // the checks skip a phase with no pose
+    eflAnalysisChanged();
     return;
   }
   var kps=poses[0].keypoints;
@@ -2254,14 +2289,9 @@ async function analyzeCard(key){
     if(!ph.sideView){renderSideViewWarning(key);}else{renderMiniMetrics(key,ph.metrics);updateSummaryCol(key);renderLegSwapWarning(key,ph.metrics);}
   }
   setCardQualityBadge(key, kps, !isFrontBack && !ph.sideView);if(loading)loading.classList.remove('show');
-  // Keep the Results report in sync with the displayed metrics. Detection
-  // runs once at completeAnalysis() and stores lastIssues; without this,
-  // refining a frame afterward updates the on-card numbers but leaves the
-  // report stuck on the original detection result.
-  if (lastIssues !== null) {
-    lastIssues = detectIssues();
-    renderReport(lastIssues);
-  }
+  // Keep the Results report in sync with the displayed metrics (after Complete analysis).
+  eflRefreshIssues();
+  eflAnalysisChanged();
   checkAllAnalyzed();
 }
 
@@ -2488,11 +2518,12 @@ async function labelCorrectFrame(){
   try {
     // Ensure the "correct" frame has fresh pose + metrics.
     status.textContent = 'Analyzing correct frame...'; status.style.color = 'var(--muted2)';
-    var correctData;
+    var correctData, freshPose = false;
     if(Math.abs(originalT - epPoseFreshAt) < 0.005 && phases[phaseKey] && phases[phaseKey].kps && phases[phaseKey].metrics){
       correctData = {t: originalT, kps: phases[phaseKey].kps, metrics: phases[phaseKey].metrics};
     } else {
       correctData = await analyzePoseAtT(originalT, phaseKey);
+      freshPose = true;
     }
     if(!correctData){
       status.textContent = 'Pose not detected at correct frame — aborted';
@@ -2539,6 +2570,8 @@ async function labelCorrectFrame(){
     }
     epPoseFreshAt = originalT;
     var ptL=document.getElementById('ptime-'+phaseKey); if(ptL) ptL.textContent=originalT.toFixed(2)+'s';
+    // The phase now holds the labelled frame: a report and a save made before no longer match it.
+    if(freshPose){ eflRefreshIssues(); eflAnalysisChanged(); }
     try { await drawExpandFrame(originalT, correctData.kps); } catch(e){}
 
     status.textContent = 'Saved ' + saved + '/7 frames' + (failed ? ' (' + failed + ' failed)' : '');
@@ -3233,6 +3266,8 @@ async function eflReanalyzeOnce(){
     if(Math.abs(epCurrentT-runT)>1e-3) drawExpandFrame(epCurrentT, null);
     btn.disabled=false;btn.textContent='↻ Analyze this frame';epAnalyzing=false;
     syncStale();
+    eflRefreshIssues();
+    eflAnalysisChanged();
     checkAllAnalyzed();
   } finally {
     // Reached still analyzing only when the run was dropped or threw: put the controls back.
@@ -3465,6 +3500,7 @@ async function rescan(){
   if(hasWork && !confirm('Re-scan the videos? This replaces every frame you picked and your report.')) return;
   closeExpand();phases={};
   lastIssues = null;
+  eflAnalysisChanged(); // the re-scan replaces the analysis a save may hold
   var saveSecR = document.getElementById('save-section');
   if(saveSecR) saveSecR.style.display='none';
   clearScanWarnings();

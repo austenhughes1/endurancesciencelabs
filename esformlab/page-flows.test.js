@@ -83,7 +83,44 @@ function hintChecks() {
   eq('hints: every drawPose call names the clip\'s view', draws.filter(function (c) { return !/\{\s*view\s*:/.test(c); }), []);
 }
 
+// ── 2. report refresh after a change (F02) and the saved flag (F12) ──
+// body(name) with comments stripped, for "this function calls that" checks.
+function body(name) { return decl(name).replace(/\/\/[^\n]*/g, ''); }
+function refreshChecks() {
+  load(['eflRefreshIssues', 'eflAnalysisChanged']);
+  var detected = 0, rendered = [];
+  ctx.detectIssues = function () { detected++; return { overstriding: { detected: true } }; };
+  ctx.renderReport = function (iss) { rendered.push(iss); };
+  run('lastIssues = null; isViewingSaved = false;');
+  eq('refresh: before Complete there is no report to redo', [ctx.eflRefreshIssues(), detected, rendered.length], [false, 0, 0]);
+  run('lastIssues = {overstriding: {detected: false}};');
+  eq('refresh: after Complete the checks run again', ctx.eflRefreshIssues(), true);
+  eq('refresh: lastIssues is the new result', run('lastIssues'), { overstriding: { detected: true } });
+  eq('refresh: the report is drawn from it', rendered, [{ overstriding: { detected: true } }]);
+  run('isViewingSaved = true;');
+  eq('refresh: a saved session keeps its saved findings', [ctx.eflRefreshIssues(), detected], [false, 1]);
+  run('isViewingSaved = false;');
+
+  ctx.__eflSavedThisRun = 'doc123';
+  el('save-status').textContent = 'Saved successfully!';
+  ctx.eflAnalysisChanged();
+  eq('saved flag: cleared', ctx.__eflSavedThisRun, false);
+  eq('saved flag: "Saved successfully!" goes', el('save-status').textContent, '');
+
+  // Where the page calls them.
+  ['analyzeCard', 'eflReanalyzeOnce', 'swapLegs'].forEach(function (f) {
+    ok('F02: ' + f + ' refreshes the report', body(f).indexOf('eflRefreshIssues()') !== -1);
+  });
+  ['analyzeCard', 'eflReanalyzeOnce', 'swapLegs', 'completeAnalysis', 'rescan', 'startAllVideos', 'labelCorrectFrame'].forEach(function (f) {
+    ok('F12: ' + f + ' marks the analysis changed', body(f).indexOf('eflAnalysisChanged()') !== -1);
+  });
+  ok('F02: Swap L/R brings the Complete bar back', body('swapLegs').indexOf('checkAllAnalyzed()') !== -1);
+  ok('F12: the scan start is outside autoScanAll (v1 and v2 scanners both get it)', body('autoScanAll').indexOf('eflAnalysisChanged') === -1);
+  ok('F12: a sex change under a live analysis re-grades and unsaves', /setSex = function[\s\S]*?eflRefreshIssues\(\);\s*eflAnalysisChanged\(\);/.test(SRC));
+}
+
 hintChecks();
+refreshChecks();
 
 console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
 if (failures) process.exit(1);
