@@ -450,6 +450,16 @@ function refParityChecks() {
     var m = plaus && plaus[1].match(new RegExp('\\b' + k + ':\\s*\\{min:\\s*(\\d+),\\s*max:\\s*(\\d+)'));
     eq('reference-data: ' + k + ' plausible up to 180', m ? +m[2] : null, 180);
   });
+  // foot strike is defined the same way in both tools: first FULL contact
+  ['l_foot', 'r_foot'].forEach(function (key) {
+    var line = REF_HTML.split('\n').filter(function (l) { return l.indexOf("{key:'" + key + "'") >= 0 && l.indexOf('guide:') >= 0; })[0] || '';
+    var desc = (line.match(/desc:'([^']*)'/) || [])[1];
+    var guideDesc = (line.match(/guide:\{title:'[^']*',\s*desc:'([^']*)'/) || [])[1];
+    var def = run('PHASE_DEFS').find(function (d) { return d.key === key; });
+    eq('reference-data ' + key + ' desc matches esFormLab', desc, def.desc);
+    eq('reference-data ' + key + ' guide matches esFormLab', guideDesc, def.guide.desc);
+    ok('reference-data ' + key + ': not "initial contact"', !/initial contact/i.test(line));
+  });
   // the overstriding fallback in the thresholds table matches DEFAULTS.leadFoot
   var thr = REF_HTML.match(/leadFoot:\s*\{mean:\s*([\d.]+),\s*sd:\s*([\d.]+)\}/);
   var d = ctx.getRangeStats('l_foot', 'leadFoot');
