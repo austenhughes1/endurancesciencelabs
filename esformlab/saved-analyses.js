@@ -14,7 +14,9 @@
 // user interaction.
 //
 // Also here: the saved-doc clean-up (every doc from Firestore passes
-// eflSanitizeSavedDoc before anything shows it) and the Compare verdicts.
+// eflSanitizeSavedDoc before anything shows it), the one phase-entry
+// builder for Save and the pre-checkout autosave, the local frame
+// snapshots (IndexedDB, never uploaded) and the Compare verdicts.
 // ════════════════════════════════════════════════════════════════
 
 // ==============================================================
@@ -143,6 +145,64 @@ function eflSanitizeSavedItem(item) {
   return { id: String(item && item.id != null ? item.id : ''), data: eflSanitizeSavedDoc(item && item.data) };
 }
 
+// -- Saving -----------------------------------------------------------
+// One phase-entry builder for Save and the pre-checkout autosave. Side phases record
+// sideView (false = the frame failed the side-view test, so readers use none of its angles);
+// a phase with no pose on its frame (noPose) keeps its time but none of its readings,
+// the way detectIssues ignores it.
+function eflBuildSavedPhases() {
+  var out = {};
+  eflActivePhaseDefs().forEach(function(def) {
+    var ph = phases[def.key];
+    if (!ph || !ph.detected) return;
+    var entry = { t: ph.t, detected: true };
+    var usable = !ph.noPose;
+    if (def.videoKey === 'side') {
+      if (typeof ph.sideView === 'boolean') entry.sideView = ph.sideView;
+      if (usable && ph.metrics) {
+        entry.metrics = {};
+        METRIC_ROWS.forEach(function(r) {
+          if (isRelevant(def.key, r.key) && ph.metrics[r.key] !== undefined) {
+            entry.metrics[r.key] = ph.metrics[r.key];
+          }
+        });
+      }
+    } else if (usable && ph.frontBackMetrics) {
+      entry.frontBackMetrics = ph.frontBackMetrics;
+    }
+    var q = usable && ph.kps ? getDetectionQuality(ph.kps) : null;
+    entry.quality = q ? q.level : null;
+    out[def.key] = entry;
+  });
+  return out;
+}
+// The whole doc for users/{uid}/analyses, ready for add() (undefined fields dropped).
+function eflBuildAnalysisDoc(name, date, opts) {
+  var data = {
+    name: name,
+    date: date,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    sex: selectedSex,
+    // True when the session has no front clip: no front phases, no arms-crossing check.
+    noFront: eflNoFront === true,
+    phases: eflBuildSavedPhases(),
+    issues: lastIssues || detectIssues()
+  };
+  if (opts && opts.autosave) data.autosave = true;
+  return stripUndefinedDeep(data);
+}
+function eflLocalISODate(dt) {
+  var p = function(n) { return (n < 10 ? '0' : '') + n; };
+  return dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate());
+}
+// The name and date typed on the save form, else a dated default ('Session 2026-11-21').
+function eflSessionNameDate() {
+  var nEl = document.getElementById('save-name'), dEl = document.getElementById('save-date');
+  var name = nEl && typeof nEl.value === 'string' ? nEl.value.trim() : '';
+  var date = dEl && /^\d{4}-\d{2}-\d{2}$/.test(dEl.value || '') ? dEl.value : eflLocalISODate(new Date());
+  return { name: name || ('Session ' + date), date: date };
+}
+
 // Firestore rejects any document containing undefined. The analysis payload is
 // assembled from many optional blocks (one per phase), so one missed field
 // must not break every save: drop undefined object fields, null them in arrays.
@@ -173,41 +233,12 @@ async function saveAnalysis() {
   var btn = document.getElementById('btn-save');
   btn.disabled = true; btn.textContent = 'Saving...';
 
-  var data = {
-    name: nameVal,
-    date: dateVal,
-    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-    sex: selectedSex,
-    // True when the session has no front clip: no front phases, no arms-crossing check.
-    noFront: eflNoFront === true,
-    phases: {},
-    issues: lastIssues || detectIssues()
-  };
-
-  eflActivePhaseDefs().forEach(function(def) {
-    var ph = phases[def.key];
-    if (!ph || !ph.detected) return;
-    var entry = { t: ph.t, detected: true };
-    if (ph.metrics && def.videoKey === 'side') {
-      entry.metrics = {};
-      METRIC_ROWS.forEach(function(r) {
-        if (isRelevant(def.key, r.key) && ph.metrics[r.key] !== undefined) {
-          entry.metrics[r.key] = ph.metrics[r.key];
-        }
-      });
-    }
-    if (ph.frontBackMetrics) {
-      entry.frontBackMetrics = ph.frontBackMetrics;
-    }
-    var q = ph.kps ? getDetectionQuality(ph.kps) : null;
-    entry.quality = q ? q.level : null;
-    data.phases[def.key] = entry;
-  });
-
   try {
+    var data = eflBuildAnalysisDoc(nameVal, dateVal);
     var db = firebase.firestore();
-    await db.collection('users').doc(currentUser.uid).collection('analyses').add(stripUndefinedDeep(data));
-    window.__eflSavedThisRun = true;
+    var ref = await db.collection('users').doc(currentUser.uid).collection('analyses').add(data);
+    // The id of the doc holding this run, until the analysis changes (index.html clears it).
+    window.__eflSavedThisRun = ref.id;
     statusEl.textContent = 'Saved successfully!';
     statusEl.style.color = 'var(--good-ink)';
     btn.textContent = 'Saved';
@@ -220,6 +251,132 @@ async function saveAnalysis() {
     btn.textContent = 'Save analysis';
     btn.disabled = false;
   }
+}
+
+// -- Local frame snapshots ----------------------------------------
+// A saved session has no video, so its PDF would have no frames. Before the
+// checkout redirect, the pre-checkout autosave keeps the phase frames (with
+// their overlays, from capturePhaseImages) in this browser only: IndexedDB db
+// 'esformlab-local', store 'frameSnapshots', key uid + '/' + docId, value
+// {images, savedAt}. Never uploaded. At most 5 are kept, none older than 30
+// days; deleting the saved session deletes its snapshot, and every snapshot
+// goes when the signed-in user changes or signs out. Opening a saved session
+// sets window.eflSavedFrameImages = {docId, images} (else null), which the
+// PDF download uses for phases whose clip is not loaded. Any IndexedDB
+// failure only means no snapshot: it never blocks checkout or opening.
+var EFL_SNAP_DB = 'esformlab-local', EFL_SNAP_STORE = 'frameSnapshots';
+var EFL_SNAP_MAX = 5, EFL_SNAP_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
+function eflSnapKey(uid, docId) { return String(uid) + '/' + String(docId); }
+// Settles with fallback when p has not settled within ms (or rejects).
+function eflWithTimeout(p, ms, fallback) {
+  return new Promise(function(resolve) {
+    var done = false;
+    var t = setTimeout(function() { if (!done) { done = true; resolve(fallback); } }, ms);
+    Promise.resolve(p).then(function(v) { if (!done) { done = true; clearTimeout(t); resolve(v); } },
+      function() { if (!done) { done = true; clearTimeout(t); resolve(fallback); } });
+  });
+}
+// Runs fn(store, result) in one transaction; resolves with result.value once it commits.
+function eflSnapTx(mode, fn) {
+  return new Promise(function(resolve, reject) {
+    var idb = typeof indexedDB !== 'undefined' ? indexedDB : null;
+    if (!idb) { reject(new Error('IndexedDB unavailable')); return; }
+    var req;
+    try { req = idb.open(EFL_SNAP_DB, 1); } catch (e) { reject(e); return; }
+    req.onupgradeneeded = function() {
+      var udb = req.result;
+      if (!udb.objectStoreNames.contains(EFL_SNAP_STORE)) udb.createObjectStore(EFL_SNAP_STORE);
+    };
+    req.onblocked = function() { reject(new Error('IndexedDB blocked')); };
+    req.onerror = function() { reject(req.error || new Error('IndexedDB open failed')); };
+    req.onsuccess = function() {
+      var db = req.result, result = { value: undefined };
+      try {
+        var tx = db.transaction(EFL_SNAP_STORE, mode);
+        tx.oncomplete = function() { db.close(); resolve(result.value); };
+        tx.onerror = tx.onabort = function() { db.close(); reject(tx.error || new Error('IndexedDB transaction failed')); };
+        fn(tx.objectStore(EFL_SNAP_STORE), result);
+      } catch (e) { try { db.close(); } catch (e2) {} reject(e); }
+    };
+  });
+}
+// Which keys to drop: entries older than 30 days, then the oldest beyond the newest 5.
+// entries: [{key, savedAt}].
+function eflSnapPrunePlan(entries, now) {
+  var drop = [], keep = [];
+  entries.forEach(function(e) {
+    if (!(typeof e.savedAt === 'number' && isFinite(e.savedAt)) || now - e.savedAt > EFL_SNAP_MAX_AGE_MS) drop.push(e.key);
+    else keep.push(e);
+  });
+  keep.sort(function(a, b) { return b.savedAt - a.savedAt; });
+  keep.slice(EFL_SNAP_MAX).forEach(function(e) { drop.push(e.key); });
+  return drop;
+}
+// Only phase keys with JPEG/PNG data URLs.
+function eflSnapCleanImages(images) {
+  var out = {}, n = 0;
+  if (!images || typeof images !== 'object') return out;
+  PHASE_DEFS.forEach(function(def) {
+    var v = Object.prototype.hasOwnProperty.call(images, def.key) ? images[def.key] : null;
+    if (typeof v === 'string' && /^data:image\/(jpeg|png);base64,/.test(v)) { out[def.key] = v; n++; }
+  });
+  return n ? out : null;
+}
+function eflSnapPut(uid, docId, images) {
+  var clean = eflSnapCleanImages(images);
+  if (!uid || !docId || !clean) return Promise.resolve(false);
+  var now = Date.now();
+  return eflSnapTx('readwrite', function(store, result) {
+    store.put({ images: clean, savedAt: now }, eflSnapKey(uid, docId));
+    var entries = [];
+    var cur = store.openCursor();
+    cur.onsuccess = function() {
+      var c = cur.result;
+      if (c) { entries.push({ key: c.key, savedAt: c.value && c.value.savedAt }); c.continue(); return; }
+      eflSnapPrunePlan(entries, now).forEach(function(k) { store.delete(k); });
+      result.value = true;
+    };
+  });
+}
+// The snapshot's images, or null (none, too old, or IndexedDB unavailable).
+function eflSnapGet(uid, docId) {
+  if (!uid || !docId) return Promise.resolve(null);
+  var key = eflSnapKey(uid, docId);
+  return eflSnapTx('readwrite', function(store, result) {
+    var g = store.get(key);
+    g.onsuccess = function() {
+      var v = g.result;
+      if (!v) { result.value = null; return; }
+      if (!(typeof v.savedAt === 'number' && Date.now() - v.savedAt <= EFL_SNAP_MAX_AGE_MS)) { store.delete(key); result.value = null; return; }
+      result.value = eflSnapCleanImages(v.images);
+    };
+  }).catch(function() { return null; });
+}
+function eflSnapDelete(uid, docId) {
+  if (!uid || !docId) return Promise.resolve();
+  return eflSnapTx('readwrite', function(store) { store.delete(eflSnapKey(uid, docId)); }).catch(function() {});
+}
+function eflSnapClearAll() {
+  return eflSnapTx('readwrite', function(store) { store.clear(); }).catch(function() {});
+}
+// Capture this run's phase frames and keep them for docId. Resolves true when stored; never
+// rejects, and gives up after 15 s so checkout is never held up.
+function eflStoreFrameSnapshot(uid, docId) {
+  var work = Promise.resolve().then(function() {
+    if (typeof capturePhaseImages !== 'function') return false;
+    return capturePhaseImages().then(function(images) { return eflSnapPut(uid, docId, images); });
+  });
+  return eflWithTimeout(work, 15000, false);
+}
+// Opening a saved session: no snapshot until it is found for this doc.
+function eflLoadSavedFrameImages(uid, docId) {
+  window.eflSavedFrameImages = null;
+  return eflWithTimeout(eflSnapGet(uid, docId), 5000, null).then(function(images) {
+    if (images && typeof currentSavedId !== 'undefined' && currentSavedId === docId) {
+      window.eflSavedFrameImages = { docId: docId, images: images };
+    }
+    return window.eflSavedFrameImages;
+  });
 }
 
 function startNewSession() {
@@ -400,7 +557,11 @@ async function deleteAnalysis(id) {
   if (!confirm('Delete this analysis? This cannot be undone.')) return;
   try {
     var db = firebase.firestore();
-    await db.collection('users').doc(currentUser.uid).collection('analyses').doc(id).delete();
+    var uid = currentUser.uid;
+    await db.collection('users').doc(uid).collection('analyses').doc(id).delete();
+    // Its local frame snapshot goes too, and a later checkout must not resume the deleted doc.
+    eflSnapDelete(uid, id);
+    if (window.__eflSavedThisRun === id) window.__eflSavedThisRun = false;
     await loadAnalysesList();
   } catch(e) {
     alert('Delete failed: ' + e.message);
@@ -426,6 +587,9 @@ async function viewSavedAnalysis(id) {
   eflNoFront = d.noFront === true;
   if (!isViewingSaved) window.__eflLiveSex = selectedSex;
   currentSavedId = id;
+  // This session's local frame snapshot, if this browser kept one (for the PDF's frames).
+  if (currentUser && currentUser.uid) eflLoadSavedFrameImages(currentUser.uid, id);
+  else window.eflSavedFrameImages = null;
   var rpmVS = document.getElementById('report-print-meta');
   if (rpmVS) rpmVS.textContent = '';
   var saveNameVS = document.getElementById('save-name');
@@ -477,7 +641,8 @@ async function viewSavedAnalysis(id) {
       t: saved ? saved.t : 0, detected: saved ? saved.detected : false,
       kps: null, metrics: saved && saved.metrics ? saved.metrics : null,
       frontBackMetrics: saved && saved.frontBackMetrics ? saved.frontBackMetrics : null,
-      sideView: true
+      // A side frame saved as "not a side view" stays one (docs from before have no flag).
+      sideView: saved && def.videoKey === 'side' && typeof saved.sideView === 'boolean' ? saved.sideView : true
     };
   });
 

@@ -12,7 +12,10 @@
 //   currentUser, auth2, selectedSex, liveRanges, MIN_N, PHASE_DEFS,
 //   METRIC_ROWS, isRelevant, phases, lastIssues, savedAnalysesList,
 //   setSex, viewSavedAnalysis, loadAnalysesList, updateRangesStatus,
-//   getDetectionQuality, eflNoFront, eflActivePhaseDefs.
+//   getDetectionQuality, eflNoFront, eflActivePhaseDefs,
+//   capturePhaseImages; from saved-analyses.js: eflBuildAnalysisDoc,
+//   eflSessionNameDate, eflStoreFrameSnapshot, eflSnapClearAll,
+//   eflWithTimeout, runCompare.
 // ════════════════════════════════════════════════════════════════
 
 // -- Read-only fetch of the computed_ranges reference data --------
@@ -69,8 +72,27 @@ function signInWithGoogle() {
 function signOutUser() { esLabs.signOut(); }
 function openCustomerPortal() { return esLabs.openCustomerPortal(); }
 
+// The page holds one person's analysis (phases, report, saved session, grading sex), so when
+// the effective user changes away from a signed-in uid -- sign-out, another account, act-as
+// starting or stopping -- the page reloads instead of showing it to the next person. First
+// sign-in (from the initial null) and the same uid again (a repeat notification) do nothing.
+// The local frame snapshots are cleared first.
+var eflAuthUid;   // undefined until the first notification
+function eflEffectiveUserChanged(uid) {
+  var prev = eflAuthUid;
+  eflAuthUid = uid;
+  return !!prev && prev !== uid;
+}
+function eflLeaveForOtherUser() {
+  // Nothing can be saved to either account while the reload is pending.
+  currentUser = null;
+  savedAnalysesList = [];
+  eflWithTimeout(eflSnapClearAll(), 1500, null).then(function () { window.location.reload(); });
+}
+
 // Wire auth + pass state from the shared module to esFormLab's DOM.
 esLabs.onAuthChange(async function (user) {
+  if (eflEffectiveUserChanged(user && user.uid ? user.uid : null)) { eflLeaveForOtherUser(); return; }
   currentUser = user;
   updateAuthUI();
   eflHandlePaidReturn();
@@ -187,9 +209,14 @@ function applyPaywallState() {
 }
 
 // -- Stripe 90-day pass checkout with pre-save autosave -----------
-async function startPassCheckout() {
+// trigger: the button pressed (the report's #paywall-cta-btn when omitted), which shows progress.
+async function startPassCheckout(trigger) {
   if (!currentUser) { signInWithGoogle(); return; }
-  var btn = document.getElementById('paywall-cta-btn');
+  // Purchases always go to the real account (owner decision D7): while acting as an athlete,
+  // refuse here, before anything is written to the athlete's sessions. requireNotActing shows
+  // the refusal toast itself.
+  if (esLabs.requireNotActing && !esLabs.requireNotActing()) return;
+  var btn = trigger && trigger.nodeType === 1 ? trigger : document.getElementById('paywall-cta-btn');
   var originalLabel = btn ? btn.textContent : 'Unlock pass';
   if (btn) { btn.disabled = true; btn.textContent = 'Saving and opening checkout...'; }
   try {
@@ -206,55 +233,45 @@ async function startPassCheckout() {
       cancelUrl: window.location.href
     });
   } catch (e) {
-    console.error('startPassCheckout error:', e);
-    alert('Could not start checkout: ' + e.message);
+    // A refusal the shared module already showed (e.handled) needs no second message.
+    if (!(e && e.handled)) {
+      console.error('startPassCheckout error:', e);
+      alert('Could not start checkout: ' + (e && e.message ? e.message : e));
+    }
     if (btn) { btn.disabled = false; btn.textContent = originalLabel; }
   }
 }
 
+// Returns the id of the saved session to reopen after checkout, or null. A saved session
+// being viewed resumes itself; a live analysis already saved this run and unchanged since
+// (window.__eflSavedThisRun holds its doc id) is reused rather than saved twice; otherwise
+// the live analysis is saved under the name and date typed on the save form, else a dated
+// default ("Session 2026-11-21"). After the write or reuse its phase frames are kept in this
+// browser (eflStoreFrameSnapshot) so the PDF after checkout still has them.
 async function autosaveAnalysisForResume() {
   // Unlocking from a saved session resumes that session instead of saving a copy.
   if (isViewingSaved && typeof currentSavedId !== 'undefined' && currentSavedId) return currentSavedId;
   if (!currentUser) return null;
+  var uid = currentUser.uid;
   var hasData = PHASE_DEFS.some(function (d) { return phases[d.key] && phases[d.key].metrics; });
   if (!hasData) return null;
-  var now = new Date();
-  var data = {
-    name: 'Pre-checkout autosave',
-    date: now.toLocaleDateString('en-CA'),
-    createdAt: esLabs.firebase.firestore.FieldValue.serverTimestamp(),
-    sex: selectedSex,
-    // Always a boolean: this write skips stripUndefinedDeep.
-    noFront: eflNoFront === true,
-    phases: {},
-    issues: lastIssues || {},
-    autosave: true,
-  };
-  eflActivePhaseDefs().forEach(function (def) {
-    var ph = phases[def.key];
-    if (!ph || !ph.detected) return;
-    var entry = { t: ph.t, detected: true };
-    if (ph.metrics && def.videoKey === 'side') {
-      entry.metrics = {};
-      METRIC_ROWS.forEach(function (r) {
-        if (isRelevant(def.key, r.key) && ph.metrics[r.key] !== undefined) {
-          entry.metrics[r.key] = ph.metrics[r.key];
-        }
-      });
+  var id = null;
+  if (typeof window.__eflSavedThisRun === 'string' && window.__eflSavedThisRun) {
+    id = window.__eflSavedThisRun;
+  } else {
+    try {
+      var meta = eflSessionNameDate();
+      var data = eflBuildAnalysisDoc(meta.name, meta.date, { autosave: true });
+      var ref = await esLabs.db.collection('users').doc(uid).collection('analyses').add(data);
+      id = ref.id;
+      window.__eflSavedThisRun = id;
+    } catch (e) {
+      console.warn('autosave before checkout failed:', e && e.message);
+      return null;
     }
-    if (ph.frontBackMetrics) entry.frontBackMetrics = ph.frontBackMetrics;
-    var q = ph.kps ? getDetectionQuality(ph.kps) : null;
-    entry.quality = q ? q.level : null;
-    data.phases[def.key] = entry;
-  });
-
-  try {
-    var ref = await esLabs.db.collection('users').doc(currentUser.uid).collection('analyses').add(data);
-    return ref.id;
-  } catch (e) {
-    console.warn('autosave before checkout failed:', e.message);
-    return null;
   }
+  await eflStoreFrameSnapshot(uid, id);
+  return id;
 }
 
 function maybeResumeAfterCheckout() {

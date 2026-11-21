@@ -8,7 +8,16 @@
 //     list, the saved-session report, the front/back table, the summary
 //     table, the Compare picker and grid;
 //   - "Not measured" and the side tag on screen; Compare without a pass
-//     blurs the verdicts behind the unlock prompt.
+//     blurs the verdicts behind the unlock prompt;
+//   - Save and the pre-checkout autosave share one phase-entry builder
+//     that records sideView; opening a session restores it; Save marks
+//     the run saved with the new doc id;
+//   - checkout: the act-as refusal comes before any write; a run already
+//     saved is reused; the typed name/date (else "Session <date>") is
+//     used; the phase frames are kept locally (a fake IndexedDB) and
+//     offered again when the session is opened; nothing about IndexedDB
+//     can stop checkout or opening a session;
+//   - the page reloads when the signed-in user changes or signs out.
 // Run with plain node:
 //
 //   node esformlab/saved-analyses.test.js
@@ -419,12 +428,239 @@ async function compareChecks() {
   lacks('compare: a not-side-view frame shows no value', html('compare-results'), '+0.77');
 }
 
+// ── 5. saving: one builder, sideView, the saved flag ──
+function livePhases() {
+  return {
+    l_foot: { key: 'l_foot', detected: true, t: 1, kps: [{}], sideView: true, metrics: { trunk: 9, leadFoot: 0.1, leadKnee: 160, lKnee: 160, junk: 1 } },
+    r_foot: { key: 'r_foot', detected: true, t: 1.4, kps: [{}], sideView: false, metrics: { trunk: 8, rFoot: 0.2 } },
+    l_toe: { key: 'l_toe', detected: true, t: 1.2, kps: [{}], noPose: true, sideView: true, metrics: { trunk: 9, trailHip: 160 } },
+    r_toe: { key: 'r_toe', detected: false, t: 0 },
+    mid: { key: 'mid', detected: true, t: 1.3, kps: [{}], sideView: true, metrics: { trunk: 10, plantKnee: 140 } },
+    mid_front_l: { key: 'mid_front_l', detected: true, t: 2, kps: [{}], sideView: false, metrics: { hipDropDeg: 4 }, frontBackMetrics: { hipDropDeg: 4, stanceSide: 'left' } },
+    mid_back_l: { key: 'mid_back_l', detected: true, t: 2.2, kps: [{}], sideView: false, frontBackMetrics: { hipDropDeg: 5 } }
+  };
+}
+async function saveChecks() {
+  freshDom();
+  run('eflNoFront = false; selectedSex = "female"; currentUser = {uid: "u_test"}; isViewingSaved = false; lastIssues = null;');
+  run('phases = ' + JSON.stringify(livePhases()) + ';');
+  var p = run('eflBuildSavedPhases()');
+  eq('save: side phase records sideView true', [p.l_foot.sideView, p.l_foot.metrics], [true, { trunk: 9, leadKnee: 160, leadFoot: 0.1 }]);
+  eq('save: not a side view recorded with its metrics', [p.r_foot.sideView, p.r_foot.metrics], [false, { trunk: 8 }]);
+  eq('save: a phase with no pose keeps no readings', [p.l_toe.detected, 'metrics' in p.l_toe, p.l_toe.quality], [true, false, null]);
+  eq('save: undetected phase left out', 'r_toe' in p, false);
+  eq('save: front phase: readings, no sideView', [p.mid_front_l.frontBackMetrics.hipDropDeg, 'sideView' in p.mid_front_l, 'metrics' in p.mid_front_l], [4, false, false]);
+  // Save: the doc id becomes the saved flag
+  els['save-name'] = new FakeEl('save-name'); els['save-name'].value = 'Tempo run';
+  els['save-date'] = new FakeEl('save-date'); els['save-date'].value = '2026-11-20';
+  store.adds = []; store.docs = {};
+  await run('saveAnalysis()');
+  eq('save: one write', store.adds.length, 1);
+  var saved = store.adds[0].data;
+  eq('save: name, date, autosave flag', [saved.name, saved.date, 'autosave' in saved], ['Tempo run', '2026-11-20', false]);
+  eq('save: run marked saved with the new doc id', run('window.__eflSavedThisRun'), Object.keys(store.docs)[0].split('/').pop());
+  eq('save: sideView stored', saved.phases.r_foot.sideView, false);
+  ok('save: issues computed when not completed', saved.issues && typeof saved.issues.overstriding === 'object');
+  eq('save: status', els['save-status'].textContent, 'Saved successfully!');
+  // reopening restores sideView, and an old doc without the flag reads as before
+  setDocs([{ id: 's1', data: saved }, { id: 'o1', data: normalDoc('Old', '2026-09-01') }]);
+  await run('loadAnalysesList()');
+  await run('viewSavedAnalysis("s1")');
+  eq('open: sideView restored from the doc', [run('phases.r_foot.sideView'), run('phases.l_foot.sideView')], [false, true]);
+  eq('open: the not-side-view phase is unusable', run('eflPhaseUsable(PHASE_DEFS[1])'), false);
+  has('open: the summary table marks the not-side-view phase', els['sc-r_foot-trunk'] ? els['sc-r_foot-trunk'].innerHTML : '', 'needs side view');
+  lacks('open: and shows none of its angles', els['sc-r_foot-trunk'] ? els['sc-r_foot-trunk'].innerHTML : '', '+8.0');
+  await run('viewSavedAnalysis("o1")');
+  eq('open: old doc without the flag: as before', run('phases.r_foot.sideView'), true);
+  run('isViewingSaved = false; currentSavedId = null;');
+}
+
+// ── 6. checkout: act-as, reuse, naming, snapshots ──
+async function checkoutChecks() {
+  freshDom();
+  idbState.dbs = {}; idbState.mode = 'ok'; idbState.writes = 0;
+  run('eflNoFront = false; currentUser = {uid: "u_test"}; isViewingSaved = false; currentSavedId = null; window.__eflSavedThisRun = false; lastIssues = null;');
+  run('phases = ' + JSON.stringify(livePhases()) + ';');
+  localStore.clear();
+
+  // act-as: refused before anything is written
+  auth.acting = true; auth.calls = []; auth.toasts = []; store.adds = []; captureCalls = 0;
+  await run('startPassCheckout()');
+  eq('act-as: nothing written to the athlete', store.adds.length, 0);
+  eq('act-as: no checkout', auth.calls.filter(function (c) { return Array.isArray(c); }).length, 0);
+  eq('act-as: no frames captured or stored', [captureCalls, idbState.writes], [0, 0]);
+  eq('act-as: no resume id', localStore.has('esformlab_resume_id'), false);
+  has('act-as: the shared refusal wording', auth.toasts.join(' '), 'purchases always go to your own account');
+  eq('act-as: no second message', alerts.length, 0);
+  auth.acting = false;
+
+  // a new autosave: typed name and date
+  els['save-name'] = new FakeEl('save-name'); els['save-name'].value = '  Hill reps ';
+  els['save-date'] = new FakeEl('save-date'); els['save-date'].value = '2026-11-19';
+  auth.calls = []; store.adds = []; store.docs = {};
+  await run('startPassCheckout()');
+  eq('autosave: one write', store.adds.length, 1);
+  var a = store.adds[0].data;
+  eq('autosave: typed name and date', [a.name, a.date, a.autosave], ['Hill reps', '2026-11-19', true]);
+  eq('autosave: same builder as Save (sideView kept)', a.phases.r_foot.sideView, false);
+  var newId = Object.keys(store.docs)[0].split('/').pop();
+  eq('autosave: resume id', localStore.get('esformlab_resume_id'), newId);
+  eq('autosave: run marked saved', run('window.__eflSavedThisRun'), newId);
+  eq('autosave: checkout started after', auth.calls.filter(function (c) { return Array.isArray(c); }).length, 1);
+  var snap = snapMap().get('u_test/' + newId);
+  ok('autosave: frames kept locally under uid/docId', snap && snap.images && snap.images.l_foot === 'data:image/jpeg;base64,AAAA' && typeof snap.savedAt === 'number', snap);
+  eq('autosave: only phase keys with image data kept', Object.keys(snap.images).sort(), ['l_foot', 'mid_back_l']);
+
+  // the same run again: reused, not saved twice
+  store.adds = []; auth.calls = [];
+  await run('startPassCheckout()');
+  eq('reuse: no second doc', store.adds.length, 0);
+  eq('reuse: resumes the saved doc', localStore.get('esformlab_resume_id'), newId);
+  eq('reuse: checkout started', auth.calls.filter(function (c) { return Array.isArray(c); }).length, 1);
+
+  // Save then unlock: the Save's doc is reused
+  run('window.__eflSavedThisRun = "saved42";');
+  store.adds = [];
+  await run('startPassCheckout()');
+  eq('save then unlock: no new doc', store.adds.length, 0);
+  ok('save then unlock: frames kept for the saved doc', snapMap().has('u_test/saved42'));
+
+  // nothing typed: a dated default, never "Pre-checkout autosave"
+  run('window.__eflSavedThisRun = false;');
+  els['save-name'].value = ''; els['save-date'].value = '';
+  store.adds = [];
+  await run('startPassCheckout()');
+  var today = run('eflLocalISODate(new Date())');
+  eq('default name: Session <today>', [store.adds[0].data.name, store.adds[0].data.date], ['Session ' + today, today]);
+
+  // IndexedDB failures never stop checkout
+  for (var mode of ['throw', 'error']) {
+    idbState.mode = mode; run('window.__eflSavedThisRun = false;'); auth.calls = []; store.adds = [];
+    await run('startPassCheckout()');
+    eq('IndexedDB ' + mode + ': still saved and checked out', [store.adds.length, auth.calls.filter(function (c) { return Array.isArray(c); }).length], [1, 1]);
+  }
+  run('var __idb = indexedDB; indexedDB = undefined;');
+  run('window.__eflSavedThisRun = false;'); auth.calls = [];
+  await run('startPassCheckout()');
+  eq('no IndexedDB at all: still checked out', auth.calls.filter(function (c) { return Array.isArray(c); }).length, 1);
+  run('indexedDB = __idb;');
+  idbState.mode = 'ok';
+  captureImpl = function () { return Promise.reject(new Error('decode failed')); };
+  run('window.__eflSavedThisRun = false;'); auth.calls = [];
+  await run('startPassCheckout()');
+  eq('frame capture fails: still checked out', auth.calls.filter(function (c) { return Array.isArray(c); }).length, 1);
+  captureImpl = null;
+  // a hung capture or IndexedDB gives up after the timeout
+  var t0 = Date.now();
+  var v = await run('eflWithTimeout(new Promise(function(){}), 30, "gave up")');
+  ok('a hung step gives up after its timeout', v === 'gave up' && Date.now() - t0 < 1000);
+  // a failed autosave write: checkout still goes ahead, without a resume id
+  store.failAdd = true; run('window.__eflSavedThisRun = false;'); auth.calls = []; localStore.clear();
+  await run('startPassCheckout()');
+  eq('autosave write fails: checkout still starts, no resume id', [auth.calls.filter(function (c) { return Array.isArray(c); }).length, localStore.has('esformlab_resume_id')], [1, false]);
+  store.failAdd = false;
+  // the handled act-as error from the shared module is not shown twice
+  alerts = [];
+  var e = new Error('Purchases and billing are unavailable while acting as another user.'); e.handled = true;
+  esLabs.startPassCheckout = function () { return Promise.reject(e); };
+  run('window.__eflSavedThisRun = "x1";');
+  await run('startPassCheckout()');
+  eq('a refusal the shared module showed is not alerted again', alerts.length, 0);
+  esLabs.startPassCheckout = function (o) { auth.calls.push(['checkout', o]); return Promise.resolve(); };
+}
+
+// ── 7. snapshots: opening, pruning, deleting, expiry ──
+async function snapshotChecks() {
+  idbState.dbs = {}; idbState.mode = 'ok';
+  freshDom();
+  run('currentUser = {uid: "u_test"}; isViewingSaved = false;');
+  setDocs([{ id: 'd1', data: normalDoc('One', '2026-11-01') }, { id: 'd2', data: normalDoc('Two', '2026-11-02') }]);
+  await run('loadAnalysesList()');
+  await run('eflSnapPut("u_test", "d1", {l_foot: "data:image/jpeg;base64,AAAA"})');
+  await run('viewSavedAnalysis("d1")');
+  await wait(30);
+  eq('open: the snapshot is offered for that doc', run('window.eflSavedFrameImages'), { docId: 'd1', images: { l_foot: 'data:image/jpeg;base64,AAAA' } });
+  await run('viewSavedAnalysis("d2")');
+  await wait(30);
+  eq('open: none for a doc without one', run('window.eflSavedFrameImages'), null);
+  await run('eflSnapPut("other_user", "d2", {l_foot: "data:image/jpeg;base64,CCCC"})');
+  await run('viewSavedAnalysis("d2")');
+  await wait(30);
+  eq('open: another user’s snapshot is never used', run('window.eflSavedFrameImages'), null);
+  idbState.mode = 'hang';
+  await run('viewSavedAnalysis("d1")');
+  eq('open: a hung IndexedDB does not stop opening', [run('currentSavedId'), run('window.eflSavedFrameImages')], ['d1', null]);
+  idbState.mode = 'ok';
+  // prune: at most 5, none older than 30 days
+  var now = Date.now(), day = 86400000;
+  var entries = [];
+  for (var i = 0; i < 7; i++) entries.push({ key: 'u/k' + i, savedAt: now - i * 1000 });
+  entries.push({ key: 'u/old', savedAt: now - 31 * day });
+  entries.push({ key: 'u/bad', savedAt: 'x' });
+  eq('prune plan: oldest beyond 5 and stale ones', run('eflSnapPrunePlan')(entries, now).sort(), ['u/bad', 'u/k5', 'u/k6', 'u/old']);
+  idbState.dbs = {};
+  for (var j = 0; j < 7; j++) { await run('eflSnapPut("u_test", "p' + j + '", {mid: "data:image/png;base64,QQ"})'); await wait(2); }
+  eq('store: keeps the newest 5', Array.from(snapMap().keys()).sort(), ['u_test/p2', 'u_test/p3', 'u_test/p4', 'u_test/p5', 'u_test/p6']);
+  var m = snapMap(); var e = m.get('u_test/p6'); e.savedAt = now - 31 * day; m.set('u_test/p6', e);
+  eq('store: a snapshot older than 30 days is not used', await run('eflSnapGet("u_test", "p6")'), null);
+  eq('store: and is deleted', snapMap().has('u_test/p6'), false);
+  // deleting the saved session deletes its snapshot and the saved flag
+  await run('eflSnapPut("u_test", "d1", {l_foot: "data:image/jpeg;base64,AAAA"})');
+  run('window.__eflSavedThisRun = "d1";');
+  await run('deleteAnalysis("d1")');
+  await wait(30);
+  eq('delete: snapshot gone', snapMap().has('u_test/d1'), false);
+  eq('delete: a later checkout does not resume the deleted doc', run('window.__eflSavedThisRun'), false);
+  eq('delete: Firestore delete', store.deletes.slice(-1), ['users/u_test/analyses/d1']);
+  ok('snapshots are never written to Firestore', store.adds.every(function (x) { return !JSON.stringify(x.data).match(/base64/); }));
+}
+
+// ── 8. a different user, or sign-out: reload ──
+async function authChecks() {
+  var cb = auth.cb;
+  idbState.mode = 'ok';
+  // the listener's own state, fresh per scenario
+  async function seq(uids) {
+    run('eflAuthUid = undefined;');
+    reloads = 0;
+    for (var u of uids) { cb(u ? { uid: u } : null); await wait(15); }
+    return reloads;
+  }
+  eq('first sign-in from the initial null: no reload', await seq([null, 'A']), 0);
+  eq('the same uid again (repeat notification): no reload', await seq([null, 'A', 'A', 'A']), 0);
+  eq('signed in at load, then the same uid: no reload', await seq(['A', 'A']), 0);
+  eq('sign-out: reload', await seq([null, 'A', null]), 1);
+  eq('another account: reload', await seq(['A', 'B']), 1);
+  eq('act-as start or stop (effective uid changes): reload', await seq(['ADMIN', 'ATHLETE']), 1);
+  eq('signed out throughout: no reload', await seq([null, null]), 0);
+  // sign-out clears every local snapshot first, and nothing more can be saved
+  idbState.dbs = {};
+  await run('eflSnapPut("A", "d9", {l_foot: "data:image/jpeg;base64,AAAA"})');
+  run('eflAuthUid = undefined;'); reloads = 0;
+  cb({ uid: 'A' }); await wait(10);
+  cb(null);
+  eq('sign-out: no user while the reload is pending', run('currentUser'), null);
+  await wait(40);
+  eq('sign-out: snapshots cleared, then reload', [snapMap().size, reloads], [0, 1]);
+  // a hung IndexedDB still reloads (after the 1.5 s cap)
+  idbState.mode = 'hang';
+  run('eflAuthUid = undefined;'); reloads = 0;
+  cb({ uid: 'A' }); await wait(5); cb(null);
+  await wait(1700);
+  eq('sign-out with a hung IndexedDB: still reloads', reloads, 1);
+  idbState.mode = 'ok';
+}
+
 (async function () {
   try {
     sanitizerChecks();
     await sinkChecks();
     screenChecks();
     await compareChecks();
+    await saveChecks();
+    await checkoutChecks();
+    await snapshotChecks();
+    await authChecks();
   } catch (e) {
     console.log('  FAIL threw: ' + (e && e.stack || e));
     process.exit(1);
