@@ -356,6 +356,55 @@ function frontBackChecks() {
   ctx.phases = {}; sex(null);
 }
 
+// ── 5. addFunctionalMetrics: lead, trail, stance and near-arm values ──
+function functionalChecks() {
+  function fm(pk, k) { var m = ctx.computeMetrics(k); ctx.addFunctionalMetrics(m, pk, k); return m; }
+  var k = sidePose({ dir: 1 });
+  var m = fm('l_foot', k);
+  eq('l_foot: left leg leads', [m.leadSide, m.trailSide], ['L', 'R']);
+  eq('l_foot: lead values are the left leg\'s', [m.leadKnee, m.leadHip, m.leadFoot], [m.lKnee, m.lHip, m.lFoot]);
+  eq('l_foot: no trail hip', 'trailHip' in m, false);
+  m = fm('r_foot', k);
+  eq('r_foot: right leg leads', [m.leadSide, m.trailSide], ['R', 'L']);
+  eq('r_foot: lead values are the right leg\'s', [m.leadKnee, m.leadHip, m.leadFoot], [m.rKnee, m.rHip, m.rFoot]);
+  m = fm('l_toe', k);
+  eq('l_toe: left leg pushes off (trail), right swings (lead)', [m.leadSide, m.trailSide, m.leadHip, m.trailHip], ['R', 'L', m.rHip, m.lHip]);
+  eq('l_toe: no lead foot or knee', ['leadFoot' in m, 'leadKnee' in m], [false, false]);
+  m = fm('r_toe', k);
+  eq('r_toe: right leg pushes off', [m.leadSide, m.trailSide, m.leadHip, m.trailHip], ['L', 'R', m.lHip, m.rHip]);
+  m = fm('mid', k);
+  eq('mid: the lower ankle is the stance leg (left here)', [m.plantSide, m.plantKnee, m.plantHip], ['L', m.lKnee, m.lHip]);
+  var k2 = sidePose({ dir: 1 }); k2[16].y += 40;
+  m = fm('mid', k2);
+  eq('mid: right ankle lower -> right stance', [m.plantSide, m.plantKnee, m.plantHip], ['R', m.rKnee, m.rHip]);
+  // near arm: the arm whose keypoints score higher
+  var k3 = sidePose({ dir: 1 }); [6, 8, 10].forEach(function (i) { k3[i].score = 0.5; }); [5, 7, 9].forEach(function (i) { k3[i].score = 0.95; });
+  m = fm('l_toe', k3);
+  eq('near elbow: the better-seen left arm', [m.nearElbowSide, m.nearElbow], ['L', m.lElbow]);
+  [5, 7, 9].forEach(function (i) { k3[i].score = 0.4; });
+  m = fm('l_toe', k3);
+  eq('near elbow: the better-seen right arm', [m.nearElbowSide, m.nearElbow], ['R', m.rElbow]);
+  eq('metricSideLabel: lead hip', ctx.metricSideLabel('leadHip', fm('l_toe', k)), ' (R)');
+  eq('metricSideLabel: trail hip', ctx.metricSideLabel('trailHip', fm('l_toe', k)), ' (L)');
+  eq('metricSideLabel: stance knee', ctx.metricSideLabel('plantKnee', fm('mid', k)), ' (L)');
+  eq('metricSideLabel: trunk has none', ctx.metricSideLabel('trunk', fm('mid', k)), '');
+  var none = {}; ctx.addFunctionalMetrics(none, 'l_foot', null);
+  eq('addFunctionalMetrics: no keypoints, no change', JSON.stringify(none), '{}');
+
+  // trail hip at toe-off: thigh behind the trunk, so more extension = a smaller angle
+  function toeOff(thighBehindDeg) {
+    var kk = sidePose({ dir: 1, lean: 8 });
+    var hip = { x: 500, y: 600 }, a = thighBehindDeg * D2R;
+    kk[5] = kp((kk[5].x + kk[6].x) / 2, kk[5].y); // left shoulder on the trunk line
+    kk[11] = kp(hip.x, hip.y); kk[12] = kp(hip.x, hip.y);
+    kk[13] = kp(hip.x - 180 * Math.sin(a), hip.y + 180 * Math.cos(a));
+    kk[15] = kp(hip.x - 360 * Math.sin(a), hip.y + 360 * Math.cos(a) - 30);
+    return fm('l_toe', kk).trailHip;
+  }
+  near('trail hip, thigh 16 deg behind vertical, 8 deg lean: 172', toeOff(16), 172, 1e-6);
+  near('trail hip, thigh 24 deg behind vertical: 164 (more extension, smaller)', toeOff(24), 164, 1e-6);
+}
+
 // ── 6. isSideView and drawPose's overlay choice ──
 // A torso seen at some yaw: shoulders shW and hips hipW apart (px, along the image x
 // axis before roll), torso T px, turned by roll degrees.
@@ -410,7 +459,7 @@ function sideViewChecks() {
   eq('drawPose, an unknown view falls back to isSideView', draw(back, { view: 'diagonal' }), [OVERLAY_ONLY]);
 }
 
-// ── 9. reference-data/index.html keeps copies of this maths: they must agree ──
+// ── 7. reference-data/index.html keeps copies of this maths: they must agree ──
 var REF_HTML = fs.readFileSync(path.join(__dirname, '..', 'reference-data', 'index.html'), 'utf8');
 // The source of a top-level `function name(...) {...}` in the page, by brace matching.
 function extractFn(src, name) {
@@ -471,6 +520,7 @@ try {
   angleChecks();
   computeMetricsChecks();
   frontBackChecks();
+  functionalChecks();
   sideViewChecks();
   refParityChecks();
 } catch (e) {

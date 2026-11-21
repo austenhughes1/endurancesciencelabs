@@ -1,9 +1,12 @@
 // ════════════════════════════════════════════════════════════════
 // esformlab/detect-issues.test.js
 //
-// Checks of the optional front clip: the phase helpers in gait-data.js,
-// detectIssues() in gait-engine.js, and the on-screen report in
-// report-render.js, with and without a front clip. Run with plain node:
+// Checks of detectIssues() in gait-engine.js (every rule: overstriding and
+// its baseline, hip drop, arms crossing, torso, arm angle and knee valgus;
+// which frames count; the measured flag), the optional-front-clip phase
+// helpers in gait-data.js, and the on-screen report in report-render.js,
+// with and without a front clip. The maths that produces the metrics is
+// checked in gait-metrics.test.js. Run with plain node:
 //
 //   node esformlab/detect-issues.test.js
 //
