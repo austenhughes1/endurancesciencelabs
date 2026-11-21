@@ -358,11 +358,20 @@ function copyChecks() {
   ok('copy: never suggests slow motion', !/slow[- ]?mo(tion)?\b/i.test(text.replace(/<!--[\s\S]*?-->/g, '')));
 }
 
+// ── 7. cache busting: browsers fetch this round's modules, not a cached copy ──
+function cacheChecks() {
+  ['esformlab.css', 'frame-store.js', 'report-render.js', 'saved-analyses.js', 'auth-paywall.js', 'gait-data.js', 'gait-engine.js'].forEach(function (f) {
+    var m = new RegExp('(?:src|href)="' + f.replace('.', '\\.') + '\\?v=(\\d+)"').exec(SRC);
+    ok('cache: ' + f + ' is versioned 20261121 or later', !!m && +m[1] >= 20261121, m && m[1]);
+  });
+}
+
 hintChecks();
 refreshChecks();
 swapChecks();
 majorityChecks();
 copyChecks();
+cacheChecks();
 pdfChecks().then(function () {
   console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);
