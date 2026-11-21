@@ -4,9 +4,10 @@
 // Checks of the measuring code under the report: the reference-range
 // lookups in gait-data.js (getRange, getRangeStats, getCombinedStats,
 // getPooledStats, positionLabel) and the per-frame maths in gait-engine.js
-// (calcAngle, computeMetrics, computeFrontBackMetrics, addFunctionalMetrics,
-// isSideView, drawPose), plus the copies of that maths kept in
-// reference-data/index.html. Run with plain node:
+// (calcAngle, computeMetrics, computeFrontBackMetrics, eflClipRoll,
+// addFunctionalMetrics, isSideView, drawPose), plus the copies of that maths
+// kept in reference-data/index.html and that page's save vetting and
+// wrong-view warning. Run with plain node:
 //
 //   node esformlab/gait-metrics.test.js
 //
@@ -537,9 +538,10 @@ function sideViewChecks() {
 
 // ── 7. reference-data/index.html keeps copies of this maths: they must agree ──
 var REF_HTML = fs.readFileSync(path.join(__dirname, '..', 'reference-data', 'index.html'), 'utf8');
-// The source of a top-level `function name(...) {...}` in the page, by brace matching.
+// The source of a top-level `function name(...) {...}` (or `async function`) in the page, by brace matching.
 function extractFn(src, name) {
   var start = src.indexOf('\nfunction ' + name + '(');
+  if (start < 0) start = src.indexOf('\nasync function ' + name + '(');
   if (start < 0) throw new Error('reference-data has no function ' + name);
   var i = src.indexOf('{', start), depth = 0;
   for (; i < src.length; i++) {
@@ -587,21 +589,43 @@ function refParityChecks() {
   });
   // the overstriding fallback in the thresholds table matches DEFAULTS.leadFoot
   var thr = REF_HTML.match(/leadFoot:\s*\{mean:\s*([\d.]+),\s*sd:\s*([\d.]+)\}/);
-  var d = ctx.getRangeStats('l_foot', 'leadFoot');
+  sex(null); ranges({});
+  var d = ctx.getPooledStats('leadFoot');
   eq('reference-data: THR_FALLBACK.leadFoot matches DEFAULTS', thr ? [+thr[1], +thr[2]] : null, [+d.mean.toFixed(4), +d.sd.toFixed(4)]);
 }
-
-try {
-  rangeChecks();
-  angleChecks();
-  computeMetricsChecks();
-  frontBackChecks();
-  functionalChecks();
-  sideViewChecks();
-  refParityChecks();
-} catch (e) {
-  console.log('  FAIL threw: ' + (e && e.stack || e));
-  process.exit(1);
+// reference-data's save vetting: a phase whose frame failed isSideView has no functional
+// metrics, so it blocks the save (an error, no "Save anyway") instead of saving without them.
+async function refVetChecks() {
+  var vctx = { console: console, METRIC_ROWS: [], PLAUSIBILITY: {}, selectedSex: null, isRelevant: function () { return true; },
+    PHASE_DEFS: [{ key: 'l_foot', label: 'L foot strike' }, { key: 'r_foot', label: 'R foot strike' }, { key: 'mid', label: 'Mid-stance' }] };
+  vm.createContext(vctx);
+  vm.runInContext(extractFn(REF_HTML, 'vetSessionData'), vctx, { filename: 'reference-data#vetSessionData' });
+  vctx.phases = { l_foot: { metrics: { trunk: 8 }, sideView: false }, r_foot: { metrics: { trunk: 8, leadFoot: 0.2 }, sideView: true }, mid: { metrics: { trunk: 8 } } };
+  var v = await vctx.vetSessionData();
+  eq('reference-data vetting: one error, for the phase that is not a side view', v.errors.length, 1);
+  ok('reference-data vetting: the error names the phase and says why', /^"L foot strike": this frame doesn't look like a side view/.test(v.errors[0] || ''), v.errors);
+  vctx.phases.l_foot.sideView = true;
+  v = await vctx.vetSessionData();
+  eq('reference-data vetting: every frame a side view -> no error', v.errors, []);
+  // the scan judges the clip's view by the majority of its poses, not the first one
+  ok('reference-data scan: no first-pose wrong-view warning', !/posesFound===1\s*&&\s*!isSideView/.test(REF_HTML));
+  ok('reference-data scan: majority wrong-view warning', /samples\.filter\(s=>!isSideView\(s\.kps\)\)\.length\*2>samples\.length/.test(REF_HTML));
 }
-console.log('gait-metrics: ' + (checks - failures) + ' of ' + checks + ' checks passed');
-if (failures) process.exit(1);
+
+(async function () {
+  try {
+    rangeChecks();
+    angleChecks();
+    computeMetricsChecks();
+    frontBackChecks();
+    functionalChecks();
+    sideViewChecks();
+    refParityChecks();
+    await refVetChecks();
+  } catch (e) {
+    console.log('  FAIL threw: ' + (e && e.stack || e));
+    process.exit(1);
+  }
+  console.log('gait-metrics: ' + (checks - failures) + ' of ' + checks + ' checks passed');
+  if (failures) process.exit(1);
+})();

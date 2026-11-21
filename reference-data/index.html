@@ -1588,10 +1588,6 @@ async function autoScan(){
     if(!poses||!poses.length){fromSc=false;try{poses=await detector.estimatePoses(videoEl);}catch(e){}if(run!==scanRun)return;}
     if(!poses||!poses.length)continue;
     posesFound++;
-    // After first detected pose, warn early if not side-view
-    if(posesFound===1 && !isSideView(poses[0].keypoints)){
-      addScanWarning('⚠ Front or back view detected — side view gives best results.');
-    }
     const kps=poses[0].keypoints;
     if(fromSc) drawMiniSkeleton(sctx,kps,1,1); // poses were estimated on sc itself
     else drawMiniSkeleton(sctx,kps,sc.width/(videoEl.videoWidth||sc.width),sc.height/(videoEl.videoHeight||sc.height));
@@ -1623,6 +1619,13 @@ async function autoScan(){
     samples=samples.filter(s=>s.scale!=null&&s.scale>=thresh);
     console.log('[scale filter] side: kept',samples.length,'of',before,'(threshold',thresh.toFixed(1)+'px, median',med.toFixed(1)+'px)');
   })();
+  // Wrong-view warning from the majority of the scanned poses, never the first one: a side
+  // clip often opens with the runner walking in or turning toward the camera. (Lab clips:
+  // the first pose looks front/back-facing on 5 of 40 side clips; the majority does on no
+  // side clip and on every front and back clip.)
+  if(samples.length && samples.filter(s=>!isSideView(s.kps)).length*2>samples.length){
+    addScanWarning('⚠ Front or back view detected — side view gives best results.');
+  }
   document.getElementById('scan-bar').style.width='100%';
   document.getElementById('scan-step').textContent=`Done · ${posesFound}/${N} frames detected`;
   const diag=document.getElementById('scan-diag');diag.style.display='block';
@@ -2338,7 +2341,10 @@ async function undoLabelBatch(phaseKey, ids){
 // Returns true if keypoints indicate a side-view shot. Same test as esformlab/gait-engine.js
 // isSideView: from the side the shoulders sit close together and so do the hips; from the
 // front or back they spread. (shoulder distance + 1.5 x hip distance) / torso length < 1.15,
-// calibrated on real MoveNet poses: keeps 99.7% of side frames, rejects most front/back ones.
+// calibrated on real MoveNet poses of the runner inside each clip's running window: keeps
+// 99.7% of side frames there (97.8% over whole clips, which include walking in and turning)
+// and rejects most front/back ones. A frame that fails gets no functional metrics and blocks
+// saving (vetSessionData).
 function isSideView(kps){
   const MIN = 0.25;
   const g = i => (kps && kps[i] && kps[i].score>=MIN) ? kps[i] : null;
@@ -2657,6 +2663,17 @@ function iqrOutlierCheck(value, existingValues, metricLabel, phaseLabel){
 async function vetSessionData(){
   const warnings = [];   // amber — unusual but possible
   const errors   = [];   // red — likely wrong / physically implausible
+
+  // 0. A frame whose pose doesn't look like a side view gets no lead, trail, stance or
+  // near-arm values (addFunctionalMetrics needs a side view). Saving it would drop those
+  // from the dataset without a word while its raw trunk and foot values still count, so
+  // it blocks the save until the frame is re-picked.
+  PHASE_DEFS.forEach(def=>{
+    const ph = phases[def.key];
+    if(ph && ph.metrics && ph.sideView === false){
+      errors.push(`"${def.label}": this frame doesn't look like a side view (the shoulders and hips are spread as in a front or back view), so its lead, trail, stance and arm angles weren't measured. Pick another frame for this phase.`);
+    }
+  });
 
   // 1. Anatomical plausibility checks — only relevant metrics per phase
   PHASE_DEFS.forEach(def=>{
