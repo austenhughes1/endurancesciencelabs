@@ -8,7 +8,7 @@
 // (eflNoFront, eflActivePhaseDefs, eflPhaseNum, eflActivePhaseGroups,
 // eflPhaseCopy), plus the range/stats lookup helpers (getRange,
 // positionLabel, positionSymbol, getRangeStats, getCombinedStats,
-// getPooledStats, isRelevant), pose-detection constants (LEFT_KPS,
+// eflLiveStats, getPooledStats, isRelevant), pose-detection constants (LEFT_KPS,
 // RIGHT_KPS, MIN_CONF, SKELETON, MIN_N), and the sex-card UI
 // helpers (setSex, updateRangesStatus). State (liveRanges,
 // selectedSex) becomes window-global so the rest of the inline

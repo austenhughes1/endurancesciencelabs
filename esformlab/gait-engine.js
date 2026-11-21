@@ -3,9 +3,10 @@
 // metric computation, the FPPA / functional-metric helpers, and
 // the rules-engine (REPORT_DATA / COACHING_CUES / detectIssues).
 //
-// Extracted from the main esformlab/index.html inline <script>.
-// Pure relocation -- function bodies are byte-identical and the
-// globals they reference (MIN_CONF, LEFT_KPS, RIGHT_KPS, SKELETON,
+// Extracted from the main esformlab/index.html inline <script>; it
+// has changed since (git log), and gait-metrics.test.js and
+// detect-issues.test.js check it in node. The
+// globals it references (MIN_CONF, LEFT_KPS, RIGHT_KPS, SKELETON,
 // PHASE_DEFS, METRIC_ROWS, isRelevant, phases, lastIssues, etc.)
 // continue to live in gait-data.js or the main inline script.
 // Both share global scope; this file is loaded after gait-data.js
