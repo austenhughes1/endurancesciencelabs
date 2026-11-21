@@ -322,12 +322,15 @@ var EslPoseV2 = (function () {
   }
 
   // Track selection. cand: [{st: Map(ui -> {cx,cy,s,cs,hit}), keys, info}], U, minHits.
-  // The best track is the runner; weaker tracks keep only the frames the better ones do not
-  // cover, and only if substantial. Tracks of a person standing still (info.still) rank after
-  // every moving track and are dropped once a moving track is kept (lab: quality alone).
-  // Kept tracks are numbered 0, 1, ... in rank order (0 = the runner); dropped ones get id
-  // null (lab: every candidate counted). A moving track dropped only because the runner
-  // already owns its frames, with >= rivalFrac of the runner's quality, is a rival.
+  // The best track (quality = confidence x size x sqrt(length)) is usually the runner; weaker
+  // tracks keep only the frames the better ones do not cover, and only if substantial: someone
+  // in frames the best track is not in, the runner's second pass, another shot. Tracks of a
+  // person standing still (info.still) rank after every moving track and are dropped once a
+  // moving track is kept (lab: quality alone). Kept tracks are numbered 0, 1, ... in rank order
+  // (0 = the best-ranked, which can be a large passer-by: gait-events takes the track posed in
+  // the most frames as the runner, its diag.tracks.main); dropped ones get id null (lab: every
+  // candidate counted). A moving track dropped only because the best track already owns its
+  // frames, with >= rivalFrac of the best track's quality, is a rival (diag.ambiguous).
   // -> {owner[], ownerId[], tracks[], rivals[]} (cand sorted in place).
   function selectTracks(cand, U, minHits) {
     cand.sort(function (a, b) { return ((a.info.still ? 1 : 0) - (b.info.still ? 1 : 0)) || (b.info.quality - a.info.quality); });
@@ -668,7 +671,7 @@ var EslPoseV2 = (function () {
 
   // For a frame trackClip left without an ROI: the nearest frame within gap seconds that has
   // one, without crossing a scene cut (frames[j].cut = cut just before frame j). Ties go to
-  // the lower track id (0 = the runner). frames: [{t, cut, roi, trk}] -> {j, roi, trk, dt} | null.
+  // the lower track id (0 = the best-ranked). frames: [{t, cut, roi, trk}] -> {j, roi, trk, dt} | null.
   function borrowRoi(frames, i, gap) {
     var t = frames[i].t, best = null;
     [-1, 1].forEach(function (dir) {
@@ -939,7 +942,8 @@ var EslPoseV2 = (function () {
   // released while this runs it throws 'EslPoseV2: store released' (err.eslStoreReleased) and
   // caches nothing.
   // -> {frames: [{i, t, dup, cut, bad, trk, roi, kps, score}], diag}
-  //    bad = the frame could not be decoded (no pose, never a duplicate); trk 0 = the runner;
+  //    bad = the frame could not be decoded (no pose, never a duplicate); trk = the track posed
+  //    (0 = the best-ranked; gait-events decides which track is the runner);
   //    score = pose-detection's pose score of kps (it would drop a pose under 0.25).
   async function trackClip(store, opts) {
     opts = opts || {};
@@ -1059,7 +1063,7 @@ var EslPoseV2 = (function () {
         n: n, w: W, h: H, unique: loc.unique, ufps: loc.ufps, cam: loc.cam, fgFrac: loc.fgFrac,
         dups: loc.dup.filter(Boolean).length, cuts: loc.cut.filter(Boolean).length, bad: nBad,
         framesWithRoi: withRoi, framesWithPose: frames.filter(function (x) { return x.kps; }).length,
-        seeds: loc.seeds, tracks: loc.tracks, mainTrk: kept.length ? 0 : null,
+        seeds: loc.seeds, tracks: loc.tracks, mainTrk: kept.length ? 0 : null,   // the best-ranked kept track
         rivals: loc.rivals, ambiguous: loc.rivals.length > 0,
         localiseCalls: loc.modelCalls, poseCalls: pp.inferred,
         model: kind, modelAsked: opts.model || 'thunder', trackModel: trackKind, trackFallback: trackFallback,
