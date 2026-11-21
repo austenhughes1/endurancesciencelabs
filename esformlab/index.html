@@ -3466,10 +3466,22 @@ function renderExpandMetricsFrontBack(fbm) {
 // Tone shifts: red if any notable, orange if only mild, green if none. Visibility
 // is later set by applyPaywallState() -- the banner only shows while locked.
 
+// A phase frame image kept on this device for the saved session on screen (saved-analyses /
+// auth-paywall set window.eflSavedFrameImages = {docId, images: {phaseKey: dataURL}} when it is
+// opened, e.g. after checkout), or null. Only for that session's doc id.
+function eflSavedFrameImage(key){
+  var s = window.eflSavedFrameImages;
+  if(!s || !s.images || !currentSavedId || s.docId !== currentSavedId) return null;
+  var img = s.images[key];
+  return (typeof img === 'string' && /^data:image\/jpeg;base64,/.test(img)) ? img : null;
+}
+
 // Captures each detected phase's analyzed frame WITH its pose/angle overlays as
 // a compact JPEG data URL. The frame pixels only exist while the source video is
 // loaded, so this must run live (at download time); the images ride in the report
-// request payload and are never persisted server-side. Returns { phaseKey: dataURL }.
+// request payload and are never persisted server-side. A phase whose clip is not
+// loaded (a saved session's view, the page after checkout) uses the frame image kept on
+// this device for that session, if there is one. Returns { phaseKey: dataURL }.
 async function capturePhaseImages() {
   var TARGET_W = 640;   // downscaled width -- keeps each JPEG roughly 50-80KB
   var JPEG_Q   = 0.62;
@@ -3478,9 +3490,15 @@ async function capturePhaseImages() {
   for (var i = 0; i < keys.length; i++) {
     var key = keys[i];
     var ph  = phases[key];
-    if (!ph || !ph.detected || !ph.kps) continue;       // all DETECTED phases
+    if (!ph || !ph.detected) continue;                  // all DETECTED phases
     var vidEl = getVideoElForPhase(key);
-    if (!vidEl || !vidEl.videoWidth) continue;
+    // A saved session's view never draws from clips still loaded for the live analysis.
+    if (isViewingSaved || !vidEl || !vidEl.videoWidth) {
+      var kept = eflSavedFrameImage(key);
+      if (kept) out[key] = kept;
+      continue;
+    }
+    if (!ph.kps) continue;
     try {
       var vw = vidEl.videoWidth, vh = vidEl.videoHeight;
       var scale = Math.min(1, TARGET_W / vw);
@@ -3494,6 +3512,21 @@ async function capturePhaseImages() {
       out[key] = cv.toDataURL('image/jpeg', JPEG_Q);
     } catch (e) { /* skip this phase's image on any capture/seek error */ }
   }
+  return out;
+}
+
+// The phases part of the PDF request: each phase's metrics (a saved session's front/back
+// readings live only in frontBackMetrics), and for a side phase whether its frame is a side
+// view (sideView false: the PDF does not grade or show its side metrics, as on screen).
+function eflPhasePayload(phs){
+  var out = {};
+  Object.keys(phs || {}).forEach(function(pk) {
+    var p = phs[pk];
+    if (p && p.metrics) out[pk] = { metrics: p.metrics };
+    else if (p && p.frontBackMetrics) out[pk] = { frontBackMetrics: p.frontBackMetrics };
+    else return;
+    if (getVideoKeyForPhase(pk) === 'side' && typeof p.sideView === 'boolean') out[pk].sideView = p.sideView;
+  });
   return out;
 }
 
@@ -3524,15 +3557,7 @@ async function downloadReport() {
   // that the server reproduces from its own copies of those constants.
   // A saved session keeps front/back readings only as frontBackMetrics (live ones carry
   // them in metrics too), so send those or the PDF's front/back table comes out empty.
-  var phasePayload = {};
-  Object.keys(phases || {}).forEach(function(pk) {
-    var p = phases[pk];
-    if (p && p.metrics) {
-      phasePayload[pk] = { metrics: p.metrics };
-    } else if (p && p.frontBackMetrics) {
-      phasePayload[pk] = { frontBackMetrics: p.frontBackMetrics };
-    }
-  });
+  var phasePayload = eflPhasePayload(phases);
 
   // Disable visible Download buttons while the request is in-flight.
   var btnEls = Array.prototype.slice.call(document.querySelectorAll(

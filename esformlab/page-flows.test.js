@@ -291,10 +291,55 @@ function majorityChecks() {
   ok('v1 scan: the warning says "most"', v1.indexOf('Most of the side clip\\u2019s poses look front- or back-facing') !== -1);
 }
 
+// ── 5. the PDF request: sideView per side phase (F06), kept frame images (F11) ──
+async function pdfChecks() {
+  load(['getVideoKeyForPhase', 'eflPhasePayload', 'eflSavedFrameImage', 'capturePhaseImages']);
+  var payload = ctx.eflPhasePayload({
+    l_foot: { metrics: { trunk: 9 }, sideView: true, kps: [1], t: 1 },
+    mid: { metrics: { trunk: 4 }, sideView: false },
+    r_toe: { metrics: { trunk: 6 } },
+    l_toe: { metrics: null },
+    mid_front_l: { metrics: { hipDropDeg: 3 }, frontBackMetrics: { hipDropDeg: 3 }, sideView: false },
+    mid_back_r: { metrics: null, frontBackMetrics: { hipDropDeg: 2 } }
+  });
+  eq('payload: side phases carry sideView; front/back and unknown do not', payload, {
+    l_foot: { metrics: { trunk: 9 }, sideView: true },
+    mid: { metrics: { trunk: 4 }, sideView: false },
+    r_toe: { metrics: { trunk: 6 } },
+    mid_front_l: { metrics: { hipDropDeg: 3 } },
+    mid_back_r: { frontBackMetrics: { hipDropDeg: 2 } }
+  });
+  ok('payload: downloadReport sends it', /phasePayload = eflPhasePayload\(phases\)/.test(body('downloadReport')) && /phases: phasePayload/.test(body('downloadReport')));
+
+  var JPG = 'data:image/jpeg;base64,AAAA';
+  var drawn = [];
+  ctx.drawVideoFrame = function (v, t) { drawn.push(t); return Promise.resolve(true); };
+  ctx.drawPose = function () {};
+  var live = { videoWidth: 640, videoHeight: 360 };
+  ctx.getVideoElForPhase = function () { return ctx.__clip; };
+  document.createElement = function () { return { width: 0, height: 0, getContext: function () { return { scale: function () {} }; }, toDataURL: function () { return 'data:image/jpeg;base64,LIVE'; } }; };
+  run('phases = {l_foot: {detected: true, kps: null, t: 1}, r_foot: {detected: true, kps: null, t: 2}, mid: {detected: false, kps: null, t: 3}};');
+  run('isViewingSaved = true; currentSavedId = "doc1";');
+  ctx.eflSavedFrameImages = { docId: 'doc1', images: { l_foot: JPG, r_foot: 'javascript:alert(1)', mid: JPG } };
+  ctx.__clip = null;
+  eq('kept frames: the saved session\'s own images, detected phases only', await ctx.capturePhaseImages(), { l_foot: JPG });
+  ctx.eflSavedFrameImages = { docId: 'other', images: { l_foot: JPG } };
+  eq('kept frames: never another session\'s', await ctx.capturePhaseImages(), {});
+  ctx.eflSavedFrameImages = null;
+  eq('kept frames: none kept, no images (as before)', await ctx.capturePhaseImages(), {});
+  ctx.eflSavedFrameImages = { docId: 'doc1', images: { l_foot: JPG } };
+  ctx.__clip = live;
+  eq('kept frames: a saved view never draws the live analysis\'s clips', [await ctx.capturePhaseImages(), drawn], [{ l_foot: JPG }, []]);
+  run('isViewingSaved = false; currentSavedId = null; phases.l_foot.kps = [{x:1,y:1,score:1}];');
+  eq('live: a loaded clip is drawn as before', [await ctx.capturePhaseImages(), drawn], [{ l_foot: 'data:image/jpeg;base64,LIVE' }, [1]]);
+  delete ctx.eflSavedFrameImages;
+}
+
 hintChecks();
 refreshChecks();
 swapChecks();
 majorityChecks();
-
-console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
-if (failures) process.exit(1);
+pdfChecks().then(function () {
+  console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
+  if (failures) process.exit(1);
+}, function (e) { console.log('page-flows: crashed: ' + (e && e.stack || e)); process.exit(1); });
