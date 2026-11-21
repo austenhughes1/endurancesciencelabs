@@ -235,6 +235,21 @@ section('get_series re-bins on the server and returns only the fields asked for'
   eq('finer than stored: the stored step', (await T.getSeries({ activityId: '1011', fields: ['hr'], step: 5 })).step, 30);
 });
 
+section("get_series serves the Connect IQ data field's six series where an activity has them", async function () {
+  seedWorld();
+  series('u-s', '1020', { startTs: JUL1_EARLY, sport: 'running', durSec: 20, step: 5, n: 4, series: {
+    hr: [140, 142, 144, 146], podGctL: [240, 244, null, 250], podGctR: [250, 254, null, 260], podCad: [176, 178, null, 180],
+    podSrc: [1, 2, 2, 1], formScore: [8000, 8100, 8200, 8300], swingPct: [1250, 1250, 1300, 1300] } });
+  var all = await T.getSeries({ activityId: '1020' });
+  eq('by default: all fifteen', Object.keys(all.series), ['power', 'speed', 'hr', 'cadence', 'alt', 'gct', 'vo', 'stepLen', 'gctBalL',
+    'podGctL', 'podGctR', 'podCad', 'podSrc', 'formScore', 'swingPct']);
+  var r = await T.getSeries({ activityId: '1020', fields: ['podGctL', 'podSrc', 'formScore'], step: 10 });
+  eq('re-binned: mean, podSrc last', [r.n, r.series.podGctL, r.series.podSrc, r.series.formScore], [2, [242, 250], [2, 1], [8050, 8250]]);
+  eq('without the data field: still the nine by default', Object.keys((await T.getSeries({ activityId: '1001' })).series).length, 9);
+  eq('asking for them there is refused, naming them', await rejects(T.getSeries({ activityId: '1001', fields: ['hr', 'podSrc', 'formScore'] })),
+    'Activity 1001 has no podSrc, formScore: it was recorded without the Connect IQ data field.');
+});
+
 // A run of whole 5 s bins at each speed: [cm/s, bins].
 function runSeries(parts) {
   var out = [];
@@ -338,6 +353,12 @@ sdkSection('an MCP client can connect, list the tools and call them', async func
     eq('the schema refuses another step', !!(badStep.body.error || (badStep.body.result && badStep.body.result.isError)), true);
     var s = toolJson(await rpc(base, '/' + KEY, 'tools/call', { name: 'get_series', arguments: { activityId: '1001', fields: ['speed'], step: 10 } }));
     eq('get_series over MCP', s, { step: 10, n: 1, series: { speed: [305] } });
+    var gsTool = tools.find(function (t) { return t.name === 'get_series'; });
+    eq("get_series offers the data field's six", gsTool.inputSchema.properties.fields.items.enum, ['power', 'speed', 'hr', 'cadence', 'alt', 'gct', 'vo', 'stepLen', 'gctBalL',
+      'podGctL', 'podGctR', 'podCad', 'podSrc', 'formScore', 'swingPct']);
+    var actDesc = tools.find(function (t) { return t.name === 'get_activity'; }).description;
+    eq('get_activity describes every data-field key', ['podGctL', 'podGctR', 'podCad', 'podSrc', 'formScore', 'swingPct', 'lapPodGct', 'lapFormScore', 'lapType',
+      'formDrift', 'repDrift', 'recoveryDrift'].filter(function (k) { return actDesc.indexOf(k) < 0; }), []);
     var wrong = await rpc(base, '/esMcp/wrong-key', 'initialize', {});
     eq('wrong key over HTTP: 404', [wrong.status, wrong.body], [404, 'Not found']);
   } finally {

@@ -6,8 +6,14 @@
 "use strict";
 const lib = require("./garmin-lib");
 
+// The series fields that come from the athlete's Connect IQ data field (FIT
+// developer fields). An activity recorded without it stores none of them.
+const DEV_FIELDS = ["podGctL", "podGctR", "podCad", "podSrc", "formScore", "swingPct"];
 // Series fields, in the order they are stored.
-const FIELDS = ["power", "speed", "hr", "cadence", "alt", "gct", "vo", "stepLen", "gctBalL"];
+const FIELDS = ["power", "speed", "hr", "cadence", "alt", "gct", "vo", "stepLen", "gctBalL"].concat(DEV_FIELDS);
+const BASE_FIELDS = FIELDS.filter((f) => !DEV_FIELDS.includes(f));
+// Fields binned to the last value in the bin, not the mean.
+const LAST = ["alt", "podSrc"];
 // Bin widths a series is stored or served at, in seconds.
 const STEPS = [5, 10, 30];
 // Firestore's limit is 1 MiB a doc; a series above this is binned coarser.
@@ -47,8 +53,20 @@ function msOf(t) {
   return NaN;
 }
 
+// A developer-field number as the data field wrote it. fit-file-parser
+// decodes a float32 into a double (243.4 reads as 243.39999389...), so a
+// fraction is cut back to float32's 7 significant digits. An invalid float32
+// arrives as NaN and is null here.
+function devNum(v) {
+  if (num(v) == null) return null;
+  return Number.isInteger(v) ? v : Number(v.toPrecision(7));
+}
+function scaled(v, by) { return num(v) == null ? null : v * by; }
+function anyValue(o) { return Object.keys(o).some((k) => o[k] != null); }
+
 // One FIT record -> the stored units, or null per field when it is absent.
-// fit-file-parser runs with speedUnit "m/s" and lengthUnit "m".
+// fit-file-parser runs with speedUnit "m/s" and lengthUnit "m", and keys a
+// developer field by its FIT field name, as written ("Form Score").
 function recordValues(r, running) {
   const cad = nonNeg(r.cadence);
   const spd = nonNeg(r.enhanced_speed != null ? r.enhanced_speed : r.speed);
@@ -65,17 +83,38 @@ function recordValues(r, running) {
     vo: pos(r.vertical_oscillation),
     stepLen: pos(r.step_length),
     gctBalL: bal == null ? null : bal * 100,
+    // The data field's values. A pod GCT or cadence of 0 means no pod data.
+    podGctL: pos(r.pod_gct_l),
+    podGctR: pos(r.pod_gct_r),
+    podCad: pos(r.pod_cad),
+    podSrc: num(r.pod_src),
+    formScore: scaled(r["Form Score"], 100),
+    swingPct: scaled(r["Flight Time"], 100),
   };
 }
 
-// records (sorted, each with a finite .ms) -> { n, series } at step seconds,
-// bin k covering [t0 + k*step, t0 + (k+1)*step). Each value is the rounded
-// mean of the records in the bin that carry it (altitude: the last one); a
+// The data field's lap and session values, in the units it wrote them.
+function lapDevFields(l) {
+  const type = l["Lap Type"];
+  return {
+    lapPodGct: pos(devNum(l["Lap GCT"])),
+    lapFormScore: devNum(l["Lap Form Score"]),
+    lapType: typeof type === "string" ? type.trim() || null : devNum(type),
+  };
+}
+function sessionDevFields(s) {
+  return { formDrift: devNum(s["Form Drift"]), repDrift: devNum(s["Rep Drift"]), recoveryDrift: devNum(s["Recovery Drift"]) };
+}
+
+// records (sorted, each with a finite .ms and its recordValues as .v) ->
+// { n, series } of the given fields at step seconds, bin k covering
+// [t0 + k*step, t0 + (k+1)*step). Each value is the rounded mean of the
+// records in the bin that carry it (altitude and podSrc: the last one); a
 // bin with no records (a timer pause) is null in every field.
-function binRecords(records, step, running, t0) {
+function binRecords(records, step, t0, fields) {
   if (!records.length) {
     const empty = {};
-    FIELDS.forEach((f) => { empty[f] = []; });
+    fields.forEach((f) => { empty[f] = []; });
     return { n: 0, series: empty };
   }
   const w = step * 1000;
@@ -83,18 +122,18 @@ function binRecords(records, step, running, t0) {
   // elapsed time is an exact multiple of the step.
   const n = Math.floor((records[records.length - 1].ms - t0) / w) + 1;
   const sum = {}, cnt = {}, series = {};
-  FIELDS.forEach((f) => { sum[f] = new Float64Array(n); cnt[f] = new Uint32Array(n); });
+  fields.forEach((f) => { sum[f] = new Float64Array(n); cnt[f] = new Uint32Array(n); });
   const seen = new Uint8Array(n);
   for (const r of records) {
     const k = Math.min(n - 1, Math.max(0, Math.floor((r.ms - t0) / w)));
     seen[k] = 1;
-    const v = recordValues(r.rec, running);
-    for (const f of FIELDS) {
-      if (v[f] == null) continue;
-      if (f === "alt") { sum.alt[k] = v.alt; cnt.alt[k] = 1; } else { sum[f][k] += v[f]; cnt[f][k]++; }
+    for (const f of fields) {
+      const x = r.v[f];
+      if (x == null) continue;
+      if (LAST.includes(f)) { sum[f][k] = x; cnt[f][k] = 1; } else { sum[f][k] += x; cnt[f][k]++; }
     }
   }
-  for (const f of FIELDS) {
+  for (const f of fields) {
     const out = new Array(n);
     for (let k = 0; k < n; k++) out[k] = seen[k] && cnt[f][k] ? Math.round(sum[f][k] / cnt[f][k]) : null;
     series[f] = out;
@@ -103,12 +142,14 @@ function binRecords(records, step, running, t0) {
 }
 
 // A stored series re-binned from fromStep to a coarser toStep (a multiple of
-// it): mean of the non-null values in each group (alt: the last), null when
-// none. fields limits what is returned (default all). A toStep that is not a
+// it): mean of the non-null values in each group (alt and podSrc: the last),
+// null when none. fields limits what is returned (default: the base fields,
+// and the data field's when the series has them). A toStep that is not a
 // coarser multiple returns the series as stored.
 function rebin(series, fromStep, toStep, fields) {
-  const want = (fields && fields.length ? fields : FIELDS).filter((f) => FIELDS.includes(f));
   const src = series || {};
+  const want = fields && fields.length ? fields.filter((f) => FIELDS.includes(f))
+    : FIELDS.filter((f) => !DEV_FIELDS.includes(f) || Array.isArray(src[f]));
   const factor = toStep / fromStep;
   const coarser = toStep > fromStep && Number.isInteger(factor);
   const out = {};
@@ -124,7 +165,7 @@ function rebin(series, fromStep, toStep, fields) {
         if (a[i] == null) continue;
         s += a[i]; c++; last = a[i];
       }
-      b[k] = c ? (f === "alt" ? last : Math.round(s / c)) : null;
+      b[k] = c ? (LAST.includes(f) ? last : Math.round(s / c)) : null;
     }
     out[f] = b;
   }
@@ -176,7 +217,8 @@ function lapFields(l, t0) {
 }
 
 // Firestore's stored size, roughly: 8 bytes a number, 1 a null, plus the rest
-// of the doc as JSON.
+// of the doc as JSON. Counts every series field the doc carries, the data
+// field's included.
 function estimateBytes(doc) {
   let b = 0;
   const s = doc.series || {};
@@ -202,6 +244,10 @@ function itemFields(item) {
 // the doc would be over MAX_DOC_BYTES; if even the coarsest is, the doc keeps
 // session and laps only, with series null and seriesOmitted true (the caller
 // logs it). null without an activity id or a start time.
+//
+// When the file carries a value from the Connect IQ data field anywhere, the
+// series has all of DEV_FIELDS, every lap the three lap values and the session
+// the three drifts, null where absent. Otherwise none of them are added.
 function buildSeriesDoc(item, fitData, step) {
   step = step || STEPS[0];
   if (!item || item.activityId == null) return null;
@@ -211,24 +257,30 @@ function buildSeriesDoc(item, fitData, step) {
   const records = (data.records || [])
     .map((rec) => ({ rec, ms: msOf(rec && rec.timestamp) }))
     .filter((r) => r.rec && isFinite(r.ms))
-    .sort((a, b) => a.ms - b.ms);
+    .sort((a, b) => a.ms - b.ms)
+    .map((r) => ({ ms: r.ms, v: recordValues(r.rec, running) }));
   const sessions = data.sessions || [];
   const s = sessions.find((x) => String(x.sport || "").toLowerCase() === base.sport) || sessions[0] || null;
   const t0 = records.length ? records[0].ms
     : s && s.start_time ? msOf(s.start_time) : Number(item.startTimeInSeconds) * 1000;
   if (!isFinite(t0)) return null;
 
+  const lapDev = (data.laps || []).map(lapDevFields);
+  const sessionDev = sessionDevFields(s || {});
+  const dev = anyValue(sessionDev) || lapDev.some(anyValue) ||
+    records.some((r) => DEV_FIELDS.some((f) => r.v[f] != null));
+  const fields = dev ? FIELDS : BASE_FIELDS;
   const doc = Object.assign(base, {
     startTs: t0,
     durSec: s ? round(pos(s.total_timer_time != null ? s.total_timer_time : s.total_elapsed_time), 1) : null,
     distM: s ? round(nonNeg(s.total_distance), 1) : null,
     step: null, n: 0, series: null,
-    laps: (data.laps || []).map((l) => lapFields(l, t0)),
-    session: sessionFields(s, running),
+    laps: (data.laps || []).map((l, i) => Object.assign(lapFields(l, t0), dev ? lapDev[i] : {})),
+    session: Object.assign(sessionFields(s, running), dev ? sessionDev : {}),
     fromFile: true,
   });
   for (const st of STEPS.filter((x) => x >= step)) {
-    const b = binRecords(records, st, running, t0);
+    const b = binRecords(records, st, t0, fields);
     const candidate = Object.assign({}, doc, { step: st, n: b.n, series: b.series });
     if (estimateBytes(candidate) <= MAX_DOC_BYTES) return candidate;
   }
@@ -285,6 +337,6 @@ function mergeSeries(have, add, fromFile) {
 }
 
 module.exports = {
-  FIELDS, STEPS, MAX_DOC_BYTES, seriesUids, sportFor, buildSeriesDoc, rebin,
+  FIELDS, DEV_FIELDS, STEPS, MAX_DOC_BYTES, seriesUids, sportFor, buildSeriesDoc, rebin,
   seriesFromSummary, mergeSeries, estimateBytes,
 };

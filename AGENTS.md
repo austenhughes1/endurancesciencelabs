@@ -82,7 +82,7 @@ node esformlab/detect-issues.test.js
 There is no lint, typecheck or build. Page behaviour in a browser is not
 covered by any test: say what you checked and how, or that you could not.
 
-Baseline (2026-11-18): all green. 267, 17, 40, 56, 830, 140, 64, 631, 81, 68,
+Baseline (2026-11-21): all green. 267, 17, 40, 56, 830, 140, 64, 644, 116, 74,
 184, 537, 181 and 123 checks, in that order. The FIT and MCP-handshake sections need
 `npm install` in functions/; without it they print SKIPPED.
 

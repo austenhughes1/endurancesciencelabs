@@ -158,15 +158,21 @@ function makeTools(fdb, uid) {
   }
 
   // get_series: the stored series, re-binned when a coarser step is asked for.
-  // A step finer than the stored one returns the stored step.
+  // A step finer than the stored one returns the stored step. With no fields,
+  // every field the activity stores; the data field's six only exist on
+  // activities recorded with it, and asking for them on another is refused.
   async function getSeries(args) {
     const a = args || {};
     const d = await seriesDoc(a.activityId);
     if (!d.series || !d.step) throw new ToolError(`Activity ${d.activityId} has no series stored (summary only, or too large to keep).`);
     if (a.step != null && !gs.STEPS.includes(Number(a.step))) throw new ToolError(`step must be one of ${gs.STEPS.join(", ")}.`);
-    const fields = Array.isArray(a.fields) && a.fields.length ? a.fields : gs.FIELDS;
-    const bad = fields.filter((f) => !gs.FIELDS.includes(f));
+    const fields = Array.isArray(a.fields) && a.fields.length ? a.fields : null;
+    const bad = (fields || []).filter((f) => !gs.FIELDS.includes(f));
     if (bad.length) throw new ToolError(`Unknown field ${bad.join(", ")}; fields are ${gs.FIELDS.join(", ")}.`);
+    const absent = (fields || []).filter((f) => gs.DEV_FIELDS.includes(f) && !Array.isArray(d.series[f]));
+    if (absent.length) {
+      throw new ToolError(`Activity ${d.activityId} has no ${absent.join(", ")}: it was recorded without the Connect IQ data field.`);
+    }
     return gs.rebin(d.series, d.step, a.step != null ? Number(a.step) : d.step, fields);
   }
 
@@ -265,9 +271,14 @@ const DESCRIPTIONS = {
     "oldest first, with session averages. sport filters by running, cycling, swimming or another Garmin type. " +
     "Runs from before the series began come from the run log with seriesAvailable false.",
   get_activity: "One activity's full stored doc: identity, session values, laps and its series at the stored step " +
-    "(power W, speed cm/s, hr bpm, cadence spm (running) or rpm, alt dm, gct ms, vo mm, stepLen mm, gctBalL percent x100; null = no data, e.g. a timer pause).",
-  get_series: "An activity's series only, optionally a subset of fields and re-binned to step 10 or 30 seconds (mean per bin, altitude last value). " +
-    "Use this over get_activity for long activities.",
+    "(power W, speed cm/s, hr bpm, cadence spm (running) or rpm, alt dm, gct ms, vo mm, stepLen mm, gctBalL percent x100; null = no data, e.g. a timer pause). " +
+    "Activities recorded with the athlete's Connect IQ data field also carry its values: in the series podGctL and podGctR (pod GCT left/right, ms), " +
+    "podCad (pod cadence, spm), podSrc (the field's pod-source value as written, last value in the bin), formScore (Form Score x100) and swingPct " +
+    "(the field's \"Flight Time\", percent x100); on each lap lapPodGct (ms), lapFormScore and lapType; in the session formDrift, repDrift and " +
+    "recoveryDrift. Other activities have none of these keys.",
+  get_series: "An activity's series only, optionally a subset of fields and re-binned to step 10 or 30 seconds (mean per bin; altitude and podSrc " +
+    "last value). Default: every field the activity stores. podGctL, podGctR, podCad, podSrc, formScore and swingPct exist only on activities " +
+    "recorded with the Connect IQ data field. Use this over get_activity for long activities.",
   weekly_summary: "Per ISO week (Mon-Sun, America/Denver) between two dates, at most 92 days: sessions, hours by sport, run miles and run miles " +
     "by pace band (min/mile, from the speed series), Lever runs apart, longest run, and bike hours, time-weighted average power and TSS.",
 };
@@ -300,7 +311,7 @@ function buildServer(uid) {
     description: DESCRIPTIONS.get_series, annotations: readOnly,
     inputSchema: {
       activityId: id,
-      fields: z.array(z.enum(gs.FIELDS)).optional().describe("Default: all"),
+      fields: z.array(z.enum(gs.FIELDS)).optional().describe("Default: every field the activity stores"),
       step: z.union([z.literal(5), z.literal(10), z.literal(30)]).optional().describe("Seconds per bin; default the stored step"),
     },
   }, wrap(t.getSeries));

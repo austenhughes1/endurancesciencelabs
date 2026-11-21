@@ -31,6 +31,7 @@ function item(extra) {
   return Object.assign({ userId: 'g-1', activityId: 4242, activityType: 'RUNNING', activityName: 'Made-up run', deviceName: 'Test Watch' }, extra || {});
 }
 function copy(o, extra) { return Object.assign({}, o, extra); }
+var BASE_FIELDS = ['power', 'speed', 'hr', 'cadence', 'alt', 'gct', 'vo', 'stepLen', 'gctBalL'];
 
 section('sportFor maps Garmin activity types', function () {
   eq('runs', ['RUNNING', 'TREADMILL_RUNNING', 'TRAIL_RUNNING', 'VIRTUAL_RUN', 'INDOOR_RUNNING'].map(gs.sportFor), ['running', 'running', 'running', 'running', 'running']);
@@ -59,7 +60,8 @@ section('bins are the mean of the records in each 5 s window; altitude is the la
   eq('power mean; 0 W is a value', d.series.power, [203, null]);
   eq('speed m/s -> cm/s', d.series.speed, [320, 360]);
   eq('alt m -> dm, last value in the bin', d.series.alt, [16012, 16030]);
-  eq('every field has n values', gs.FIELDS.every(function (f) { return d.series[f].length === 2; }), true);
+  eq('the nine base fields only', Object.keys(d.series), BASE_FIELDS);
+  eq('every field has n values', BASE_FIELDS.every(function (f) { return d.series[f].length === 2; }), true);
   eq('starts at the first record', d.startTs, T0);
 });
 
@@ -67,7 +69,7 @@ section('a bin with no records is null in every field; nothing is zero-filled', 
   var records = [rec(0, { heart_rate: 140, speed: 3 }), rec(3, { heart_rate: 140, speed: 3 }), rec(17, { heart_rate: 150, speed: 0 })];
   var d = gs.buildSeriesDoc(item(), { records: records });
   eq('n covers the last record', d.n, 4);
-  eq('paused bins null in every field', [1, 2].every(function (k) { return gs.FIELDS.every(function (f) { return d.series[f][k] === null; }); }), true);
+  eq('paused bins null in every field', [1, 2].every(function (k) { return Object.keys(d.series).every(function (f) { return d.series[f][k] === null; }); }), true);
   eq('speed 0 after the pause is kept', d.series.speed, [300, null, null, 0]);
   eq('a field no record carries is null', d.series.gct, [null, null, null, null]);
 });
@@ -194,7 +196,7 @@ section('rebin averages groups of bins; altitude takes the last value', function
   var same = gs.rebin(s, 10, 5, ['hr']);
   eq('a finer step returns the stored step', [same.step, same.series.hr], [10, s.hr]);
   eq('the stored arrays are not shared', same.series.hr !== s.hr, true);
-  eq('all fields by default', Object.keys(gs.rebin({}, 5, 10).series), gs.FIELDS);
+  eq('the base fields by default', Object.keys(gs.rebin({}, 5, 10).series), BASE_FIELDS);
 });
 
 var SUMMARY = {
@@ -240,6 +242,126 @@ section('mergeSeries: a file replaces a summary; a summary only fills a file', f
   var nameless = gs.mergeSeries(first, gs.buildSeriesDoc(item({ activityName: undefined }), { records: [rec(0)] }), true);
   eq('an empty title never replaces a stored one', nameless.title, 'Made-up run');
   eq('have is not changed', first.durSec, 2500);
+});
+
+// ── The Connect IQ data field (FIT developer fields) ─────────────
+// fit-file-parser keys a developer field by its FIT field name, as written;
+// an invalid float32 arrives as NaN, and a float32 as a double with noise.
+var f32 = Math.fround;
+
+section('the data field: six record values become six series fields', function () {
+  var records = [
+    rec(0, { heart_rate: 140, pod_gct_l: 240, pod_gct_r: 250, pod_cad: 176, pod_src: 1, 'Form Score': f32(80.3), 'Flight Time': f32(12.25) }),
+    rec(1, { heart_rate: 142, pod_gct_l: 244, pod_gct_r: 0, pod_cad: 0, pod_src: 1, 'Form Score': f32(81.7), 'Flight Time': f32(12.75) }),
+    rec(2, { heart_rate: 144, pod_gct_l: 0, pod_gct_r: 254, pod_cad: 178, pod_src: 3, 'Form Score': NaN, 'Flight Time': 0 }),
+    rec(5, { heart_rate: 150, pod_src: 0 }),
+    rec(10, { heart_rate: 150 }),
+  ];
+  var d = gs.buildSeriesDoc(item(), { records: records });
+  eq('all fifteen fields, in order', Object.keys(d.series), gs.FIELDS);
+  eq('FIELDS ends with the six', gs.FIELDS.slice(9), gs.DEV_FIELDS);
+  eq('pod GCT ms, mean; 0 = no pod data', [d.series.podGctL, d.series.podGctR], [[242, null, null], [252, null, null]]);
+  eq('pod cadence spm, mean; 0 = no pod data', d.series.podCad, [177, null, null]);
+  eq('podSrc: the last value in the bin, not the mean; 0 is a value', d.series.podSrc, [3, 0, null]);
+  eq('Form Score x100, mean of the valid ones (NaN = invalid float)', d.series.formScore, [8100, null, null]);
+  eq('Flight Time percent x100, mean; 0 is a value', d.series.swingPct, [833, null, null]);
+  eq('the base fields are unchanged', d.series.hr, [142, 150, 150]);
+  eq('laps and session gain the data-field keys too', [d.session.formDrift, d.session.repDrift, d.session.recoveryDrift], [null, null, null]);
+});
+
+section('without the data field an activity stores exactly as before', function () {
+  var data = {
+    records: [rec(0, { heart_rate: 140, stance_time: 250 }), rec(6, { heart_rate: 150, stance_time: 255 })],
+    laps: [{ start_time: new Date(T0), total_timer_time: 6, total_distance: 20, avg_heart_rate: 145 }],
+    sessions: [{ sport: 'running', start_time: new Date(T0), total_timer_time: 6, avg_heart_rate: 145, avg_stance_time: 252 }],
+  };
+  var plain = gs.buildSeriesDoc(item(), data);
+  eq('the nine series fields', Object.keys(plain.series), BASE_FIELDS);
+  eq('laps: the six lap values', Object.keys(plain.laps[0]), ['startSec', 'durSec', 'distM', 'avgHr', 'avgSpeedCms', 'avgPower']);
+  eq('session: no drift keys', ['formDrift', 'repDrift', 'recoveryDrift'].filter(function (k) { return k in plain.session; }), []);
+
+  // Another app's developer fields, and the data field's names with nothing
+  // in them, change nothing.
+  function withExtra(recExtra, lapExtra, sesExtra) {
+    return {
+      records: data.records.map(function (r) { return copy(r, recExtra); }),
+      laps: data.laps.map(function (l) { return copy(l, lapExtra); }),
+      sessions: data.sessions.map(function (s) { return copy(s, sesExtra); }),
+    };
+  }
+  var other = gs.buildSeriesDoc(item(), withExtra({ 'Other App Power': 310, other_field: 7 }, { 'Other Lap': 1 }, { 'Other Drift': 2 }));
+  eq("another app's developer fields: the same doc", JSON.stringify(other), JSON.stringify(plain));
+  var empty = gs.buildSeriesDoc(item(), withExtra({ pod_gct_l: 0, pod_gct_r: 0, pod_cad: 0, 'Form Score': NaN, 'Flight Time': NaN },
+    { 'Lap GCT': 0, 'Lap Form Score': NaN, 'Lap Type': '  ' }, { 'Form Drift': NaN }));
+  eq('the data field with no values in it: the same doc', JSON.stringify(empty), JSON.stringify(plain));
+});
+
+section("the data field's lap and session values", function () {
+  var data = {
+    records: [rec(0, { heart_rate: 140 }), rec(900, { heart_rate: 150 })],
+    laps: [
+      { start_time: new Date(T0), total_timer_time: 300, total_distance: 1000, 'Lap GCT': f32(243.4), 'Lap Form Score': f32(80.45), 'Lap Type': 1 },
+      { start_time: new Date(T0 + 300000), total_timer_time: 300, total_distance: 900, 'Lap GCT': 0, 'Lap Type': ' rep ' },
+      { start_time: new Date(T0 + 600000), total_timer_time: 300, total_distance: 1000 },
+    ],
+    sessions: [{ sport: 'running', start_time: new Date(T0), total_timer_time: 900, avg_heart_rate: 145,
+      'Form Drift': f32(-1.3), 'Rep Drift': 2.25, 'Recovery Drift': 0 }],
+  };
+  var d = gs.buildSeriesDoc(item(), data);
+  eq('every lap gets the three, as the field wrote them', d.laps.map(function (l) { return [l.lapPodGct, l.lapFormScore, l.lapType]; }),
+    [[243.4, 80.45, 1], [null, null, 'rep'], [null, null, null]]);
+  eq('lap keys in order', Object.keys(d.laps[0]), ['startSec', 'durSec', 'distM', 'avgHr', 'avgSpeedCms', 'avgPower', 'lapPodGct', 'lapFormScore', 'lapType']);
+  eq('session drifts; 0 and negative are values', [d.session.formDrift, d.session.repDrift, d.session.recoveryDrift], [-1.3, 2.25, 0]);
+  eq('the drifts follow the base session values', Object.keys(d.session).slice(-4), ['tss', 'formDrift', 'repDrift', 'recoveryDrift']);
+  function allNull(a) { return a.every(function (v) { return v === null; }); }
+  var lapOnly = gs.buildSeriesDoc(item(), { records: data.records, laps: data.laps.slice(0, 1) });
+  eq('a lap value alone brings the six series fields, all null', [Object.keys(lapOnly.series), lapOnly.n, gs.DEV_FIELDS.every(function (f) { return allNull(lapOnly.series[f]); })],
+    [gs.FIELDS, 181, true]);
+  eq('and the session drifts, null', [lapOnly.session.formDrift, lapOnly.session.repDrift, lapOnly.session.recoveryDrift], [null, null, null]);
+  var sessionOnly = gs.buildSeriesDoc(item(), { records: data.records, laps: data.laps.slice(2), sessions: data.sessions });
+  eq('a session value alone: all fifteen series fields, and the lap keys, null', [Object.keys(sessionOnly.series), sessionOnly.laps[0].lapPodGct, sessionOnly.laps[0].lapType],
+    [gs.FIELDS, null, null]);
+});
+
+section('rebin: podSrc takes the last value; the six come back when stored', function () {
+  var s = { hr: [100, 110, 120, 130], podSrc: [1, 2, null, 3], formScore: [8000, 8100, null, 8300], podGctL: [null, null, null, null] };
+  var r = gs.rebin(s, 5, 10);
+  eq('by default: the base fields and the stored data-field ones', Object.keys(r.series), BASE_FIELDS.concat(['podGctL', 'podSrc', 'formScore']));
+  eq('podSrc: last non-null', r.series.podSrc, [2, 3]);
+  eq('formScore: mean', r.series.formScore, [8050, 8300]);
+  eq('all-null stays null', r.series.podGctL, [null, null]);
+  eq('asked for by name, in that order', gs.rebin(s, 5, 30, ['formScore', 'podSrc']).series, { formScore: [8133], podSrc: [3] });
+});
+
+// longActivity with the data field's six values on every record.
+function longDevActivity(hours, everyS) {
+  return longActivity(hours, everyS).map(function (r, i) {
+    return copy(r, { pod_gct_l: 248, pod_gct_r: 252, pod_cad: 176, pod_src: 1, 'Form Score': 80 + (i % 20) / 10, 'Flight Time': 12.5 });
+  });
+}
+
+section("the data field's six series count toward the size limit", function () {
+  var plain = gs.buildSeriesDoc(item(), { records: longActivity(10, 5) });
+  var dev = gs.buildSeriesDoc(item(), { records: longDevActivity(10, 5) });
+  eq('10 h without the data field stays at 5 s', [plain.step, plain.n], [5, 7201]);
+  eq('10 h with it is binned at 10 s', [dev.step, dev.n], [10, 3601]);
+  eq('and is under the limit', gs.estimateBytes(dev) <= gs.MAX_DOC_BYTES, true);
+  var six = {};
+  gs.DEV_FIELDS.forEach(function (f) { six[f] = plain.series.hr.slice(); });
+  eq('8 bytes a value for each of the six', gs.estimateBytes(copy(plain, { series: copy(plain.series, six) })) - gs.estimateBytes(plain), 6 * 7201 * 8);
+  var long = gs.buildSeriesDoc(item(), { records: longActivity(60, 5) });
+  var longDev = gs.buildSeriesDoc(item(), { records: longDevActivity(60, 5), sessions: [{ sport: 'running', 'Form Drift': 1.5 }] });
+  eq('60 h without it keeps a 30 s series', long.step, 30);
+  eq('60 h with it keeps session and laps only', [longDev.series, longDev.seriesOmitted, longDev.session.formDrift], [null, true, 1.5]);
+});
+
+section("mergeSeries keeps the data field's values either way round", function () {
+  var file = gs.buildSeriesDoc(item(), { records: [rec(0, { heart_rate: 150, 'Form Score': 80 })],
+    sessions: [{ sport: 'running', start_time: new Date(T0), total_timer_time: 2400, 'Form Drift': 1.25 }] });
+  var later = gs.mergeSeries(file, gs.seriesFromSummary(SUMMARY), false);
+  eq('a summary after the file keeps them', [later.series.formScore, later.session.formDrift, later.session.repDrift], [[8000], 1.25, null]);
+  var after = gs.mergeSeries(gs.mergeSeries(null, gs.seriesFromSummary(SUMMARY), false), file, true);
+  eq("a file over a summary brings them, and keeps the summary's heart rate", [after.series.formScore, after.session.formDrift, after.session.avgHr], [[8000], 1.25, 149]);
 });
 
 console.log('\n' + checks + ' checks, ' + (checks - failures) + ' passed, ' + failures + ' failed');

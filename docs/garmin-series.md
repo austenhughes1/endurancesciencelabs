@@ -27,12 +27,15 @@ distM        session distance
 step         seconds per bin: 5, or 10 / 30 when the doc would be too big
 n            number of bins
 series       { power, speed, hr, cadence, alt, gct, vo, stepLen, gctBalL }
-             each an array of n integers or null
+             each an array of n integers or null; with the data field also
+             podGctL, podGctR, podCad, podSrc, formScore, swingPct
 laps         [{ startSec, durSec, distM, avgHr, avgSpeedCms, avgPower }]
+             with the data field each lap also has lapPodGct, lapFormScore, lapType
 session      { avgHr, maxHr, avgPower, normPower, avgSpeedCms, totalAscentM,
                totalDescentM, avgCadence, avgGct, avgVo, avgStepLen, avgVratio,
                avgGctBalL, aerobicTE, anaerobicTE, trainingLoad,
                intensityFactor, thresholdPower, tss }   null where the FIT lacks it
+             with the data field also formDrift, repDrift, recoveryDrift
 fromFile     true once the FIT has landed; false while only the summary has
 seriesOmitted true when even 30 s bins were too big (series null, n 0)
 createdAt    server timestamp
@@ -51,22 +54,65 @@ Series units:
 | vo      | mm | `vertical_oscillation` |
 | stepLen | mm | `step_length` |
 | gctBalL | left balance % × 100 (51.12 % is 5112) | `stance_time_balance` |
+| podGctL | ms | developer field `pod_gct_l` |
+| podGctR | ms | developer field `pod_gct_r` |
+| podCad  | spm, as written | developer field `pod_cad` |
+| podSrc  | the data field's pod-source value, as written | developer field `pod_src` |
+| formScore | Form Score × 100 (80.45 is 8045) | developer field `Form Score` |
+| swingPct | % × 100 (12.5 % is 1250) | developer field `Flight Time` |
+
+The last six exist only for activities recorded with the data field (see
+below).
 
 Binning: bin k covers `[startTs + k·step, startTs + (k+1)·step)`. Each value
 is the rounded mean of the records in the bin that carry that field;
-altitude takes the last value. A bin with no records at all (a timer pause)
-is null in every field and is never zero-filled. Power, speed and cadence of
-0 are real values. A heart rate or running-dynamics value of 0 counts as
-absent. `n` is the number of whole bins from the first record to the last,
-with the last record included.
+altitude and podSrc take the last value. A bin with no records at all (a
+timer pause) is null in every field and is never zero-filled. Power, speed
+and cadence of 0 are real values. A heart rate, running-dynamics, pod GCT or
+pod cadence value of 0 counts as absent. podSrc, formScore and swingPct of 0
+are real values. `n` is the number of whole bins from the first record to
+the last, with the last record included.
 
 Session values keep their natural units: vo and step length in mm, GCT
 balance in %, running cadence in spm.
 
-A 2-hour activity is about 100–150 KB. If a doc would exceed about 800 KB
-(Firestore's limit is 1 MiB), it is binned at 10 s, then at 30 s. If even that
-is too big, only the session and laps are kept, and a warning is logged with
-the uid.
+### The Connect IQ data field
+
+The athlete's Connect IQ data field writes FIT developer fields.
+fit-file-parser (3.0.2, `mode: "list"`) puts them on each record, lap and
+session under their FIT field name exactly as written, spaces included
+(`"Form Score"`). Other apps' developer fields are ignored.
+
+| FIT developer field | on | stored as |
+|---|---|---|
+| `pod_gct_l`, `pod_gct_r`, `pod_cad`, `pod_src`, `Form Score`, `Flight Time` | record | series `podGctL`, `podGctR`, `podCad`, `podSrc`, `formScore`, `swingPct` (units above) |
+| `Lap GCT`, `Lap Form Score`, `Lap Type` | lap | `lapPodGct` (ms; 0 is null), `lapFormScore`, `lapType` on each lap |
+| `Form Drift`, `Rep Drift`, `Recovery Drift` | session | `session.formDrift`, `repDrift`, `recoveryDrift` |
+
+Lap and session values are stored as the data field wrote them. A float32
+comes out of the parser with noise (243.4 reads as 243.39999389…), so it is
+cut back to float32's 7 significant digits. An invalid float32 arrives as
+NaN and is stored as null. `lapType` is the number or text the field wrote.
+
+All or nothing: if the file carries any value from the data field (in a
+record, a lap or the session), the doc gets all twelve, null where there is
+none. Otherwise none of the keys are added, and the doc is exactly what it
+was before the data field was supported. A pod GCT or cadence of 0, an empty
+`Lap Type` and NaN do not count as a value.
+
+### Size
+
+A 2-hour activity is about 100–150 KB, or about 170 KB with the data field's
+six series. If a doc would exceed about 800 KB (Firestore's limit is 1 MiB),
+it is binned at 10 s, then at 30 s. If even that is too big, only the session
+and laps are kept, and a warning is logged with the uid. The estimate counts
+every series the doc carries, so the data field brings each step sooner. For
+a run with every field present, 1 Hz records:
+
+| | 5 s up to | 10 s up to | any series up to |
+|---|---|---|---|
+| without the data field | about 15½ h | about 31 h | about 92 h |
+| with it | about 9½ h | about 19 h | about 55 h |
 
 Summary and file: the activity summary usually arrives before the file. On
 its own, a summary writes identity, duration, distance and the session values
@@ -115,7 +161,7 @@ can choose another. Limits: 2 instances, 60 s, 256 MiB.
 |---|---|---|
 | `list_activities` | `from`, `to` (YYYY-MM-DD, America/Denver, both included, ≤ 92 days), `sport?` | `{activityId, startTs, sport, subType, title, durSec, distM, avgHr, avgPower, normPower, avgSpeedCms, seriesAvailable}`, oldest first. Runs in `garminActivities` that no series doc covers (older runs, own uploads) are included with `seriesAvailable: false` and their `source`. |
 | `get_activity` | `activityId` | the whole series doc |
-| `get_series` | `activityId`, `fields?`, `step?` (5, 10, 30) | `{step, n, series}`, re-binned on the server (mean; altitude last). A step finer than the stored one returns the stored step. |
+| `get_series` | `activityId`, `fields?`, `step?` (5, 10, 30) | `{step, n, series}`, re-binned on the server (mean; altitude and podSrc last). A step finer than the stored one returns the stored step. Without `fields`, every field the activity stores. Asking for a data-field series on an activity recorded without the data field is refused, naming the fields. |
 | `weekly_summary` | `from`, `to` (≤ 92 days) | per ISO week (Mon–Sun, America/Denver): `sessions`, `hoursBySport`, `runMiles`, `runMilesByPace` (min/mile bands <5:00, 5:00–5:30, 5:30–6:00, 6:00–6:30, 6:30–7:00, >7:00, from speed × step per bin), `runMilesNoSeries`, `longestRunMi`, `lever` {sessions, miles, milesByPace}, `bike` {sessions, hours, avgPowerW, powerHours, tss} |
 
 In `weekly_summary`, Lever runs (titles matching `/lever/i`) are counted

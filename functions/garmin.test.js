@@ -625,8 +625,8 @@ section('endGarminLinkForDeletion tells Garmin and frees the mapping', async fun
 // A made-up FIT file: one session message per entry, each field given as
 // [field number, base type, raw value].
 var FIT_EPOCH_S = 631065600; // FIT time zero, 1989-12-31T00:00:00Z, in Unix seconds
-var ENUM = 0x00, U8 = 0x02, U16 = 0x84, S32 = 0x85, U32 = 0x86;
-var FIT_SIZE = { 0: 1, 2: 1, 132: 2, 133: 4, 134: 4 };
+var ENUM = 0x00, U8 = 0x02, STR = 0x07, U16 = 0x84, S32 = 0x85, U32 = 0x86, F32 = 0x88;
+var FIT_SIZE = { 0: 1, 2: 1, 132: 2, 133: 4, 134: 4, 136: 4 };
 function fitCrc(bytes) {
   var T = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400];
   var crc = 0;
@@ -639,15 +639,30 @@ function fitCrc(bytes) {
 function fitFile(sessions) {
   return fitFileOf(sessions.map(function (fields) { return { global: 18, fields: fields }; }));
 }
-// As fitFile, for any messages: each { global: message number, fields }.
+// As fitFile, for any messages: each { global: message number, fields, dev? }.
+// dev lists developer fields the same way, by field_definition_number, all of
+// developer_data_index 0. A string field gives its size in bytes as a 4th item.
+function fitFieldSize(f) { return f[1] === STR ? f[3] : FIT_SIZE[f[1]]; }
+function fitFieldBytes(f) {
+  var b = Buffer.alloc(fitFieldSize(f));
+  if (f[1] === F32) b.writeFloatLE(f[2]);
+  else if (f[1] === STR) b.write(f[2], 'utf8');
+  else for (var i = 0; i < b.length; i++) b[i] = (f[2] >>> (8 * i)) & 0xFF;
+  return Array.from(b);
+}
 function fitFileOf(messages) {
   var data = [];
   messages.forEach(function (m) {
-    var fields = m.fields;
-    data.push(0x40, 0, 0, m.global, 0, fields.length); // definition: local 0, little endian
-    fields.forEach(function (f) { data.push(f[0], FIT_SIZE[f[1]], f[1]); });
+    var fields = m.fields, dev = m.dev || [];
+    // definition: local 0, little endian; 0x60 when it has developer fields
+    data.push(dev.length ? 0x60 : 0x40, 0, 0, m.global, 0, fields.length);
+    fields.forEach(function (f) { data.push(f[0], fitFieldSize(f), f[1]); });
+    if (dev.length) {
+      data.push(dev.length);
+      dev.forEach(function (f) { data.push(f[0], fitFieldSize(f), 0); });
+    }
     data.push(0x00); // data message, local 0
-    fields.forEach(function (f) { for (var i = 0; i < FIT_SIZE[f[1]]; i++) data.push((f[2] >>> (8 * i)) & 0xFF); });
+    fields.concat(dev).forEach(function (f) { data.push.apply(data, fitFieldBytes(f)); });
   });
   var n = data.length;
   var head = [14, 0x20, 0x2D, 0x08, n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF, (n >>> 24) & 0xFF, 0x2E, 0x46, 0x49, 0x54];
@@ -2141,6 +2156,31 @@ function runFitWithRecords() {
   msgs.push({ global: 18, fields: RUN_SESSION });
   return fitFileOf(msgs);
 }
+// The athlete's Connect IQ data field: its developer fields as the FIT
+// describes them, [field_definition_number, base type, field_name, units].
+var DATA_FIELD = [
+  [0, U16, 'pod_gct_l', 'ms'], [1, U16, 'pod_gct_r', 'ms'], [2, U16, 'pod_cad', 'spm'], [3, U8, 'pod_src', ''],
+  [4, F32, 'Form Score', ''], [5, F32, 'Flight Time', '%'],
+  [6, F32, 'Lap GCT', 'ms'], [7, F32, 'Lap Form Score', ''], [8, U8, 'Lap Type', ''],
+  [9, F32, 'Form Drift', ''], [10, F32, 'Rep Drift', ''], [11, F32, 'Recovery Drift', ''],
+];
+// runFitWithRecords as recorded with the data field: a developer_data_id, a
+// field_description for each field, and its values on every record, the lap
+// and the session. Made-up values.
+function runFitWithDataField() {
+  var msgs = [{ global: 207, fields: [[3, U8, 0]] }].concat(DATA_FIELD.map(function (d) {
+    return { global: 206, fields: [[0, U8, 0], [1, U8, d[0]], [2, U8, d[1]], [3, STR, d[2], 32], [8, STR, d[3], 16]] };
+  }));
+  for (var t = 0; t < 10; t++) {
+    var r = recordMsg(t, { alt: 1600 + t, hr: 150 + t, cad: 86, speed: 3300 + 10 * t, power: 300 + t, vo: 80 + t, gct: 240 + t, bal: 49, step: 1200 + t });
+    r.dev = [[0, U16, 240 + t], [1, U16, t === 3 ? 0 : 250 + t], [2, U16, 176], [3, U8, t < 8 ? 2 : 1], [4, F32, 80 + t / 10], [5, F32, 12.5]];
+    msgs.push(r);
+  }
+  msgs.push({ global: 19, fields: [[253, U32, FIT_T0 + 10], [2, U32, FIT_T0], [7, U32, 10000], [8, U32, 10000], [9, U32, 3345]],
+    dev: [[6, F32, 243.4], [7, F32, 80.45], [8, U8, 1]] });
+  msgs.push({ global: 18, fields: RUN_SESSION, dev: [[9, F32, -1.3], [10, F32, 2.25], [11, F32, 0]] });
+  return fitFileOf(msgs);
+}
 function rideFitWithRecords() {
   var msgs = [];
   for (var t = 0; t < 5; t++) msgs.push({ global: 20, fields: [[253, U32, FIT_T0 + t], [3, U8, 130], [4, U8, 90], [6, U16, 9000], [7, U16, 250 + 10 * t]] });
@@ -2217,7 +2257,28 @@ fitSection('a run file keeps a 5 s series for a listed account only, from the re
   eq('what the FIT lacks is null', [d.session.avgPower, d.session.normPower, d.session.trainingLoad], [null, null, null]);
   eq('stamped and marked', [d.createdAt instanceof Timestamp, d.fromFile], [true, true]);
   eq('no GPS position anywhere in it', /position|lat|long/i.test(JSON.stringify(d)), false);
+  eq('no data-field keys without the data field', [Object.keys(d.series).length, 'formDrift' in d.session], [9, false]);
   eq('inbox drained', inbox().length, 0);
+});
+
+fitSection("a run recorded with the Connect IQ data field keeps its developer fields, from the real FIT parser", async function () {
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = runFitWithDataField();
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  var d = doc('users/u-s/garminSeries/9001');
+  eq('all fifteen series fields', Object.keys(d.series), ['power', 'speed', 'hr', 'cadence', 'alt', 'gct', 'vo', 'stepLen', 'gctBalL',
+    'podGctL', 'podGctR', 'podCad', 'podSrc', 'formScore', 'swingPct']);
+  eq('the base fields as without it', [d.series.hr, d.series.gct, d.series.cadence], [[152, 157], [242, 247], [173, 173]]);
+  eq('pod GCT left ms', d.series.podGctL, [242, 247]);
+  eq('pod GCT right ms; a 0 is no pod data', d.series.podGctR, [252, 257]);
+  eq('pod cadence spm', d.series.podCad, [176, 176]);
+  eq('podSrc: last in the bin', d.series.podSrc, [2, 1]);
+  eq('Form Score x100, float32 noise gone', d.series.formScore, [8020, 8070]);
+  eq('Flight Time percent x100', d.series.swingPct, [1250, 1250]);
+  eq('lap values as written', [d.laps[0].lapPodGct, d.laps[0].lapFormScore, d.laps[0].lapType], [243.4, 80.45, 1]);
+  eq('session drifts', [d.session.formDrift, d.session.repDrift, d.session.recoveryDrift], [-1.3, 2.25, 0]);
+  eq('the session otherwise as without it', [d.session.avgHr, d.session.avgGct, d.durSec], [150, 245, 2400]);
+  eq('the run doc is unchanged by the data field', [doc('users/u-s/garminActivities/garmin_9001').gct, Object.keys(doc('users/u-s/garminActivities/garmin_9001')).filter(function (k) { return /pod|form|drift|swing/i.test(k); })], [245, []]);
 });
 
 fitSection("a listed account's ride lands as a series doc, not a run", async function () {
