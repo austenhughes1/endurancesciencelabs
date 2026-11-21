@@ -1,0 +1,199 @@
+// ════════════════════════════════════════════════════════════════
+// esformlab/frame-store.test.js
+//
+// Checks of FrameStore's coverage (the share of a clip that was loaded; under
+// 90% the scan says "Only part of the ... video could be loaded") and of the
+// frame rate it reports. Run with plain node:
+//
+//   node esformlab/frame-store.test.js
+//
+// No browser, no video: the pure maths (FrameStore._core) on made-up frame
+// times, then the real FrameStore.extract driven in a node vm by a fake
+// <video> that "presents" made-up frame times through requestVideoFrameCallback
+// and answers seeks with the frame shown at the sought time. Clips: constant
+// 24/25/30/50/60 fps, a variable frame rate (30 fps dropping to 24), timestamp
+// jitter, clips longer than the stored-frame cap, and clips that really lose
+// frames (a stretch the decoder never shows, the end cut off).
+// ════════════════════════════════════════════════════════════════
+'use strict';
+var fs = require('fs'), vm = require('vm'), path = require('path');
+
+var SRC = fs.readFileSync(path.join(__dirname, 'frame-store.js'), 'utf8');
+var F = require(path.join(__dirname, 'frame-store.js'));
+var C = F._core;
+
+var failures = 0, checks = 0;
+function ok(label, cond, extra) {
+  checks++;
+  if (!cond) { failures++; console.log('  FAIL ' + label + (extra !== undefined ? ': ' + JSON.stringify(extra) : '')); }
+}
+function near(label, got, want, tol) { ok(label, typeof got === 'number' && Math.abs(got - want) <= tol, { got: got, want: want }); }
+
+// ── made-up frame times ──
+function rng(seed) { var s = seed >>> 0 || 1; return function () { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+function cfr(fps, dur) { var out = []; for (var i = 0; i / fps < dur - 1e-9; i++) out.push(i / fps); return out; }
+// rates: [[fps, share of the clip], ...]
+function vfr(dur, rates) {
+  var out = [], t = 0;
+  rates.forEach(function (r) { var end = t + dur * r[1]; while (t < end - 1e-9) { out.push(t); t += 1 / r[0]; } });
+  return out;
+}
+function jitter(fps, dur, j, seed) {
+  var r = rng(seed), out = cfr(fps, dur).map(function (t, i) { return i ? Math.max(0, t + (2 * r() - 1) * j) : 0; });
+  return out.sort(function (a, b) { return a - b; });
+}
+function gapsOf(times) { var g = []; for (var i = 1; i < times.length; i++) g.push(times[i] - times[i - 1]); return g; }
+// what the keep rule stores from presented times (FrameStore keeps a frame once 0.9 x minInterval
+// has passed since the last kept one)
+function keep(times, minInterval) {
+  var out = [], last = -Infinity;
+  times.forEach(function (t) { if (t - last >= 0.9 * minInterval) { out.push(t); last = t; } });
+  return out;
+}
+
+// ── typicalStep ──
+console.log('typicalStep');
+near('step: 30 fps', C.typicalStep(gapsOf(cfr(30, 8))), 1 / 30, 1e-9);
+near('step: 30 fps with +-5 ms jitter is still 1/30', C.typicalStep(gapsOf(jitter(30, 8, 0.005, 7))), 1 / 30, 0.002);
+near('step: 30 fps for 30%, then 24 fps', C.typicalStep(gapsOf(vfr(8, [[30, 0.3], [24, 0.7]]))), 1 / 24, 1e-9);
+ok('step: no gaps', C.typicalStep([]) === 0 && C.typicalStep(null) === 0);
+near('step: gaps under 2 ms are not frame steps', C.typicalStep([0.001, 0.0005, 0.04, 0.04, 0.001]), 0.04, 1e-12);
+
+// ── coverageOf ──
+console.log('coverageOf');
+var PHONE_MIN = 1 / 30, DESK_MIN = 1 / 60;
+function cov(times, dur, minInterval) {
+  var stored = keep(times, minInterval);
+  return C.coverageOf(stored, dur, C.typicalStep(gapsOf(times)), minInterval);
+}
+ok('coverage: 30 fps, every frame', cov(cfr(30, 8), 8, DESK_MIN) === 1);
+ok('coverage: 50 fps on a phone (every other frame kept)', cov(cfr(50, 8), 8, PHONE_MIN) === 1, cov(cfr(50, 8), 8, PHONE_MIN));
+ok('coverage: 60 fps on a phone', cov(cfr(60, 8), 8, PHONE_MIN) === 1);
+ok('coverage: 25 fps on a phone', cov(cfr(25, 8), 8, PHONE_MIN) === 1);
+ok('coverage: 30 fps dropping to 24 fps (phone)', cov(vfr(8, [[30, 0.3], [24, 0.7]]), 8, PHONE_MIN) === 1);
+ok('coverage: 60 fps dropping to 30 fps (desktop)', cov(vfr(8, [[60, 0.5], [30, 0.5]]), 8, DESK_MIN) === 1);
+ok('coverage: 30 fps, +-5 ms jitter (desktop)', cov(jitter(30, 8, 0.005, 7), 8, DESK_MIN) === 1);
+// longer than the cap: minInterval = duration / maxFrames
+ok('coverage: phone, 30 fps, 30 s (600-frame cap)', cov(cfr(30, 30), 30, 30 / 600) === 1);
+ok('coverage: phone, 30 fps, 23 s', cov(cfr(30, 23), 23, 23 / 600) === 1);
+ok('coverage: desktop, 60 fps, 20 s (900-frame cap)', cov(cfr(60, 20), 20, 20 / 900) === 1);
+ok('coverage: desktop, 30 fps, 40 s', cov(cfr(30, 40), 40, 40 / 900) === 1);
+// real holes
+var holed = cfr(30, 8).filter(function (t) { return t < 3 || t >= 5; });
+near('coverage: 2 s of an 8 s clip never loaded', C.coverageOf(holed, 8, 1 / 30, DESK_MIN), 0.75, 0.01);
+var cutEnd = cfr(30, 8).filter(function (t) { return t < 5.6; });
+near('coverage: the last 30% never loaded', C.coverageOf(cutEnd, 8, 1 / 30, DESK_MIN), 0.7, 0.01);
+var lateStart = cfr(30, 8).filter(function (t) { return t >= 1; });
+near('coverage: the first second never loaded', C.coverageOf(lateStart, 8, 1 / 30, DESK_MIN), 0.875, 0.01);
+ok('coverage: one missing frame is not a hole', C.coverageOf(cfr(30, 8).filter(function (t, i) { return i !== 100; }), 8, 1 / 30, DESK_MIN) > 0.995);
+ok('coverage: no frames', C.coverageOf([], 8, 1 / 30, DESK_MIN) === 0);
+ok('coverage: unknown duration', C.coverageOf([0, 0.1], NaN, 1 / 30, DESK_MIN) === 1);
+ok('coverage: unknown step taken as 1/30 s', C.coverageOf(cfr(30, 8), 8, 0, DESK_MIN) === 1);
+
+// ── the real extract(), driven by a fake <video> ──
+// frameTimes: the presentation times the clip has; shown: the ones playback presents (default all);
+// seekable: whether a seek can show a frame that playback did not present (default true).
+function makeWorld(frameTimes, duration, shown, seekable) {
+  var presented = shown || frameTimes;
+  function FakeVideo() {
+    this.listeners = {}; this.cbs = []; this.paused = true; this.playbackRate = 1; this.readyState = 0;
+    this.videoWidth = 0; this.videoHeight = 0; this.duration = NaN; this.error = null; this._idx = 0; this._handle = 0; this._ct = 0; this._src = null;
+  }
+  FakeVideo.prototype.addEventListener = function (n, f) { (this.listeners[n] = this.listeners[n] || []).push(f); };
+  FakeVideo.prototype.removeEventListener = function (n, f) { var a = this.listeners[n] || [], i = a.indexOf(f); if (i >= 0) a.splice(i, 1); };
+  FakeVideo.prototype.emit = function (n) { (this.listeners[n] || []).slice().forEach(function (f) { f({ type: n }); }); };
+  FakeVideo.prototype.load = function () {
+    var v = this; if (!v._src) return;
+    setTimeout(function () { v.videoWidth = 1920; v.videoHeight = 1080; v.duration = duration; v.readyState = 4; v.emit('loadedmetadata'); }, 1);
+  };
+  Object.defineProperty(FakeVideo.prototype, 'src', { get: function () { return this._src; }, set: function (x) { this._src = x; } });
+  FakeVideo.prototype.removeAttribute = function () { this._src = null; };
+  FakeVideo.prototype.setAttribute = function () {};
+  FakeVideo.prototype.requestVideoFrameCallback = function (f) { this.cbs.push(f); return ++this._handle; };
+  FakeVideo.prototype.cancelVideoFrameCallback = function () {};
+  FakeVideo.prototype.play = function () {
+    var v = this;
+    if (!v.paused) return Promise.resolve();
+    v.paused = false;
+    var tick = function () {
+      if (v.paused) return;
+      if (v._idx >= presented.length) { v.paused = true; v.emit('ended'); return; }
+      var t = presented[v._idx++], cbs = v.cbs; v.cbs = [];
+      cbs.forEach(function (f) { f(0, { mediaTime: t }); });
+      setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+    return Promise.resolve();
+  };
+  FakeVideo.prototype.pause = function () { this.paused = true; };
+  Object.defineProperty(FakeVideo.prototype, 'currentTime', {
+    get: function () { return this._ct; },
+    set: function (t) {
+      var v = this; v._ct = t;
+      setTimeout(function () {
+        // the frame shown at t: the last one at or before t (of the presented ones when not seekable)
+        var list = seekable === false ? presented : frameTimes, ft = list[0];
+        for (var i = 0; i < list.length; i++) { if (list[i] <= t + 1e-9) ft = list[i]; else break; }
+        var cbs = v.cbs; v.cbs = [];
+        cbs.forEach(function (f) { f(0, { mediaTime: ft }); });
+        v.emit('seeked');
+      }, 1);
+    }
+  });
+  var ctx = {
+    HTMLVideoElement: FakeVideo, console: { log: function () {}, warn: function () {} },
+    document: { visibilityState: 'visible', createElement: function () {
+      return { width: 0, height: 0, getContext: function () { return { drawImage: function () {} }; }, toBlob: function (cb) { setTimeout(function () { cb({ size: 1000 }); }, 0); } };
+    } },
+    URL: { createObjectURL: function () { return 'blob:made-up'; }, revokeObjectURL: function () {} },
+    performance: performance, setTimeout: setTimeout, clearTimeout: clearTimeout, setInterval: setInterval, clearInterval: clearInterval,
+    Promise: Promise, Map: Map
+  };
+  vm.createContext(ctx);
+  vm.runInContext(SRC, ctx, { filename: 'frame-store.js' });
+  return { FrameStore: ctx.FrameStore, video: new FakeVideo() };
+}
+// the page's FRAME_STORE_OPTS (esformlab/index.html)
+var PHONE = { maxDim: 960, maxFps: 30, maxFrames: 600, quality: 0.8, maxRate: 1, maxSeeks: 150, cacheMax: 10 };
+var DESK = { maxDim: 1280, maxFps: 60, maxFrames: 900, quality: 0.82, maxRate: 2, maxSeeks: 300, cacheMax: 24 };
+async function extract(frameTimes, duration, opts, shown, seekable) {
+  var w = makeWorld(frameTimes, duration, shown, seekable);
+  return w.FrameStore.extract({ name: 'made-up.mp4' }, w.video, opts);
+}
+
+async function extractChecks() {
+  console.log('extract (fake video)');
+  var cases = [
+    ['phone, 50 fps, 8 s', cfr(50, 8), 8, PHONE, 50],
+    ['phone, 30 fps dropping to 24 fps', vfr(8, [[30, 0.3], [24, 0.7]]), 8, PHONE, 24],
+    ['desktop, 60 fps dropping to 30 fps', vfr(8, [[60, 0.5], [30, 0.5]]), 8, DESK, null],
+    ['desktop, 30 fps, +-5 ms jitter', jitter(30, 8, 0.005, 7), 8, DESK, 30],
+    ['desktop, 30 fps, one frame 8 ms early', cfr(30, 8).map(function (t, i) { return i === 100 ? t - 0.008 : t; }), 8, DESK, 30],
+    ['phone, 30 fps, 23 s', cfr(30, 23), 23, PHONE, 30],
+    ['desktop, 60 fps, 20 s', cfr(60, 20), 20, DESK, 60],
+    ['desktop, 30 fps, 40 s', cfr(30, 40), 40, DESK, 30],
+    ['phone, 30 fps, 8 s', cfr(30, 8), 8, PHONE, 30],
+    ['desktop, 25 fps, 8 s', cfr(25, 8), 8, DESK, 25]
+  ];
+  for (var k = 0; k < cases.length; k++) {
+    var c = cases[k], st = await extract(c[1], c[2], c[3]);
+    ok(c[0] + ': stored frames', st.ok && st.frameCount() > 0, st.error);
+    ok(c[0] + ': coverage 100% (no "only part of the video" warning)', st.coverage === 1, { coverage: st.coverage, frames: st.frameCount() });
+    if (c[4] != null) ok(c[0] + ': fps ' + c[4], st.fps === c[4], st.fps);
+  }
+  // real losses: playback never presents 3-5 s and seeking cannot show those frames either
+  var all = cfr(30, 8), shown = all.filter(function (t) { return t < 3 || t >= 5; });
+  var lost = await extract(all, 8, DESK, shown, false);
+  ok('desktop, 2 s never decoded: under 90%', lost.coverage < 0.9 && lost.coverage > 0.7, lost.coverage);
+  var tail = await extract(all, 8, PHONE, all.filter(function (t) { return t < 5; }), false);
+  ok('phone, the last 3 s never decoded: under 90%', tail.coverage < 0.9 && tail.coverage > 0.55, tail.coverage);
+  // a stretch playback skipped but seeking can show is filled, and counts
+  var filled = await extract(all, 8, DESK, shown, true);
+  ok('desktop, 2 s skipped by playback but seekable: filled, 100%', filled.coverage === 1 && filled.frameCount() === all.length, { coverage: filled.coverage, frames: filled.frameCount() });
+}
+
+(async function () {
+  await extractChecks();
+  console.log(checks + ' checks, ' + failures + ' failures');
+  process.exit(failures ? 1 : 0);
+})().catch(function (e) { console.log('  FAIL threw: ' + (e && e.stack || e)); process.exit(1); });

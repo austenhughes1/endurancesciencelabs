@@ -178,6 +178,47 @@ var FrameStore = (function () {
     this.ok = false;
   };
 
+  // ── Coverage (pure; tested in node by esformlab/frame-store.test.js) ──
+
+  // The clip's typical frame interval: the median gap between the frames playback presented
+  // (gaps: seconds; gaps under 2 ms are not frame steps). The smallest gap is not it: with
+  // timestamp jitter or a variable frame rate (phones lower the rate in low light) it is shorter
+  // than almost every real gap. -> seconds, or 0 when no gap was seen.
+  function typicalStep(gaps) {
+    var g = [];
+    for (var i = 0; i < (gaps ? gaps.length : 0); i++) if (gaps[i] > 0.002) g.push(gaps[i]);
+    if (!g.length) return 0;
+    g.sort(function (a, b) { return a - b; });
+    var m = g.length >> 1;
+    return g.length % 2 ? g[m] : (g[m - 1] + g[m]) / 2;
+  }
+
+  // Share of the clip the stored frames cover, counting only real holes: stretches where the
+  // clip has frames but none was stored. Not a hole: the frames the keep rule skips on purpose. It
+  // stores a frame once 0.9 x minInterval has passed since the last stored one, so with the
+  // clip's own frames `step` apart a stored gap reaches 0.9 x minInterval + step with nothing
+  // missing (a 50 fps clip on a phone keeps every other frame; a clip longer than the frame cap
+  // keeps every Nth). Half a step more is allowed for variable frame rates and timestamp jitter.
+  // A longer gap (including from 0 to the first frame, and from the last frame to the end) counts
+  // as missing beyond that allowance.
+  // times: stored frame times (s, ascending); duration (s; not finite = unknown); step: the clip's
+  // frame interval (typicalStep; 0 = unknown, taken as 1/30 s); minInterval: the keep rule's (s).
+  // -> 0..1 (0 without frames, 1 when the duration is unknown).
+  function coverageOf(times, duration, step, minInterval) {
+    if (!times || !times.length) return 0;
+    if (!(isFinite(duration) && duration > 0)) return 1;
+    var st = step > 0 ? step : 1 / 30;
+    var allowed = 0.9 * (minInterval > 0 ? minInterval : 0) + 1.5 * st;
+    var missing = 0, prev = 0;
+    for (var i = 0; i <= times.length; i++) {
+      var t = i < times.length ? times[i] : duration;
+      var gap = t - prev;
+      if (gap > allowed) missing += gap - allowed;
+      prev = Math.max(prev, t);
+    }
+    return Math.max(0, Math.min(1, 1 - missing / duration));
+  }
+
   // ── Extraction ────────────────────────────────────────────────────────
   //
   // opts:
@@ -206,6 +247,7 @@ var FrameStore = (function () {
     var canvas = null, ctx = null;
     var W = 0, H = 0, nativeW = 0, nativeH = 0;
     var duration = NaN, srcPeriod = 0, minInterval = 1 / maxFps;
+    var srcGaps = [];           // media-time gaps between the frames playback presented
     var method = 'none', error = null;
     var stats = { playbackFrames: 0, seekFrames: 0, stop: null, rates: [] };
 
@@ -280,6 +322,7 @@ var FrameStore = (function () {
             if (lastMt >= 0) {
               var d = mt - lastMt;
               if (d > 0.002 && (!srcPeriod || d < srcPeriod)) srcPeriod = d;
+              if (d > 0.002) srcGaps.push(d);
             }
             lastMt = mt;
             var keep = mt - lastStored >= minInterval * 0.9 && pending < MAX_PENDING_ENCODES;
@@ -450,15 +493,17 @@ var FrameStore = (function () {
     var kept = slots.filter(function (s) { return s.blob; }).sort(function (a, b) { return a.t - b.t; });
     var bytes = 0;
     kept.forEach(function (s) { bytes += s.blob.size; });
-    var period = Math.max(srcPeriod || 1 / 30, minInterval);
-    var expected = isFinite(duration) ? Math.max(1, Math.round(duration / period)) : kept.length;
+    var keptTimes = kept.map(function (s) { return s.t; });
+    // the clip's frame interval as presented (the smallest gap only if playback saw no gap at all)
+    var step = typicalStep(srcGaps) || srcPeriod;
+    stats.step = step ? Math.round(step * 1e5) / 1e5 : null;
     var store = new Store({
-      times: kept.map(function (s) { return s.t; }),
+      times: keptTimes,
       blobs: kept.map(function (s) { return s.blob; }),
       width: W, height: H, nativeWidth: nativeW, nativeHeight: nativeH,
       duration: duration,
-      fps: srcPeriod ? Math.round(1 / srcPeriod) : null,
-      coverage: kept.length ? Math.min(1, kept.length / expected) : 0,
+      fps: step ? Math.round(1 / step) : null,
+      coverage: coverageOf(keptTimes, duration, step, minInterval),
       method: method,
       error: error || (kept.length ? null : 'no-frames'),
       extractMs: Math.round(performance.now() - started),
@@ -473,5 +518,6 @@ var FrameStore = (function () {
     return store;
   }
 
-  return { prime: prime, extract: extract };
+  return { prime: prime, extract: extract, _core: { typicalStep: typicalStep, coverageOf: coverageOf, indexAt: indexAt } };
 })();
+if (typeof module !== 'undefined' && module.exports) module.exports = FrameStore;
