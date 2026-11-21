@@ -31,7 +31,7 @@
 
     <div class="upload-head">
       <h1 class="upload-h1">Analyze your running form</h1>
-      <p class="upload-sub">Upload a side and a back clip, plus a front clip if you can film one. The scan runs in your browser — nothing is uploaded.</p>
+      <p class="upload-sub">Upload a side and a back clip, plus a front clip if you can film one. The scan runs in your browser, and your videos stay on your device.</p>
     </div>
 
     <!-- Mobile-only perf / accuracy notice. CSS hides this on desktop. -->
@@ -39,7 +39,7 @@
       <div class="mpn-icon">&#9888;</div>
       <div>
         <div class="mpn-title">Works on your phone — desktop is a little more precise</div>
-        <div class="mpn-body">Everything runs on your phone — nothing is uploaded. Each clip plays through once while its frames load, then the pose scan runs. Phones check fewer frames when auto-picking each gait phase (and step 60fps clips two frames at a time), so a laptop or desktop gives slightly more precise picks. Back-to-back scans can run slower on a warm phone — give it a minute between runs.</div>
+        <div class="mpn-body">The scan runs on your phone, and your videos stay on it. Each clip plays through once while its frames load, then the pose scan runs. Phones keep smaller frames and at most 30 a second (a 60fps clip keeps every other frame), so a laptop or desktop gives slightly more precise picks. Back-to-back scans can run slower on a warm phone — give it a minute between runs.</div>
       </div>
     </div>
 
@@ -131,13 +131,13 @@
       <div class="analyze-row">
         <button class="btn-main" id="btn-analyze-all" onclick="startAllVideos()" disabled>Analyze videos &#8594;</button>
       </div>
-      <p class="dz-hint analyze-hint">Side and back required · front optional · MP4 / MOV / WebM · fully private · no data uploaded</p>
+      <p class="dz-hint analyze-hint">Side and back required · front optional · MP4 / MOV / WebM · your videos stay on your device</p>
 
       <!-- General video tips -->
       <div class="video-tips">
         <div class="video-tips-title">Recording tips for the best results</div>
         <div class="video-tips-grid">
-          <div class="video-tip-item"><span class="vt-icon">&#9201;</span><span><strong>Keep clips 8 seconds or less.</strong> Each clip plays through once while its frames load, so longer clips take longer, and the scan spreads a fixed number of samples across the whole clip, so extra footage means fewer samples per stride. A few seconds of steady running is ideal.</span></div>
+          <div class="video-tip-item"><span class="vt-icon">&#9201;</span><span><strong>Keep clips 8 seconds or less.</strong> Each clip plays through once while its frames load, and the scan then poses every frame, so longer clips take longer to scan. A few seconds of steady running is ideal.</span></div>
           <div class="video-tip-item"><span class="vt-icon">&#128247;</span><span><strong>Stay close to the camera.</strong> The runner should fill most of the frame. If you are too far away, the pose model cannot accurately identify joint positions.</span></div>
           <div class="video-tip-item"><span class="vt-icon">&#9888;</span><span><strong>Nothing should block your body.</strong> Treadmill handrails, other runners, or objects in front of you will hide joints and reduce detection accuracy. On a treadmill, skip the front clip (the console is in the way) and place the side and back cameras so the handrails are not covering your arms or legs.</span></div>
           <div class="video-tip-item"><span class="vt-icon">&#127939;</span><span><strong>Consider filming both outdoors and on a treadmill.</strong> Treadmill running can change your form — your stride length, foot strike, and trunk lean may differ from outdoor running. If you want a complete picture, analyze one of each and compare the results. A treadmill session without a front clip leaves out the arms-crossing check.</span></div>
@@ -145,7 +145,7 @@
           <div class="video-tip-item"><span class="vt-icon">&#127912;</span><span><strong>Use a uniform background that contrasts with your clothing.</strong> The pose model works by identifying your body against the background. If your clothes blend into the background (e.g., dark clothes on a dark track, or grey clothes against concrete), detection will suffer. A turf field, a plain wall, or any backdrop that is a clearly different color from what you are wearing will give much better results.</span></div>
           <div class="video-tip-item"><span class="vt-icon">&#9728;</span><span><strong>Avoid very bright or very dark lighting.</strong> Overexposed (washed out) or underexposed (too dark) video makes it harder for the model to distinguish your body from the background. Even, natural lighting works best. Avoid filming directly into the sun or in deep shadow.</span></div>
         </div>
-        <div class="video-tips-note">All video processing happens locally in your browser. Nothing is uploaded or stored anywhere.</div>
+        <div class="video-tips-note">Your videos stay on your device: the scan runs in your browser. Saving a session stores its results (measurements and findings, no video) under your account. The PDF report sends the phase frames to our server to build it; they are not kept.</div>
       </div>
 
       <input type="file" id="file-input-side" accept="video/*" class="esl-sr-only" tabindex="-1" aria-hidden="true">
@@ -177,7 +177,7 @@
   <div class="scan-card">
     <h1 class="scan-title">Scanning stride phases</h1>
     <div class="scan-sub" id="scan-sub-text" aria-live="polite">Analyzing your videos for key moments of the running gait cycle.</div>
-    <div class="scan-hint">Each clip first plays through once while its frames load (about as long as the clip itself), then the pose scan runs. Everything happens on your device — nothing is uploaded.</div>
+    <div class="scan-hint">Each clip first plays through once while its frames load (about as long as the clip itself), then the pose scan runs. It all runs on your device; your videos are not uploaded.</div>
     <div class="scan-preview">
       <!-- The one decoder: each clip plays through here once while its frames are captured (frame-store.js). -->
       <video id="capture-video" muted playsinline webkit-playsinline disablepictureinpicture disableremoteplayback preload="auto"></video>
@@ -228,14 +228,14 @@
           <div class="instr-step-num">2</div>
           <div class="instr-step-text">
             <div class="instr-step-title">Get every card to "Strong detection"</div>
-            <div class="instr-step-desc">The detection badge on each card (and the quality card at the top of the inspector) should read <strong>"Strong detection"</strong> in green. If it does not, click the <strong>Analyze</strong> button again, or use the <strong>&#8722;1f / +1f / &#8722;5f / +5f / &#8722;1s / +1s</strong> frame step buttons to pick a clearer frame.</div>
+            <div class="instr-step-desc">The detection badge on each card (and the quality card at the top of the inspector) should read <strong>"Strong detection"</strong> in green. If it does not, use the <strong>&#8722;1f / +1f / &#8722;5f / +5f / &#8722;1s / +1s</strong> frame step buttons to pick a clearer frame nearby and click <strong>Analyze</strong>. Analyzing the same frame again gives the same result.</div>
           </div>
         </div>
         <div class="instr-step">
           <div class="instr-step-num">3</div>
           <div class="instr-step-text">
             <div class="instr-step-title">Make sure each frame matches its description</div>
-            <div class="instr-step-desc">Each card describes what the frame should look like (for example, "the moment the left foot first fully contacts the ground"). If the auto-selected frame does not match, <strong>use the frame step buttons (&#8722;1f / +1f / &#8722;5f / +5f / &#8722;1s / +1s) to find the right moment</strong> and click Analyze again.</div>
+            <div class="instr-step-desc">Each card describes what the frame should look like (for example, "the moment the left foot first fully contacts the ground"). If the auto-selected frame does not match, <strong>use the frame step buttons (&#8722;1f / +1f / &#8722;5f / +5f / &#8722;1s / +1s) to find the right moment</strong> and click Analyze.</div>
           </div>
         </div>
         <div class="instr-step">
@@ -419,14 +419,14 @@
       <strong>A note about these reference ranges:</strong> The ranges below are based on data from elite-level marathoners. Very few recreational runners will match these ranges across every metric, and that is completely normal. A value outside the elite range does not mean something is wrong or needs to be changed. Running mechanics are highly individual, and what matters most is efficiency and comfort within your own body. This data is provided for informational context only — not as a target to chase or a diagnosis of a problem.
     </div>
 
-    <div class="summary-sub">All angles below are measured in degrees and compared to reference ranges from elite runners. Only the angles relevant for each gait phase are shown — a dash indicates the metric is not applicable for that phase. <span id="summary-click-hint" class="screen-only">Click any column header to open and re-examine that phase.</span></div>
+    <div class="summary-sub">Angles are in degrees and are compared to elite reference ranges, or to a default range where there is not enough elite data yet. Only the angles relevant for each gait phase are shown — a dash indicates the metric is not applicable for that phase. <span id="summary-click-hint" class="screen-only">Click any column header to open and re-examine that phase.</span></div>
     <div class="summary-scroll">
       <table class="stbl" id="summary-table"><thead></thead><tbody></tbody></table>
     </div>
     <div class="legend-strip">
-      <div class="ls-item"><span class="ls-key">&#9656; Within range</span> — value falls inside elite reference band</div>
-      <div class="ls-item"><span class="ls-key">&#9652; Above range</span> — value is above elite reference band</div>
-      <div class="ls-item"><span class="ls-key">&#9662; Below range</span> — value is below elite reference band</div>
+      <div class="ls-item"><span class="ls-key">&#9656; Within range</span> — value falls inside the reference band</div>
+      <div class="ls-item"><span class="ls-key">&#9652; Above range</span> — value is above the reference band</div>
+      <div class="ls-item"><span class="ls-key">&#9662; Below range</span> — value is below the reference band</div>
       <div class="ls-item"><span class="ls-key">– Not applicable</span> · <span class="ls-key">not analyzed</span> · <span class="ls-key ls-warn">side view needed</span></div>
     </div>
     <div id="fb-summary" class="fb-summary" hidden></div>
@@ -453,7 +453,7 @@
     </div>
     <div class="report-footnote">
       <div class="rf-head">&#9888; A value looks wildly out of range?</div>
-      Almost always means the <strong>wrong gait phase</strong> was selected, or the camera was <strong>off-axis</strong> on a side-view frame. Open that phase card, compare your frame to the helper photos, and re-analyze. A clean frame almost always pulls extreme values back into a sensible range.
+      Almost always means the <strong>wrong gait phase</strong> was selected, or the camera was <strong>off-axis</strong> on a side-view frame. Open that phase card, compare your frame to the helper photos, step to the right frame and click Analyze. A clean frame almost always pulls extreme values back into a sensible range.
     </div>
   </div>
 </div>
@@ -560,7 +560,7 @@
             <span class="toggle-arrow">&#9660;</span>
           </button>
           <div class="ep-measurements-body open" id="ep-meas-body">
-            <div class="ep-measurements-note">Angles measured from this frame, compared against elite reference ranges in the final report.</div>
+            <div class="ep-measurements-note">Angles measured from this frame, compared against reference ranges in the final report.</div>
             <div id="ep-metrics"><div class="ep-no-data">Analyze a frame to see angles</div></div>
           </div>
         </div>
@@ -714,7 +714,7 @@ var esflGate = esLabs.mountAuthGate('#esfl-gate', {
     { strong: 'Upload & scan, free', span: '— pose detection runs on your videos at no cost, every gait phase scanned' },
     { strong: 'Gender-specific reference data', span: '— your angles are graded against runners of the same gender, so the ranges and severity scores are tailored to your body, not averaged across everyone' },
     { strong: 'Save your sessions', span: '— come back any time and pick up where you left off' },
-    { strong: '100% private', span: '— videos never leave your browser; pose detection runs locally' }
+    { strong: 'Your videos stay on your device', span: '— pose detection runs in your browser. Only the PDF report sends the phase frames to our server, and they are not kept' }
   ],
   microcopy: '<strong>Free to try</strong> · No card to start · 1-tap signup',
   emailDefault: 'signup',
@@ -874,19 +874,16 @@ function renderQualityCard(kps){
 
   var tipsHTML;
   if(q.level === 'strong') {
-    tipsHTML = 'The pose model identified all major joints clearly. If the overlay looks off, click <strong>&#8635; Analyze</strong> again — sometimes a second pass improves accuracy.';
+    tipsHTML = 'The pose model identified all major joints clearly. If the overlay still looks off, step to a nearby frame (<strong>&#8722;1f / +1f</strong>) and click <strong>&#8635; Analyze</strong>.';
   } else if(q.level === 'fair') {
     tipsHTML =
-      'Fair detection is usually fine to use. If you want to push it to Strong:' +
-      '<br>&#8226; Click <strong>&#8635; Analyze</strong> again — a second pass often improves things.' +
-      '<br>&#8226; Step <strong>&#8722;1f / +1f</strong> to a nearby frame with less motion blur.' +
+      'Fair detection is usually fine to use. If you want to push it to Strong, step <strong>&#8722;1f / +1f</strong> to a nearby frame with less motion blur and click <strong>&#8635; Analyze</strong>. Analyzing the same frame again gives the same result.' +
       '<div class="dq-note">Common causes of fair-vs-strong: clothing blending into the background, very bright/dark lighting, runner far from camera, or limbs overlapping.</div>';
   } else {
     tipsHTML =
       '<strong>Try this:</strong>' +
-      '<br>1. Click <strong>&#8635; Analyze</strong> again — sometimes a second or third pass produces a better result.' +
-      '<br>2. Step to a different frame where the runner is clearly visible with no limb overlap and minimal motion blur.' +
-      '<br>3. Make sure the frame matches the phase described in "What to look for".' +
+      '<br>1. Step to a different frame where the runner is clearly visible with no limb overlap and minimal motion blur, then click <strong>&#8635; Analyze</strong>. The same frame always gives the same result.' +
+      '<br>2. Make sure the frame matches the phase described in "What to look for".' +
       '<div class="dq-note">If detection stays weak across multiple frames, the video itself is the issue: clothing too close in color to background, lighting too bright/dark, or runner too far from camera. Better contrast (different-colored clothes on a uniform background like turf or a plain wall) will make the biggest difference.</div>';
   }
 
@@ -928,7 +925,7 @@ function toggleQualityDetails(btn){
 
 function renderSideViewWarning(key){
   var el=document.getElementById('metrics-mini-'+key);
-  if(el) el.innerHTML='<span class="mm-item" style="color:var(--warn-ink);border-color:var(--warn-line);background:var(--warn-wash)">&#9888; Side view required for angle analysis</span>';
+  if(el) el.innerHTML='<span class="mm-item" style="color:var(--warn-ink);border-color:var(--warn-line);background:var(--warn-wash)">&#9888; Not a side view \u2014 left out of the report</span>';
   METRIC_ROWS.forEach(function(r){
     var cell=document.getElementById('sc-'+key+'-'+r.key);
     if(cell) cell.innerHTML='<span class="sv na warn" title="This frame looks front- or back-facing">side view needed</span>';
@@ -2516,7 +2513,7 @@ function openExpand(key){
     renderExpandMetricsFrontBack(ph.frontBackMetrics);
   } else if(ph.metrics && !isFrontBack && ph.sideView===false){
     document.getElementById('ep-metrics').innerHTML=
-      '<div class="ep-no-data ep-no-data-warn">&#9888; Side view required for angle analysis \u2014 this frame appears to be front or back facing</div>';
+      '<div class="ep-no-data ep-no-data-warn">&#9888; This frame looks front- or back-facing, so its side-view angles are left out of the report. Step to a frame where the runner is side-on and click \u21bb Analyze.</div>';
   } else if(ph.metrics && !isFrontBack){
     renderExpandMetrics(ph.metrics);
   } else {
@@ -2896,7 +2893,7 @@ function getTourSteps(){
   return [
     {
       title: 'Review every card before you finish',
-      desc: 'We picked a frame for each phase of your stride. <strong>Click any card</strong> to open the inspector with the chosen frame, a pose overlay and the detection quality, confirm the right moment was caught, and re-analyze if not. This 60-second walkthrough shows you the tools &mdash; <strong>finish it before you adjust any frames</strong>.',
+      desc: 'We picked a frame for each phase of your stride. <strong>Click any card</strong> to open the inspector with the chosen frame, a pose overlay and the detection quality, confirm the right moment was caught, and pick a better frame if not. This 60-second walkthrough shows you the tools &mdash; <strong>finish it before you adjust any frames</strong>.',
       setup: function(){ if(document.getElementById('expand-overlay').classList.contains('open')) closeExpand(); },
       target: function(){ return document.querySelector('#phase-groups .phase-card'); },
       align: 'auto'
@@ -2916,8 +2913,8 @@ function getTourSteps(){
       align: 'auto'
     },
     {
-      title: 'Click Analyze as many times as needed',
-      desc: 'Each click re-analyzes the current frame. Pose detection has some randomness, so a second or third pass on the same frame can sometimes bump detection quality from <em>Fair</em> to <em>Strong</em>. If multiple re-analyses still don’t improve it, use the frame step buttons or the examples helper to pick a clearer frame.',
+      title: 'Analyze the frame on screen',
+      desc: 'Each click measures the frame on screen, and the same frame always gives the same pose. If detection stays <em>Fair</em> or <em>Weak</em>, use the frame step buttons or the examples helper to pick a clearer frame nearby, then click Analyze on that one.',
       setup: function(){ ensureTourCardOpen(); },
       target: function(){ return document.getElementById('ep-re-btn'); },
       align: 'auto'
@@ -3360,7 +3357,7 @@ async function eflReanalyzeOnce(){
       drawPose(ctx,kps,W,H,{view:vKey});
       if(!ph.sideView){
         document.getElementById('ep-metrics').innerHTML=
-          '<div class="ep-no-data ep-no-data-warn">&#9888; Side view required for angle analysis — this frame appears to be front or back facing</div>';
+          '<div class="ep-no-data ep-no-data-warn">&#9888; This frame looks front- or back-facing, so its side-view angles are left out of the report. Step to a frame where the runner is side-on and click \u21bb Analyze.</div>';
         renderSideViewWarning(expandKey);
       } else {
         renderExpandMetrics(ph.metrics);
@@ -3426,7 +3423,9 @@ function renderExpandMetricsFrontBack(fbm) {
   var stanceLabel = fbm.stanceSide ? ' (' + fbm.stanceSide + ' stance)' : '';
   html += '<div class="ep-metric-block">';
   html += '<div class="ep-ml" style="margin-bottom:6px"><div class="ep-dot" style="background:var(--purple)"></div><strong>Hip drop' + stanceLabel + '</strong></div>';
-  html += '<div class="ep-metric-bio">Contralateral pelvis drop during single-leg stance, indicating glute medius strength.'+(isFront?'':eflNoFront?' With no front clip, hip drop is measured from this back view.':' This back view is used to confirm hip drop findings from the front view.')+'</div>';
+  var hipDropRefNote = fbm.hipDropRef === 'tilt-corrected' ? ' Measured against level, with the camera\u2019s tilt taken out.'
+    : fbm.hipDropRef === 'trunk' ? ' On this frame it is measured against the trunk (the camera\u2019s tilt could not be estimated), so a sideways lean adds to it.' : '';
+  html += '<div class="ep-metric-bio">How far the pelvis drops on the swing-leg side during single-leg stance, a sign of glute medius control.'+hipDropRefNote+(isFront?'':eflNoFront?' With no front clip, hip drop is measured from this back view.':' This back view is used to confirm hip drop findings from the front view.')+'</div>';
   html += '<div class="ep-metric-measured">Value: <span class="ep-mv">'+(fbm.hipDropDeg!==null?fbm.hipDropDeg.toFixed(1)+'\u00b0':'--')+'</span>';
   if(fbm.hipDrop!==null) html += ' — <span style="color:var(--muted2)">'+(fbm.hipDrop>0?'Left hip lower':'Right hip lower')+'</span>';
   html += '</div></div>';

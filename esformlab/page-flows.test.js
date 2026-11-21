@@ -335,10 +335,34 @@ async function pdfChecks() {
   delete ctx.eflSavedFrameImages;
 }
 
+// ── 6. what the page tells athletes (F13 privacy, F14 Analyze, wave A wording) ──
+function copyChecks() {
+  var text = SRC.replace(/\s+/g, ' ');
+  [/nothing is uploaded/i, /stored anywhere/i, /no data uploaded/i, /100% private/i, /randomness/i, /second (or third )?pass/i,
+    /fixed number of samples/i, /Analyze<\/strong> again/, /re-analy[sz]e if not/i, /Side view required for angle analysis/,
+    /Contralateral pelvis drop/].forEach(function (re) {
+    ok('copy: no "' + re.source + '"', !re.test(text), (text.match(re) || [])[0]);
+  });
+  ['your videos stay on your device',
+    'Saving a session stores its results (measurements and findings, no video) under your account.',
+    'The PDF report sends the phase frames to our server to build it; they are not kept.',
+    'Only the PDF report sends the phase frames to our server, and they are not kept',
+    'Analyzing the same frame again gives the same result.',
+    'the same frame always gives the same pose',
+    'and the scan then poses every frame, so longer clips take longer to scan.',
+    'Measured against level, with the camera\\u2019s tilt taken out.',
+    'so its side-view angles are left out of the report.',
+    'or to a default range where there is not enough elite data yet'].forEach(function (s) {
+    ok('copy: says "' + s + '"', text.indexOf(s) !== -1);
+  });
+  ok('copy: never suggests slow motion', !/slow[- ]?mo(tion)?\b/i.test(text.replace(/<!--[\s\S]*?-->/g, '')));
+}
+
 hintChecks();
 refreshChecks();
 swapChecks();
 majorityChecks();
+copyChecks();
 pdfChecks().then(function () {
   console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);
