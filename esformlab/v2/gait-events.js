@@ -141,7 +141,7 @@ var EslGaitEvents = (function () {
   function buildSeries(frames, meta) {
     var U = uniqueFrames(frames);
     var n = U.length;
-    var S = { n: n, i: [], t: [], ok: [], has: [], trk: [], cut: [], hip: [], sh: [], ank: [[], []], knee: [[], []], hipL: [[], []],
+    var S = { n: n, i: [], t: [], ok: [], has: [], trk: [], cut: [], hip: [], sh: [], ank: [[], []], knee: [[], []], hipL: [[], []], shL: [[], []],
       nose: [], ear: [[], []], trunk: [], core: [], w: meta.w, h: meta.h };
     var q;
     for (q = 0; q < n; q++) {
@@ -160,6 +160,7 @@ var EslGaitEvents = (function () {
       S.ank[0].push(k ? k[ix.lAnk] : null); S.ank[1].push(k ? k[ix.rAnk] : null);
       S.knee[0].push(k ? k[ix.lKnee] : null); S.knee[1].push(k ? k[ix.rKnee] : null);
       S.hipL[0].push(k ? k[ix.lHip] : null); S.hipL[1].push(k ? k[ix.rHip] : null);
+      S.shL[0].push(k ? k[ix.lSh] : null); S.shL[1].push(k ? k[ix.rSh] : null);
       S.nose.push(k ? k[ix.nose] : null);
       S.ear[0].push(k ? k[ix.lEar] : null); S.ear[1].push(k ? k[ix.rEar] : null);
       S.trunk.push(hip && sh ? Math.hypot(hip[0] - sh[0], hip[1] - sh[1]) : null);
@@ -751,24 +752,33 @@ var EslGaitEvents = (function () {
   };
 
   // Put MoveNet's left/right labels into anatomical order for the view: in a back view the runner's
-  // left hip is on the image left, in a front view on the image right. A frame whose hips are the
-  // wrong way round is relabelled (hip, knee and ankle labels swapped). Returns the count and the
-  // per-frame flags (1 = relabelled).
+  // left side is on the image left, in a front view on the image right. The legs and the upper body
+  // are decided separately, because MoveNet mirrors them separately: the legs alone when they cross
+  // or blur, or the whole body when it takes the runner to face the other way. A frame whose hips
+  // are the wrong way round has its legs relabelled (hip, knee and ankle labels swapped; flag). A
+  // frame whose shoulders are the wrong way round has its upper body relabelled (shoulders, elbows,
+  // wrists, eyes and ears; armFlag), so a whole-body mirror never leaves the arms on the wrong side
+  // of the corrected hips (which would read as both arms crossing the midline). When the shoulders
+  // cannot tell (one under the score floor, or the two within 0.1 trunk lengths of each other) the
+  // upper body follows the legs. Only the legs are relabelled in S (the arms are not used here).
+  // Returns the counts and the per-frame flags (1 = relabelled).
   function fixMirror(S, view) {
-    var want = view === 'back' ? -1 : 1, fixed = 0, flag = [];
+    var want = view === 'back' ? -1 : 1, fixed = 0, flag = [], armFlag = [], armFixed = 0;
     for (var q = 0; q < S.n; q++) {
       flag.push(0);
       var lh = S.hipL[0][q], rh = S.hipL[1][q];
-      if (!lh || !rh) continue;
-      var hipSign = Math.sign(lh[0] - rh[0]);
-      if (hipSign === -want) {
+      if (lh && rh && Math.sign(lh[0] - rh[0]) === -want) {
         fixed++; flag[q] = 1;
         var t = S.ank[0][q]; S.ank[0][q] = S.ank[1][q]; S.ank[1][q] = t;
         t = S.knee[0][q]; S.knee[0][q] = S.knee[1][q]; S.knee[1][q] = t;
         t = S.hipL[0][q]; S.hipL[0][q] = S.hipL[1][q]; S.hipL[1][q] = t;
       }
+      var ls = S.shL[0][q], rs = S.shL[1][q], arm = flag[q];
+      if (ls && rs && ls[2] >= MINS && rs[2] >= MINS && Math.abs(ls[0] - rs[0]) >= 0.1 * S.scale[q]) arm = Math.sign(ls[0] - rs[0]) === -want ? 1 : 0;
+      armFlag.push(arm);
+      if (arm) armFixed++;
     }
-    return { fixed: fixed, flag: flag };
+    return { fixed: fixed, flag: flag, armFixed: armFixed, armFlag: armFlag };
   }
 
   // The usable (or any) unique frame nearest tau; in segment g when g is given.
@@ -959,7 +969,7 @@ var EslGaitEvents = (function () {
       var qm = S.i.indexOf(picks[mv]);
       picks[mv] = S.i[nearestFree(S, qm, used, true)]; conf[mv] = null;
     }
-    return { phases: picks, contacts: [], P: P, mirrored: mir.fixed, mirrorFlag: mir.flag, mids: mids.length, confidence: conf, T: T };
+    return { phases: picks, contacts: [], P: P, mirrored: mir.fixed, mirrorFlag: mir.flag, armFlag: mir.armFlag, mids: mids.length, confidence: conf, T: T };
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1018,7 +1028,7 @@ var EslGaitEvents = (function () {
     if (!S.n) {
       // nothing to work on: every phase is missing
       return { phases: view === 'side' ? { l_foot: null, r_foot: null, l_toe: null, r_toe: null, mid: null } : { l: null, r: null },
-        contacts: [], diag: { view: view, legSwap: perInputFrame(frames, []), confidence: {}, facing: null,
+        contacts: [], diag: { view: view, legSwap: perInputFrame(frames, []), armSwap: perInputFrame(frames, []), confidence: {}, facing: null,
           dir: null, facingAt: perInputValue(frames, []), tracks: { main: null, count: {} }, pickTrk: {}, legsCoincide: null } };
     }
     if (view === 'side') {
@@ -1032,6 +1042,7 @@ var EslGaitEvents = (function () {
         facingAt: perInputValue(frames, res.D),   // the same, per input frame (each segment its own)
         swaps: res.swaps, spikes: res.spikes, P: res.P,
         legSwap: perInputFrame(frames, res.swapState),
+        armSwap: perInputFrame(frames, []),       // side views keep MoveNet's arm labels
         tracks: trackDiag(res.T), pickTrk: pickTracks(S, out.phases),
         coincide: Math.round(res.coincide * 100) / 100,   // share of contacts with a twin on the other leg
         legsCoincide: hidden,                     // {leg: 'left'|'right', keys: [...]} or null (twinPicks)
@@ -1042,13 +1053,14 @@ var EslGaitEvents = (function () {
     return { phases: fb.phases, contacts: fb.contacts, diag: {
       view: view, facing: view === 'front' ? 'toward' : 'away', P: fb.P, mirrored: fb.mirrored, mids: fb.mids,
       legSwap: perInputFrame(frames, fb.mirrorFlag),
+      armSwap: perInputFrame(frames, fb.armFlag),
       tracks: trackDiag(fb.T), pickTrk: pickTracks(S, fb.phases),
       confidence: fb.confidence
     } };
   }
 
   return { detect: detect, _core: { buildSeries: buildSeries, frameAt: frameAt, facingVote: facingVote, sideFacing: sideFacing,
-    trackInfo: trackInfo, C: C, FB: FB } };
+    trackInfo: trackInfo, fixMirror: fixMirror, C: C, FB: FB } };
 })();
 
 if (typeof module !== 'undefined') module.exports = EslGaitEvents;

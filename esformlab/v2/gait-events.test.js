@@ -57,8 +57,9 @@ var LOAD_DELAY = 0.055;
 // o: view 'side'|'front'|'back', facing +1 (image right) / -1 (side only), fps (container rate),
 //    dur (s), P (stride, s), Tc (stance, s), t0 (first left strike, s), dupEvery (every Nth frame
 //    repeats the previous picture), swap: [t_from, t_to] pictures whose leg labels MoveNet swaps,
-//    swapWhat: 'leg' (hip, knee, ankle) | 'ankle', noise (px), seed, sc (trunk length, px), x0 (hip x
-//    at mid-clip, px), rScore (the right leg's keypoint score), hy0 (hip height, px).
+//    swapWhat: 'leg' (hip, knee, ankle) | 'ankle' | 'body' (every left/right pair: the whole body
+//    mirrored), noise (px), seed, sc (trunk length, px), x0 (hip x at mid-clip, px), rScore (the
+//    right leg's keypoint score), shScore (the shoulders' score), hy0 (hip height, px).
 var W = 1280, H = 720;
 function runner(o) {
   var view = o.view, dir = o.facing || 1, fps = o.fps, P = o.P || 0.72, Tc = o.Tc || 0.24;
@@ -133,9 +134,10 @@ function runner(o) {
         kps[15 + lg] = J(hx + sx * 0.14 * g, fy, 0.8);
       }
     }
+    if (o.shScore != null) { kps[5][2] = o.shScore; kps[6][2] = o.shScore; }
     var sw = !!(o.swap && t >= o.swap[0] && t <= o.swap[1]);
     if (sw) {
-      var idx = o.swapWhat === 'ankle' ? [15] : [11, 13, 15];
+      var idx = o.swapWhat === 'ankle' ? [15] : o.swapWhat === 'body' ? [1, 3, 5, 7, 9, 11, 13, 15] : [11, 13, 15];
       idx.forEach(function (j) { var x = kps[j]; kps[j] = kps[j + 1]; kps[j + 1] = x; });
     }
     swapped.push(sw);
@@ -475,6 +477,37 @@ section('side, duplicate frames (every 2nd picture repeated: 15 fps content in 3
     var sim = runner({ view: view, fps: 30, dur: 1.6, t0: 0.12, seed: view === 'front' ? 911 : 912 });
     checkFrontBack(view + ' two strides', sim);
   });
+  // The legs and the upper body are put in anatomical order separately (diag.legSwap for hips,
+  // knees and ankles; diag.armSwap for shoulders, elbows, wrists, eyes and ears).
+  section(view + ', 30 fps, MoveNet mirrors the WHOLE body for ~0.2 s', function () {
+    var sim = runner({ view: view, fps: 30, dur: 3.0, swap: [1.2, 1.4], swapWhat: 'body', seed: view === 'front' ? 921 : 922 });
+    var out = checkFrontBack(view + ' body mirrored', sim);
+    checkLegSwap(view + ' body mirrored', sim, out);
+    eq(view + ' body mirrored: armSwap true exactly on the mirrored frames', JSON.stringify(out.diag.armSwap), JSON.stringify(sim.swapped));
+  });
+  section(view + ', 30 fps, the whole clip mirrored (a ' + (view === 'front' ? 'back' : 'front') + ' clip in the ' + view + ' slot)', function () {
+    var sim = runner({ view: view, fps: 30, dur: 3.0, swap: [0, 3], swapWhat: 'body', seed: view === 'front' ? 923 : 924 });
+    var out = G.detect(sim.input);
+    ok(view + ' all mirrored: legs relabelled on every frame', out.diag.legSwap.every(Boolean));
+    ok(view + ' all mirrored: arms relabelled on every frame', out.diag.armSwap.every(Boolean));
+  });
+  section(view + ', 30 fps, MoveNet mirrors the legs only: the arms keep their labels', function () {
+    var sim = runner({ view: view, fps: 30, dur: 3.0, swap: [1.2, 1.4], seed: view === 'front' ? 925 : 926 });
+    var out = G.detect(sim.input);
+    checkLegSwap(view + ' legs mirrored', sim, out);
+    ok(view + ' legs mirrored: no arm relabelled', !out.diag.armSwap.some(Boolean), out.diag.armSwap);
+  });
+  section(view + ', 30 fps, whole body mirrored with unconfident shoulders: the arms follow the legs', function () {
+    var sim = runner({ view: view, fps: 30, dur: 3.0, swap: [1.2, 1.4], swapWhat: 'body', shScore: 0.1, seed: view === 'front' ? 927 : 928 });
+    var out = G.detect(sim.input);
+    eq(view + ' weak shoulders: armSwap = legSwap', JSON.stringify(out.diag.armSwap), JSON.stringify(out.diag.legSwap));
+    ok(view + ' weak shoulders: the mirrored frames relabelled', out.diag.armSwap.some(Boolean));
+  });
+});
+section('side views keep MoveNet\'s arm labels', function () {
+  var sim = runner({ view: 'side', facing: 1, fps: 30, dur: 2.0, seed: 931 });
+  var out = G.detect(sim.input);
+  ok('side: armSwap all false, one per frame', out.diag.armSwap.length === sim.input.frames.length && !out.diag.armSwap.some(Boolean));
 });
 
 // ── degenerate input ─────────────────────────────────────────────

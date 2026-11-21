@@ -46,6 +46,8 @@ var EslScanV2 = (function () {
   // gait-events' front/back picks (l, r) -> the page's phase keys
   var FB_KEYS = { front: { l: 'mid_front_l', r: 'mid_front_r' }, back: { l: 'mid_back_l', r: 'mid_back_r' } };
   var LEG_PAIRS = [[11, 12], [13, 14], [15, 16]];
+  // the upper body's left/right pairs: eyes, ears, shoulders, elbows, wrists
+  var ARM_PAIRS = [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]];
   var VIEW_LABEL = { side: 'Side', front: 'Front', back: 'Back' };
 
   // ── pure helpers (node-tested) ─────────────────────────────────────────
@@ -80,11 +82,16 @@ var EslScanV2 = (function () {
 
   // A copy of kps ({x, y, score, name} x17) with the leg keypoints moved to the other side when
   // swap is true. Names stay with their index, so index 11 is always named left_hip.
-  function relabelLegs(kps, swap) {
+  function relabelLegs(kps, swap) { return swapPairs(kps, swap ? LEG_PAIRS : []); }
+  // The same for the upper body (eyes, ears, shoulders, elbows, wrists).
+  function relabelArms(kps, swap) { return swapPairs(kps, swap ? ARM_PAIRS : []); }
+  // Both: the pose the page gets for a frame whose legs (legSwap) and upper body (armSwap) gait-events
+  // found on the wrong side.
+  function relabelPose(kps, legs, arms) { return swapPairs(kps, (legs ? LEG_PAIRS : []).concat(arms ? ARM_PAIRS : [])); }
+  function swapPairs(kps, pairs) {
     if (!kps) return null;
     var out = kps.map(function (p) { return p ? { x: p.x, y: p.y, score: p.score, name: p.name } : p; });
-    if (!swap) return out;
-    LEG_PAIRS.forEach(function (pr) {
+    pairs.forEach(function (pr) {
       var a = out[pr[0]], b = out[pr[1]];
       if (!a || !b) return;
       var ax = a.x, ay = a.y, as = a.score;
@@ -253,8 +260,9 @@ var EslScanV2 = (function () {
   }
 
   var core = {
-    SIDE_KEYS: SIDE_KEYS, FB_KEYS: FB_KEYS, LEG_PAIRS: LEG_PAIRS, toDetectFrames: toDetectFrames, legSwapAt: legSwapAt,
-    relabelLegs: relabelLegs, scaleKps: scaleKps, mapPicks: mapPicks, fpsOf: fpsOf, stepInfo: stepInfo, viewWarnings: viewWarnings,
+    SIDE_KEYS: SIDE_KEYS, FB_KEYS: FB_KEYS, LEG_PAIRS: LEG_PAIRS, ARM_PAIRS: ARM_PAIRS, toDetectFrames: toDetectFrames, legSwapAt: legSwapAt,
+    relabelLegs: relabelLegs, relabelArms: relabelArms, relabelPose: relabelPose, scaleKps: scaleKps, mapPicks: mapPicks, fpsOf: fpsOf,
+    stepInfo: stepInfo, viewWarnings: viewWarnings,
     poseOrSearch: poseOrSearch, waitFor: waitFor, trackPacing: trackPacing, TARGETS: TARGETS, missingTargets: missingTargets
   };
   if (typeof document === 'undefined') return { _core: core };
@@ -288,7 +296,7 @@ var EslScanV2 = (function () {
     return { _core: core, active: false, inactive: missing };
   }
 
-  var byStore = new WeakMap();   // store -> {frames, diag, gait, legSwap} of its last scan
+  var byStore = new WeakMap();   // store -> {frames, diag, gait, legSwap, armSwap, posed} of its last scan
   var canvasCtx = new WeakMap(); // canvas -> {key, t}: which phase and time the canvas was drawn from
   var anonCtx = null;            // {key, t} of the analyzePoseAtT call in flight (its canvas is private)
   var realDetector = null;
@@ -304,7 +312,8 @@ var EslScanV2 = (function () {
   }
   function isCancel(e) { return !!(e && e.eflCancelled); }
 
-  // The tracked pose for (phase key, t), legs relabelled, in stored-frame pixels; null if none.
+  // The tracked pose for (phase key, t), legs and upper body relabelled, in stored-frame pixels;
+  // null if none.
   async function poseFor(key, t) {
     var view = viewOfKey(key);
     var store = view && videoEls[view];
@@ -313,7 +322,7 @@ var EslScanV2 = (function () {
     if (!kps) return null;
     var st = byStore.get(store);
     var i = store.indexAt(t);
-    return relabelLegs(kps, st ? legSwapAt(st.legSwap, i) : false);
+    return relabelPose(kps, st ? legSwapAt(st.legSwap, i) : false, st ? legSwapAt(st.armSwap, i) : false);
   }
 
   // ── the detector proxy ──
@@ -446,7 +455,7 @@ var EslScanV2 = (function () {
     var posed = frames.filter(function (f) { return !!f.kps; }).length;
     if (!posed) {
       pushScanWarning('No runner could be found in the ' + view + ' clip — pick its frames by hand, or film with the runner larger in the frame.');
-      byStore.set(store, { frames: frames, diag: res.diag, gait: null, legSwap: null, posed: 0 });
+      byStore.set(store, { frames: frames, diag: res.diag, gait: null, legSwap: null, armSwap: null, posed: 0 });
       return { res: res, gait: null, picks: null, posed: 0, n: frames.length };
     }
     step.textContent = view === 'side' ? 'Side view: finding foot-strikes, toe-offs and mid-stance...' : label + ' view: finding L and R mid-stance...';
@@ -462,13 +471,14 @@ var EslScanV2 = (function () {
       console.error('[esfl v2] ' + view + ' gait events failed:', e);
     }
     var legSwap = gait && gait.diag ? gait.diag.legSwap : null;
-    byStore.set(store, { frames: frames, diag: res.diag, gait: gait, legSwap: legSwap, posed: posed });
+    var armSwap = gait && gait.diag ? gait.diag.armSwap || null : null;
+    byStore.set(store, { frames: frames, diag: res.diag, gait: gait, legSwap: legSwap, armSwap: armSwap, posed: posed });
     viewWarnings(view, res.diag, gait, labelsByKey()).forEach(pushScanWarning);
     var picks = {};
     var m = gait ? mapPicks(view, gait.phases, frames) : {};
     Object.keys(m).forEach(function (key) {
       var p = m[key];
-      picks[key] = p ? { i: p.i, t: p.t, kps: relabelLegs(frames[p.i].kps, legSwapAt(legSwap, p.i)) } : null;
+      picks[key] = p ? { i: p.i, t: p.t, kps: relabelPose(frames[p.i].kps, legSwapAt(legSwap, p.i), legSwapAt(armSwap, p.i)) } : null;
     });
     // show one picked frame with its skeleton, as v1 left its last sample on the preview
     var show = picks.mid || picks[(FB_KEYS[view] || {}).l] || null;

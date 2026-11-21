@@ -195,11 +195,50 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   eq('warn: hidden far leg, one pick', w, ['The scan could not tell the legs apart in the side clip (the far leg looks hidden), so the L toe-off frame may show the right leg — check it before you review.']);
 })();
 
-// ── toDetectFrames keeps the track and cut ──
+// ── toDetectFrames keeps the track and cut; relabelling the upper body ──
 (function () {
   var d = C.toDetectFrames([{ t: 0, kps: pose(), trk: 1, cut: true }, { t: 1 / 30, kps: pose(), trk: 0 }, { t: 2 / 30, kps: null }]);
   eq('detect frames: track kept', d.map(function (f) { return f.trk; }), [1, 0, null]);
   eq('detect frames: cut kept', d.map(function (f) { return f.cut; }), [true, false, false]);
+  var k = pose();
+  var arms = C.relabelArms(k, true);
+  [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]].forEach(function (p) {
+    eq('relabel arms: ' + NAMES[p[0]] + ' takes the other side', [arms[p[0]].x, arms[p[0]].score], [k[p[1]].x, k[p[1]].score]);
+    eq('relabel arms: names stay with the index ' + p[0], [arms[p[0]].name, arms[p[1]].name], [NAMES[p[0]], NAMES[p[1]]]);
+  });
+  for (var j = 11; j <= 16; j++) eq('relabel arms: legs unchanged ' + NAMES[j], arms[j], k[j]);
+  eq('relabel arms: nose unchanged', arms[0], k[0]);
+  eq('relabel arms off: same values', C.relabelArms(k, false), k);
+  eq('relabelPose: legs and arms = both relabels', C.relabelPose(k, true, true), C.relabelArms(C.relabelLegs(k, true), true));
+  eq('relabelPose: legs only', C.relabelPose(k, true, false), C.relabelLegs(k, true));
+  eq('relabelPose: arms only', C.relabelPose(k, false, true), C.relabelArms(k, true));
+  eq('relabelPose: neither = a copy', C.relabelPose(k, false, false), k);
+  eq('relabelPose: input untouched', k[5].x, 50);
+})();
+
+// ── a whole-body mirror on a front frame, through the page's front/back metrics ──
+// A made-up front-view runner standing tall with the wrists beside the hips (no crossing). MoveNet
+// mirrors every label. gait-events flags the legs (legSwap) and the upper body (armSwap) of that
+// frame; relabelling only the legs puts the hips back but leaves each wrist on the far side of the
+// corrected midline, which the page reads as both arms crossing.
+(function () {
+  var fs = require('fs'), vm = require('vm');
+  var ctx = { console: console, document: { getElementById: function () { return null; } } };
+  vm.createContext(ctx);
+  try {
+    ['gait-data.js', 'gait-engine.js'].forEach(function (f) { vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f }); });
+  } catch (e) { console.log('  (gait-engine.js could not be loaded: front/back metrics section SKIPPED)'); return; }
+  if (typeof ctx.computeFrontBackMetrics !== 'function') { console.log('  (no computeFrontBackMetrics: section SKIPPED)'); return; }
+  // front view: the runner's left side is on the image right
+  var P = { 0: [500, 200], 1: [508, 192], 2: [492, 192], 3: [516, 196], 4: [484, 196], 5: [550, 260], 6: [450, 260],
+    7: [560, 330], 8: [440, 330], 9: [556, 395], 10: [444, 395], 11: [530, 410], 12: [470, 410], 13: [532, 510], 14: [468, 510], 15: [534, 610], 16: [466, 610] };
+  var anat = NAMES.map(function (n, j) { return { x: P[j][0], y: P[j][1], score: 0.8, name: n }; });
+  var mirrored = C.relabelPose(anat, true, true);   // MoveNet's whole-body mirror
+  var cross = function (k) { var m = ctx.computeFrontBackMetrics(k); return [m.lWristCross, m.rWristCross]; };
+  eq('mirror: the anatomical pose has no crossing', cross(anat), [0, 0]);
+  var legsOnly = cross(C.relabelPose(mirrored, true, false));
+  ok('mirror: relabelling the legs alone reads as both arms crossing (the bug)', legsOnly[0] > 0.3 && legsOnly[1] > 0.3, legsOnly);
+  eq('mirror: relabelling legs and upper body reads no crossing', cross(C.relabelPose(mirrored, true, true)), [0, 0]);
 })();
 
 // ── hand-off to gait-events.js (made-up running pose) ──
@@ -433,7 +472,7 @@ function runScan(opts) {
           return { phases: { l_foot: 3, r_foot: 18, l_toe: 9, r_toe: 25, mid: 6 }, contacts: full,
             diag: { confidence: { l_foot: 0.8, r_foot: 0.7, l_toe: 0.6, r_toe: 0.9, mid: 0.5 }, legSwap: false } };
         }
-        return { phases: { l: 4, r: 12 }, contacts: [], diag: { mids: 8, confidence: { l: 0.5, r: 0.5 }, legSwap: false } };
+        return { phases: { l: 4, r: 12 }, contacts: [], diag: { mids: 8, confidence: { l: 0.5, r: 0.5 }, legSwap: false, armSwap: !!opts.fbArmSwap } };
       }
     }
   };
@@ -540,6 +579,15 @@ async function scanChecks() {
   var s = await scanned({ front: stale, uploadFront: false });
   ok('scan, no front, a store left over: resolves', !s.threw, s.threw);
   eq('scan, no front, a store left over: never read', reads, []);
+
+  // the upper body relabelled on front/back frames gait-events found mirrored (diag.armSwap)
+  var h = await scanned({ front: clipStore('front'), uploadFront: true, fbArmSwap: true });
+  ok('arm relabel, scan: resolves', !h.threw, h.threw);
+  var p4 = pose(4);   // the fake tracker's pose at frame 4, where the front and back L picks are
+  eq('arm relabel: the front pick\'s shoulders and wrists take the other side',
+    [h.ctx.phases.mid_front_l.kps[5].x, h.ctx.phases.mid_front_l.kps[6].x, h.ctx.phases.mid_front_l.kps[9].x], [p4[6].x, p4[5].x, p4[10].x]);
+  eq('arm relabel: the legs keep their labels', [h.ctx.phases.mid_back_l.kps[11].x, h.ctx.phases.mid_back_l.kps[16].x], [p4[11].x, p4[16].x]);
+  eq('arm relabel: the side picks keep MoveNet\'s arms', h.ctx.phases.l_foot.kps[5].x, pose(3)[5].x);
 }
 
 // ── build-page.js: the v2 script tags in the main page, and its drift guards ──
