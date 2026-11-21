@@ -163,6 +163,12 @@ function applyPaywallState() {
     if (esLabs.getPassState().unlocked) reportSub.innerHTML = reportSub.__eflUnlockedHtml;
     else reportSub.textContent = 'Unlock your full report to see what each finding means, why it might matter, and the form cues to work on.';
   }
+  // An open Compare shows or blurs its verdicts by the pass too (F38): redraw it.
+  var cmpOv = document.getElementById('compare-overlay');
+  if (cmpOv && cmpOv.classList && cmpOv.classList.contains('open') && document.getElementById('compare-a') &&
+      typeof runCompare === 'function') {
+    try { runCompare(); } catch (e) { console.warn('compare redraw failed:', e && e.message); }
+  }
   if (esLabs.getPassState().unlocked) {
     if (locked) locked.classList.remove('paywall-blur');
     if (summary) summary.classList.remove('paywall-blur');

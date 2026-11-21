@@ -7,10 +7,14 @@
 // metricSideLabel, getRange, detectIssues, renderReport, resetApp,
 // signInWithGoogle, IS_MOBILE_RUNNER, the firebase compat object)
 // remain defined in the main inline script; eflNoFront,
-// eflActivePhaseDefs and eflPhaseCopy come from gait-data.js. Both
+// eflActivePhaseDefs and eflPhaseCopy come from gait-data.js, and
+// eflIssueMeasured / eflPhaseIn from report-render.js. Both
 // scripts share the global scope; this file is loaded after the
 // inline block so the function declarations are hoisted before any
 // user interaction.
+//
+// Also here: the saved-doc clean-up (every doc from Firestore passes
+// eflSanitizeSavedDoc before anything shows it) and the Compare verdicts.
 // ════════════════════════════════════════════════════════════════
 
 // ==============================================================
@@ -33,6 +37,110 @@ function eflFmtDate(raw) {
 function escSaved(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// -- Saved-doc clean-up -------------------------------------------
+// The rules let a user write anything into their own analyses docs, and the
+// admin opens them while acting as that user, with the admin's own sign-in in
+// the tab. So every doc is cleaned when it is listed, opened or compared:
+// only known keys pass, enums are whitelisted, booleans must be booleans and
+// numbers finite numbers. Free text (name, date, details) stays text and is
+// escaped wherever it reaches innerHTML. The issue rules match cleanIssue in
+// functions/esformlab-report-data.js (checked by its test).
+var EFL_ISSUE_KEYS = ['overstriding', 'hipDrop', 'armsCrossing', 'torsoPosition', 'armAngle', 'kneeValgus'];
+var EFL_FB_NUM_KEYS = ['hipDrop', 'hipDropAbs', 'hipDropDeg', 'lWristCross', 'rWristCross',
+  'lKneeValgus', 'rKneeValgus', 'lKneeValgusDeg', 'rKneeValgusDeg', 'avgConfidence'];
+var EFL_SIDE_LABEL_KEYS = ['nearElbowSide', 'leadSide', 'trailSide', 'plantSide'];
+function eflCleanNum(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+function eflCleanSev(v) { return v === 'mild' || v === 'notable' ? v : null; }
+function eflCleanView(v) { return v === 'front' || v === 'back' ? v : null; }
+function eflIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+function eflCleanIssue(key, raw) {
+  if (!eflIsObj(raw)) return null;
+  var sev = eflCleanSev(raw.severity);
+  var out = { detected: raw.detected === true && sev !== null, severity: null,
+    details: typeof raw.details === 'string' ? raw.details.slice(0, 500) : '' };
+  if (out.detected) out.severity = sev;
+  if (typeof raw.measured === 'boolean') out.measured = raw.measured;
+  if (out.measured === false) { out.detected = false; out.severity = null; }
+  if (raw.sideSev && typeof raw.sideSev === 'object') out.sideSev = { L: eflCleanSev(raw.sideSev.L), R: eflCleanSev(raw.sideSev.R) };
+  var sm = raw.sideMeasured;
+  if (sm && typeof sm === 'object' && typeof sm.L === 'boolean' && typeof sm.R === 'boolean') out.sideMeasured = { L: sm.L, R: sm.R };
+  if (raw.sideTagLabel === 'side' || raw.sideTagLabel === 'arm') out.sideTagLabel = raw.sideTagLabel;
+  if (key === 'torsoPosition' && (raw.cueKey === 'torsoUpright' || raw.cueKey === 'torsoLean')) out.cueKey = raw.cueKey;
+  if (raw.views && typeof raw.views === 'object') out.views = { L: eflCleanView(raw.views.L), R: eflCleanView(raw.views.R) };
+  return out;
+}
+function eflCleanIssues(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  EFL_ISSUE_KEYS.forEach(function(k) {
+    var iss = Object.prototype.hasOwnProperty.call(raw, k) ? eflCleanIssue(k, raw[k]) : null;
+    if (iss) out[k] = iss;
+  });
+  return out;
+}
+// Side metrics: the METRIC_ROWS keys as finite numbers, the side labels as 'L'|'R'.
+function eflCleanSideMetrics(raw) {
+  if (!eflIsObj(raw)) return null;
+  var out = {};
+  METRIC_ROWS.forEach(function(r) { var v = eflCleanNum(raw[r.key]); if (v !== null) out[r.key] = v; });
+  EFL_SIDE_LABEL_KEYS.forEach(function(k) { if (raw[k] === 'L' || raw[k] === 'R') out[k] = raw[k]; });
+  return out;
+}
+function eflCleanFrontBack(raw) {
+  if (!eflIsObj(raw)) return null;
+  var out = {};
+  EFL_FB_NUM_KEYS.forEach(function(k) { out[k] = eflCleanNum(raw[k]); });
+  out.stanceSide = raw.stanceSide === 'left' || raw.stanceSide === 'right' ? raw.stanceSide : null;
+  out.hipDropRef = raw.hipDropRef === 'tilt-corrected' || raw.hipDropRef === 'trunk' ? raw.hipDropRef : null;
+  return out;
+}
+function eflCleanPhase(def, raw) {
+  if (!eflIsObj(raw)) return null;
+  var t = eflCleanNum(raw.t);
+  var out = { t: t !== null ? t : 0, detected: raw.detected === true,
+    quality: raw.quality === 'strong' || raw.quality === 'fair' || raw.quality === 'weak' ? raw.quality : null };
+  if (def.videoKey === 'side') {
+    if (typeof raw.sideView === 'boolean') out.sideView = raw.sideView;
+    var m = eflCleanSideMetrics(raw.metrics);
+    if (m) out.metrics = m;
+  } else {
+    var f = eflCleanFrontBack(raw.frontBackMetrics);
+    if (f) out.frontBackMetrics = f;
+  }
+  return out;
+}
+// A saved doc's phases map, cleaned (cleanSavedPhases on the server is the same); null when
+// the doc has no phases map (then nothing is inferred from it).
+function eflCleanSavedPhases(raw) {
+  if (!eflIsObj(raw)) return null;
+  var out = {};
+  PHASE_DEFS.forEach(function(def) {
+    var p = Object.prototype.hasOwnProperty.call(raw, def.key) ? eflCleanPhase(def, raw[def.key]) : null;
+    if (p) out[def.key] = p;
+  });
+  return out;
+}
+// A clean copy of a saved analysis doc (never the doc itself); idempotent.
+function eflSanitizeSavedDoc(raw) {
+  var d = eflIsObj(raw) ? raw : {};
+  var ca = d.createdAt;
+  var out = {
+    name: typeof d.name === 'string' ? d.name.slice(0, 200) : '',
+    date: typeof d.date === 'string' ? d.date.slice(0, 40) : '',
+    createdAt: ca && typeof ca.toMillis === 'function' ? ca
+      : (ca && typeof ca === 'object' && eflCleanNum(ca.seconds) !== null ? { seconds: ca.seconds } : null),
+    sex: d.sex === 'male' || d.sex === 'female' ? d.sex : null,
+    noFront: d.noFront === true,
+    phases: eflCleanSavedPhases(d.phases),
+    issues: eflCleanIssues(d.issues)
+  };
+  if (d.autosave === true) out.autosave = true;
+  return out;
+}
+function eflSanitizeSavedItem(item) {
+  return { id: String(item && item.id != null ? item.id : ''), data: eflSanitizeSavedDoc(item && item.data) };
 }
 
 // Firestore rejects any document containing undefined. The analysis payload is
@@ -197,7 +305,8 @@ async function loadAnalysesList() {
     var db = firebase.firestore();
     var snap = await db.collection('users').doc(currentUser.uid).collection('analyses').orderBy('createdAt', 'desc').get();
     savedAnalysesList = [];
-    snap.forEach(function(doc) { savedAnalysesList.push({ id: doc.id, data: doc.data() }); });
+    // Cleaned on the way in: nothing below (list, view, Compare, PDF payload) sees the raw doc.
+    snap.forEach(function(doc) { savedAnalysesList.push(eflSanitizeSavedItem({ id: doc.id, data: doc.data() })); });
 
     if (savedAnalysesList.length === 0) {
       listEl.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted2)">No saved sessions yet. Complete an analysis and save it to see it here.</div>';
@@ -205,11 +314,9 @@ async function loadAnalysesList() {
     }
 
     listEl.innerHTML = savedAnalysesList.map(function(item, idx) {
-      var d = item.data;
+      var d = eflSanitizeSavedDoc(item.data);
       var issueCount = 0;
-      if (d.issues) {
-        Object.keys(d.issues).forEach(function(k) { if (d.issues[k] && d.issues[k].detected) issueCount++; });
-      }
+      Object.keys(d.issues).forEach(function(k) { if (d.issues[k].detected) issueCount++; });
       var issueSummary = issueCount > 0 ? issueCount + ' issue' + (issueCount > 1 ? 's' : '') + ' detected' : 'No issues detected';
       var nameEsc = escSaved(d.name || 'Untitled');
       return '<div class="ma-item">' +
@@ -236,7 +343,7 @@ async function loadAnalysesList() {
     listEl.removeEventListener('click', handleAnalysisAction);
     listEl.addEventListener('click', handleAnalysisAction);
   } catch(e) {
-    listEl.innerHTML = '<div style="text-align:center;padding:20px;color:var(--bad-ink)">Failed to load: ' + e.message + '</div>';
+    listEl.innerHTML = '<div style="text-align:center;padding:20px;color:var(--bad-ink)">Failed to load: ' + escSaved(e && e.message) + '</div>';
   }
 }
 
@@ -313,7 +420,7 @@ async function viewSavedAnalysis(id) {
   var hasLiveWork = lastIssues !== null || PHASE_DEFS.some(function(pd) { return phases[pd.key] && phases[pd.key].metrics; });
   if (!isViewingSaved && hasLiveWork && !window.__eflSavedThisRun &&
       !confirm('Open this saved session? Your current analysis hasn\u2019t been saved and will be replaced.')) return;
-  var d = item.data;
+  var d = eflSanitizeSavedDoc(item.data);
   // The session's own front-clip state, before anything below builds phases or renders.
   // Docs saved before the front clip was optional have no noFront field: three clips.
   eflNoFront = d.noFront === true;
@@ -368,19 +475,19 @@ async function viewSavedAnalysis(id) {
       key: def.key, label: def.label, desc: def.desc, videoKey: def.videoKey,
       side: def.side, detectsIssue: copy.detectsIssue, guide: copy.guide,
       t: saved ? saved.t : 0, detected: saved ? saved.detected : false,
-      kps: null, metrics: saved ? saved.metrics : null,
-      frontBackMetrics: saved ? saved.frontBackMetrics : null,
+      kps: null, metrics: saved && saved.metrics ? saved.metrics : null,
+      frontBackMetrics: saved && saved.frontBackMetrics ? saved.frontBackMetrics : null,
       sideView: true
     };
   });
 
   // Set issues for PDF generation
-  lastIssues = d.issues || {};
+  lastIssues = d.issues;
 
   // Show report
   var reportEl = document.getElementById('report-section');
   if (reportEl) reportEl.style.display = 'block';
-  renderReport(d.issues || {});
+  renderReport(d.issues);
 
   // Show summary table
   var summaryEl = document.getElementById('summary-section');
@@ -480,6 +587,103 @@ function closeCompare() {
   esLabs.closeDialog(cOv);
 }
 
+// -- Compare verdicts ---------------------------------------------
+// One row per check for two saved sessions (same rule as compareRows in
+// functions/esformlab-report-data.js, so the comparison PDF says the same).
+// A check missing from a session, or not measured in it (eflIssueMeasured),
+// reads "Not measured", and then there is no Improved/Worsened. Arms crossing
+// is left out when either session had no front clip.
+var EFL_COMPARE_ISSUES = [
+  { key: 'overstriding', title: 'Overstriding' },
+  { key: 'hipDrop', title: 'Hip drop' },
+  { key: 'armsCrossing', title: 'Arms crossing midline' },
+  { key: 'torsoPosition', title: 'Torso position' },
+  { key: 'armAngle', title: 'Arm angle' },
+  { key: 'kneeValgus', title: 'Knee valgus' }
+];
+function eflCmpSevRank(issue) {
+  if (!issue || !issue.detected) return 0;
+  if (issue.severity === 'mild') return 1;
+  if (issue.severity === 'notable') return 2;
+  return 0;
+}
+// [{key, title, a: {state, cue}, b: {state, cue}, dir}]: state 'notable'|'mild'|'clear'|'unmeasured';
+// dir 'improved'|'same'|'worsened'|'changed' (torso flagged both times, the other way)|null.
+function eflCompareIssueRows(dA, dB) {
+  var a0 = dA && typeof dA === 'object' ? dA : {}, b0 = dB && typeof dB === 'object' ? dB : {};
+  var noFront = a0.noFront === true || b0.noFront === true;
+  var issuesA = eflCleanIssues(a0.issues), issuesB = eflCleanIssues(b0.issues);
+  var phasesA = eflCleanSavedPhases(a0.phases), phasesB = eflCleanSavedPhases(b0.phases);
+  function cell(key, iss, phs) {
+    if (!iss || !eflIssueMeasured(key, iss, phs)) return { state: 'unmeasured', cue: null };
+    return { state: iss.detected ? iss.severity : 'clear', cue: iss.detected && iss.cueKey ? iss.cueKey : null };
+  }
+  return EFL_COMPARE_ISSUES.filter(function(ik) { return !(noFront && ik.key === 'armsCrossing'); }).map(function(ik) {
+    var a = issuesA[ik.key] || null, b = issuesB[ik.key] || null;
+    var ca = cell(ik.key, a, phasesA), cb = cell(ik.key, b, phasesB);
+    var dir = null;
+    if (ca.state !== 'unmeasured' && cb.state !== 'unmeasured') {
+      if (ik.key === 'torsoPosition' && a.detected && b.detected && (a.cueKey || null) !== (b.cueKey || null)) dir = 'changed';
+      else {
+        var rA = eflCmpSevRank(a), rB = eflCmpSevRank(b);
+        dir = rB < rA ? 'improved' : rB === rA ? 'same' : 'worsened';
+      }
+    }
+    return { key: ik.key, title: ik.title, a: ca, b: cb, dir: dir };
+  });
+}
+// A saved session's side metrics for one phase, or null (none, or not a side view).
+function eflSavedSideMetrics(doc, pk) {
+  var def = PHASE_DEFS.find(function(d) { return d.key === pk; });
+  var raw = doc && eflIsObj(doc.phases) && Object.prototype.hasOwnProperty.call(doc.phases, pk) ? doc.phases[pk] : null;
+  var ph = def ? eflCleanPhase(def, raw) : null;
+  if (!ph || ph.sideView === false) return null;
+  return ph.metrics || null;
+}
+var EFL_CMP_DIR_HTML = { improved: '&#9660; Improved', worsened: '&#9650; Worsened', same: '&#8212; Same', changed: '&#8596; Changed' };
+function eflCmpBadge(cell) {
+  if (cell.state === 'notable') return '<span class="esl-badge esl-badge--bad">Notable</span>';
+  if (cell.state === 'mild') return '<span class="esl-badge esl-badge--warn">Mild</span>';
+  if (cell.state === 'unmeasured') return '<span class="esl-badge cmp-unmeasured" title="No usable frame for this check in this session">Not measured</span>';
+  return '<span class="esl-badge">Clear</span>';
+}
+// nameA/nameB arrive escaped.
+function eflCompareGridHtml(rows, nameA, nameB) {
+  var html = '<div class="compare-grid">';
+  html += '<div class="cmp-head" aria-hidden="true"><span>Issue</span><span>' + nameA + '</span><span>Change</span><span>' + nameB + '</span></div>';
+  rows.forEach(function(row) {
+    var dirHtml = row.dir ? '<span class="cmp-dir direction-' + row.dir + '">' + EFL_CMP_DIR_HTML[row.dir] + '</span>'
+      : '<span class="cmp-dir direction-na">Not compared</span>';
+    html += '<div class="compare-issue-row">' +
+      '<span class="cmp-issue">' + row.title + '</span>' +
+      '<span class="cmp-a"><span class="cmp-sess">Session A</span>' + eflCmpBadge(row.a) + '</span>' +
+      dirHtml +
+      '<span class="cmp-b"><span class="cmp-sess">Session B</span>' + eflCmpBadge(row.b) + '</span>' +
+    '</div>';
+  });
+  return html + '</div>';
+}
+// Without a pass the verdicts are the paid part, as in the report: the unlock prompt, then
+// the grid blurred. The blurred grid is a stand-in with no verdicts in it at all.
+function eflCompareLockedHtml(dA, dB) {
+  var noFront = dA.noFront === true || dB.noFront === true;
+  var html = '<div class="paywall-card cmp-unlock">' +
+    '<div class="pw-title">Unlock your comparison</div>' +
+    '<div class="pw-sub">See which issues improved or worsened between these two sessions, and download the comparison PDF. One pass covers as many videos as you want for 90 days.</div>' +
+    '<button type="button" class="pw-btn" onclick="startPassCheckout(this)">Unlock pass</button>' +
+    '<div class="pw-foot">$90 &middot; 90-day pass &middot; secure checkout via Stripe</div>' +
+  '</div>';
+  html += '<div class="compare-grid paywall-blur cmp-grid-locked" aria-hidden="true" inert>';
+  html += '<div class="cmp-head"><span>Issue</span><span>Session A</span><span>Change</span><span>Session B</span></div>';
+  var stub = '<span class="esl-badge">&#8226;&#8226;&#8226;&#8226;</span>';
+  EFL_COMPARE_ISSUES.forEach(function(ik) {
+    if (noFront && ik.key === 'armsCrossing') return;
+    html += '<div class="compare-issue-row"><span class="cmp-issue">' + ik.title + '</span>' +
+      '<span class="cmp-a">' + stub + '</span><span class="cmp-dir direction-na">&#8212;</span><span class="cmp-b">' + stub + '</span></div>';
+  });
+  return html + '</div>';
+}
+
 // For non-side-specific phases (mid), the L/R assignments
 // depend on which leg happened to be captured. To compare sessions fairly,
 // we normalize by pairing metrics by functional role rather than L/R label.
@@ -509,36 +713,7 @@ function runCompare() {
     if (swapHint) { swapHint.textContent = 'Swapped so Session A is the earlier one'; swapHint.hidden = false; }
   } else if (swapHint) { swapHint.hidden = true; }
 
-  var dA = itemA.data, dB = itemB.data;
-  var issuesA = dA.issues || {};
-  var issuesB = dB.issues || {};
-
-  function sevRank(issue) {
-    if (!issue || !issue.detected) return 0;
-    if (issue.severity === 'mild') return 1;
-    if (issue.severity === 'notable') return 2;
-    return 0;
-  }
-
-  function sevLabel(issue) {
-    if (issue && issue.detected && issue.severity === 'notable') return '<span class="esl-badge esl-badge--bad">Notable</span>';
-    if (issue && issue.detected && issue.severity === 'mild') return '<span class="esl-badge esl-badge--warn">Mild</span>';
-    return '<span class="esl-badge">Clear</span>';
-  }
-
-  var issueKeys = [
-    { key: 'overstriding', title: 'Overstriding' },
-    { key: 'hipDrop', title: 'Hip drop' },
-    { key: 'armsCrossing', title: 'Arms crossing midline' },
-    { key: 'torsoPosition', title: 'Torso position' },
-    { key: 'armAngle', title: 'Arm angle' },
-    { key: 'kneeValgus', title: 'Knee valgus' }
-  ];
-  // Arms crossing needs a front clip. When either session had none, leave the row out
-  // (its missing issue would read "Clear", and a false "Improved").
-  if (dA.noFront === true || dB.noFront === true) {
-    issueKeys = issueKeys.filter(function(ik) { return ik.key !== 'armsCrossing'; });
-  }
+  var dA = eflSanitizeSavedDoc(itemA.data), dB = eflSanitizeSavedDoc(itemB.data);
 
   var nameA = escSaved(dA.name || 'Session A'), nameB = escSaved(dB.name || 'Session B');
   var passOk = !(window.esLabs && esLabs.getPassState) || !!(esLabs.getPassState() || {}).unlocked;
@@ -552,25 +727,7 @@ function runCompare() {
           (passOk ? '' : '<p class="esl-caption compare-pass-hint">Requires an active 90-day pass</p>') +
           '</div>';
   html += '<h3 class="compare-subhead">Issue changes</h3>';
-  html += '<div class="compare-grid">';
-  html += '<div class="cmp-head" aria-hidden="true"><span>Issue</span><span>' + nameA + '</span><span>Change</span><span>' + nameB + '</span></div>';
-
-  issueKeys.forEach(function(ik) {
-    var a = issuesA[ik.key], b = issuesB[ik.key];
-    var rA = sevRank(a), rB = sevRank(b);
-    var dir = rB < rA ? 'improved' : rB === rA ? 'same' : 'worsened';
-    var dirLabel = dir === 'improved' ? '&#9660; Improved' : dir === 'worsened' ? '&#9650; Worsened' : '&#8212; Same';
-    var dirClass = 'direction-' + dir;
-
-    html += '<div class="compare-issue-row">' +
-      '<span class="cmp-issue">' + ik.title + '</span>' +
-      '<span class="cmp-a"><span class="cmp-sess">Session A</span>' + sevLabel(a) + '</span>' +
-      '<span class="cmp-dir ' + dirClass + '">' + dirLabel + '</span>' +
-      '<span class="cmp-b"><span class="cmp-sess">Session B</span>' + sevLabel(b) + '</span>' +
-    '</div>';
-  });
-
-  html += '</div>';
+  html += passOk ? eflCompareGridHtml(eflCompareIssueRows(dA, dB), nameA, nameB) : eflCompareLockedHtml(dA, dB);
 
   html += '<div class="compare-details-wrap">';
   html += '<button class="compare-details-toggle" onclick="this.classList.toggle(\'open\');document.getElementById(\'compare-detail-table\').classList.toggle(\'open\')">Angle measurements detail <span class="toggle-arrow">&#9660;</span></button>';
@@ -580,10 +737,9 @@ function runCompare() {
   html += '<table class="stbl" style="min-width:500px"><thead><tr><th>Phase</th><th>Metric</th><th>' + nameA + '</th><th>' + nameB + '</th><th>Change</th></tr></thead><tbody>';
 
   sidePhases.forEach(function(pk) {
-    var phA = dA.phases ? dA.phases[pk] : null;
-    var phB = dB.phases ? dB.phases[pk] : null;
-    var mA = phA ? phA.metrics : null;
-    var mB = phB ? phB.metrics : null;
+    // A phase whose frame was not a side view (sideView === false) shows no values.
+    var mA = eflSavedSideMetrics(dA, pk);
+    var mB = eflSavedSideMetrics(dB, pk);
     var phaseDef = PHASE_DEFS.find(function(d) { return d.key === pk; });
     var phaseLabel = phaseDef ? phaseDef.label : pk;
 
@@ -591,8 +747,8 @@ function runCompare() {
       // Compare using METRIC_ROWS + isRelevant (functional keys for bilateral, L/R for side-specific)
       METRIC_ROWS.forEach(function(r) {
         if (!isRelevant(pk, r.key)) return;
-        var vA = mA ? mA[r.key] : null;
-        var vB = mB ? mB[r.key] : null;
+        var vA = mA ? eflCleanNum(mA[r.key]) : null;
+        var vB = mB ? eflCleanNum(mB[r.key]) : null;
         var fA = vA != null ? r.fmt(vA) : '\u2013';
         var fB = vB != null ? r.fmt(vB) : '\u2013';
         var delta = '';

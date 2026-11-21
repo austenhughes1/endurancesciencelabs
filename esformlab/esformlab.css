@@ -59,7 +59,8 @@ body{font-family:var(--ui);background:var(--bg);color:var(--text);min-height:100
 #report-locked-content.paywall-blur,
 #summary-section.paywall-blur,
 #coaching-cta-section.paywall-blur,
-#report-footnotes.paywall-blur{filter:blur(8px);pointer-events:none;user-select:none;transition:filter .25s}
+#report-footnotes.paywall-blur,
+.compare-grid.paywall-blur{filter:blur(8px);pointer-events:none;user-select:none;transition:filter .25s}
 
 /* Nav extras (the shared .eslabs-nav styles the nav itself) */
 .btn-ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:5px 12px;font:600 12px/1.2 var(--ui);border-radius:8px;border:1px solid var(--border2);background:transparent;color:var(--text);cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
@@ -874,6 +875,8 @@ body.bar-showing #screen-phases{padding-bottom:120px}
   a{color:#06c}
   .paywall-blur{display:none!important}
   #paywall-card::after{content:'Unlock the full report at endurancesciencelabs.com/esformlab';display:block;margin-top:8px;font-weight:700}
+  .cmp-unlock .pw-btn{display:none!important}
+  .cmp-unlock::after{content:'Unlock the comparison at endurancesciencelabs.com/esformlab';display:block;margin-top:8px;font-weight:700}
   .anomaly-banner{animation:none!important;box-shadow:none!important}
   body.compare-open #screen-phases,body.compare-open #screen-upload,body.compare-open #screen-scanning,body.compare-open #saved-view-banner,body.compare-open #main,body.compare-open .feedback-footer{display:none!important}
   body.compare-open #compare-overlay{display:block!important;position:static;background:none;padding:0;backdrop-filter:none}
@@ -974,6 +977,13 @@ body.bar-showing #screen-phases{padding-bottom:120px}
 .direction-improved{color:var(--good-ink);font-size:12px;font-weight:700}
 .direction-same{color:var(--muted2);font-size:12px;font-weight:700}
 .direction-worsened{color:var(--bad-ink);font-size:12px;font-weight:700}
+.direction-changed{color:var(--warn-ink);font-size:12px;font-weight:700}
+.direction-na{color:var(--muted2);font-size:12px;font-weight:400}
+/* A check with no usable frame in that session: quieter than Clear */
+.cmp-unmeasured{background:transparent;border-style:dashed}
+/* Compare without a pass: the unlock prompt above the blurred verdicts (as in the report) */
+.cmp-unlock{margin:0 22px 16px;padding:20px}
+.cmp-unlock .pw-sub{margin-bottom:16px}
 .compare-details-toggle{width:100%;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:12px;font-weight:600;color:var(--muted2);cursor:pointer;display:flex;align-items:center;justify-content:space-between;font-family:var(--ui);transition:border-color .15s;text-align:left;margin:0 22px;max-width:calc(100% - 44px)}
 .compare-details-toggle:hover{border-color:var(--accent-line);color:var(--text)}
 .compare-details-toggle .toggle-arrow{font-size:10px;transition:transform .2s}
