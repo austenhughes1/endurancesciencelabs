@@ -1099,8 +1099,8 @@ function diagPhaseAnchor(label){
     case 'l_toe':
     case 'r_toe':    return num(m.trailHip);  // hip extension at push-off
     case 'mid':      return num(m.plantHip);
-    // addFunctionalMetrics stores trailHip (the extending stance leg, ~170-200deg)
-    // for peak_kf, not leadHip -- so trailHip is the actually-available anchor.
+    // addFunctionalMetrics stores trailHip (the extending stance leg's trunk-thigh angle,
+    // 180deg at most) for peak_kf, not leadHip -- so trailHip is the actually-available anchor.
     case 'peak_kf':  return num(m.trailHip);
     default:         return null; // front/back phases: angles not meaningful (different view)
   }
@@ -2600,23 +2600,24 @@ function updateSaveSection(){
 //  DATA VETTING — outlier detection + anatomical plausibility
 // ══════════════════════════════════════════════════════════
 
-// Anatomical plausibility hard limits (physically impossible outside these)
+// Anatomical plausibility hard limits (physically impossible outside these).
+// Hip angles are the unsigned trunk-thigh angle from calcAngle, 180deg at most.
 const PLAUSIBILITY = {
   trunk:  {min:-45,  max:60,   label:'Trunk lean'},
   lKnee:  {min:30,   max:185,  label:'L knee angle'},
   rKnee:  {min:30,   max:185,  label:'R knee angle'},
-  lHip:   {min:60,   max:210,  label:'L hip angle'},
-  rHip:   {min:60,   max:210,  label:'R hip angle'},
+  lHip:   {min:60,   max:180,  label:'L hip angle'},
+  rHip:   {min:60,   max:180,  label:'R hip angle'},
   lElbow: {min:20,   max:175,  label:'L elbow angle'},
   rElbow: {min:20,   max:175,  label:'R elbow angle'},
   lFoot:  {min:-1.5, max:1.5,  label:'L foot offset'},
   rFoot:  {min:-1.5, max:1.5,  label:'R foot offset'},
   plantKnee: {min:30, max:185, label:'Stance knee angle'},
-  plantHip: {min:60, max:210, label:'Stance hip angle'},
+  plantHip: {min:60, max:180, label:'Stance hip angle'},
   leadKnee: {min:30, max:185, label:'Lead knee angle'},
-  leadHip: {min:60, max:210, label:'Lead hip angle'},
+  leadHip: {min:60, max:180, label:'Lead hip angle'},
   leadFoot: {min:-1.5, max:1.5, label:'Lead foot offset'},
-  trailHip: {min:60, max:210, label:'Trail hip angle'},
+  trailHip: {min:60, max:180, label:'Trail hip angle'},
   nearElbow: {min:20, max:175, label:'Near elbow angle'},
 };
 

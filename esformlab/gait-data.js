@@ -25,12 +25,14 @@ const liveRanges = { male: null, female: null, combined: null };
 let selectedSex  = null; // 'male' | 'female' | null
 
 // Hardcoded defaults
+// Hip angles (lHip, rHip, plantHip, leadHip, trailHip) are the unsigned trunk-thigh angle
+// from calcAngle, so they never exceed 180: their bands stop there.
 const DEFAULTS = {
   trunk: {green:[5,20],   warn:[-10,30]},
   lKnee: {green:[120,175],warn:[90,185]},
   rKnee: {green:[120,175],warn:[90,185]},
-  lHip:  {green:[140,185],warn:[110,200]},
-  rHip:  {green:[140,185],warn:[110,200]},
+  lHip:  {green:[140,180],warn:[110,180]},
+  rHip:  {green:[140,180],warn:[110,180]},
   lElbow:{green:[50,110], warn:[20,130]},
   rElbow:{green:[50,110], warn:[20,130]},
   // Foot offsets: the default band is centred on 0.05 with SD 0.15 (mean = green midpoint,
@@ -39,11 +41,11 @@ const DEFAULTS = {
   lFoot: {green:[-0.175,0.275],warn:[-0.4,0.5]},
   rFoot: {green:[-0.175,0.275],warn:[-0.4,0.5]},
   plantKnee: {green:[120,175], warn:[90,185]},
-  plantHip: {green:[140,185], warn:[110,200]},
+  plantHip: {green:[140,180], warn:[110,180]},
   leadKnee: {green:[120,175], warn:[90,185]},
-  leadHip: {green:[140,185], warn:[110,200]},
+  leadHip: {green:[140,180], warn:[110,180]},
   leadFoot: {green:[-0.175,0.275], warn:[-0.4,0.5]},
-  trailHip: {green:[140,185], warn:[110,200]},
+  trailHip: {green:[140,180], warn:[110,180]},
   nearElbow: {green:[50,110], warn:[20,130]},
 };
 
@@ -80,18 +82,18 @@ const METRIC_BIO = {
   trunk:  'Trunk lean affects load transfer to the glutes and braking force at foot strike. A moderate forward lean is typical of efficient running.',
   lKnee:  'Left knee angle reflects shock absorption at contact and drive during push-off. It varies significantly by gait phase.',
   rKnee:  'Right knee angle reflects shock absorption at contact and drive during push-off. It varies significantly by gait phase.',
-  lHip:   'Left hip angle indicates stride length and the extent of hip extension during propulsion. Full extension contributes to forward drive.',
-  rHip:   'Right hip angle indicates stride length and the extent of hip extension during propulsion. Full extension contributes to forward drive.',
+  lHip:   'Left hip angle: the angle between the trunk and the left thigh. 180\u00b0 means the thigh is in line with the trunk; a smaller angle means the thigh is further in front of or behind that line.',
+  rHip:   'Right hip angle: the angle between the trunk and the right thigh. 180\u00b0 means the thigh is in line with the trunk; a smaller angle means the thigh is further in front of or behind that line.',
   lElbow: 'Left elbow angle reflects arm carriage. A compact arm swing reduces rotational energy cost and helps maintain cadence.',
   rElbow: 'Right elbow angle reflects arm carriage. A compact arm swing reduces rotational energy cost and helps maintain cadence.',
   lFoot:  'Left foot offset describes where the foot lands relative to the hip. Landing closer to under the hip reduces braking forces.',
   rFoot:  'Right foot offset describes where the foot lands relative to the hip. Landing closer to under the hip reduces braking forces.',
   plantKnee: 'Stance knee angle at this phase. Reflects shock absorption and support during single-leg stance.',
-  plantHip: 'Stance hip angle. Indicates pelvic position and hip extension during the support phase.',
+  plantHip: 'Stance hip angle: the angle between the trunk and the stance thigh as the body passes over the foot. Close to 180\u00b0 means the thigh is nearly in line with the trunk.',
   leadKnee: 'Lead leg knee angle. Reflects how extended or flexed the forward leg is at this moment.',
-  leadHip: 'Lead leg hip angle. Shows hip flexion of the forward-reaching leg.',
+  leadHip: 'Lead hip angle: the angle between the trunk and the forward thigh. A smaller angle means the thigh is further in front of the body (more hip flexion).',
   leadFoot: 'Lead leg foot offset relative to the hip. A larger positive value means the foot is landing further ahead.',
-  trailHip: 'Trailing leg hip angle. Shows how much hip extension the push-off leg has achieved.',
+  trailHip: 'Trail hip angle: the angle between the trunk and the push-off thigh at toe-off. The thigh is normally behind the trunk here, so a smaller angle means more hip extension; 180\u00b0 means the thigh is in line with the trunk.',
   nearElbow: 'Elbow angle of the camera-side arm. Reflects arm carriage compactness.',
 };
 

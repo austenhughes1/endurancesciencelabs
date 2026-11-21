@@ -115,8 +115,29 @@ function rangeChecks() {
   sex(null); ranges({});
 }
 
+// ── 2. calcAngle and the hip-angle bands ──
+function kp(x, y, s) { return { x: x, y: y, score: s === undefined ? 0.9 : s }; }
+function angleChecks() {
+  near('calcAngle: right angle', ctx.calcAngle(kp(0, -1), kp(0, 0), kp(1, 0)), 90, 1e-9);
+  near('calcAngle: straight line is 180', ctx.calcAngle(kp(0, -1), kp(0, 0), kp(0, 1)), 180, 1e-9);
+  eq('calcAngle: a missing point gives null', ctx.calcAngle(null, kp(0, 0), kp(1, 0)), null);
+  eq('calcAngle: coincident points give null', ctx.calcAngle(kp(0, 0), kp(0, 0), kp(1, 0)), null);
+  // The hip angle is unsigned: a thigh 15 deg in front of the trunk line and one 15 deg behind it read the same.
+  var sh = kp(0, -100), hip = kp(0, 0);
+  var front = kp(100 * Math.sin(15 * Math.PI / 180), 100 * Math.cos(15 * Math.PI / 180));
+  var behind = kp(-100 * Math.sin(15 * Math.PI / 180), 100 * Math.cos(15 * Math.PI / 180));
+  near('hip angle: 15 deg flexed reads 165', ctx.calcAngle(sh, hip, front), 165, 1e-9);
+  near('hip angle: 15 deg extended also reads 165', ctx.calcAngle(sh, hip, behind), 165, 1e-9);
+  ['lHip', 'rHip', 'plantHip', 'leadHip', 'trailHip'].forEach(function (k) {
+    eq('hip default band ' + k + ' stops at 180', run('DEFAULTS.' + k), { green: [140, 180], warn: [110, 180] });
+    ok('hip description ' + k + ' explains the trunk-thigh angle', /angle between the trunk and the/.test(run('METRIC_BIO.' + k)), run('METRIC_BIO.' + k));
+  });
+  ok('trail hip description: smaller = more extension', /smaller angle means more hip extension/.test(run('METRIC_BIO.trailHip')));
+}
+
 try {
   rangeChecks();
+  angleChecks();
 } catch (e) {
   console.log('  FAIL threw: ' + (e && e.stack || e));
   process.exit(1);
