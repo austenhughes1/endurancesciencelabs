@@ -193,27 +193,42 @@ var FrameStore = (function () {
     return g.length % 2 ? g[m] : (g[m - 1] + g[m]) / 2;
   }
 
+  // The longest gap between stored frames with nothing missing. The keep rule stores a frame
+  // once 0.9 x minInterval has passed since the last stored one, so with the clip's own frames
+  // `step` apart a stored gap reaches 0.9 x minInterval + step (a 50 fps clip on a phone keeps
+  // every other frame; a clip longer than the frame cap keeps every Nth). Half a step more is
+  // allowed for variable frame rates and timestamp jitter. step 0 = unknown, taken as 1/30 s.
+  function holeAllowance(step, minInterval) {
+    return 0.9 * (minInterval > 0 ? minInterval : 0) + 1.5 * (step > 0 ? step : 1 / 30);
+  }
+
   // Share of the clip the stored frames cover, counting only real holes: stretches where the
-  // clip has frames but none was stored. Not a hole: the frames the keep rule skips on purpose. It
-  // stores a frame once 0.9 x minInterval has passed since the last stored one, so with the
-  // clip's own frames `step` apart a stored gap reaches 0.9 x minInterval + step with nothing
-  // missing (a 50 fps clip on a phone keeps every other frame; a clip longer than the frame cap
-  // keeps every Nth). Half a step more is allowed for variable frame rates and timestamp jitter.
-  // A longer gap (including from 0 to the first frame, and from the last frame to the end) counts
-  // as missing beyond that allowance.
+  // clip has frames but none was stored. Not a hole: the frames the keep rule skips on purpose
+  // (holeAllowance). Two kinds of hole count:
+  //  - a gap longer than the allowance (including from 0 to the first frame, and from the last
+  //    frame to the end) counts as missing beyond it: playback skipped a stretch and seeking could
+  //    not show it, or the end was cut off;
+  //  - frames the extractor knowingly gave up on (gaveUp): when playback stalls, the seeks that
+  //    fill the rest are capped (maxSeeks) and spread evenly, which leaves gaps of two or three
+  //    frames that each fit inside the allowance. Each seek target thinned away, failed or
+  //    abandoned in a real hole counts as `each` seconds missing.
+  // Per gap the larger of the two counts (they estimate the same loss), never more than the gap.
   // times: stored frame times (s, ascending); duration (s; not finite = unknown); step: the clip's
-  // frame interval (typicalStep; 0 = unknown, taken as 1/30 s); minInterval: the keep rule's (s).
+  // frame interval (typicalStep; 0 = unknown); minInterval: the keep rule's (s); gaveUp (optional):
+  // {times: given-up target times (s, ascending), each: seconds each one counts}.
   // -> 0..1 (0 without frames, 1 when the duration is unknown).
-  function coverageOf(times, duration, step, minInterval) {
+  function coverageOf(times, duration, step, minInterval, gaveUp) {
     if (!times || !times.length) return 0;
     if (!(isFinite(duration) && duration > 0)) return 1;
-    var st = step > 0 ? step : 1 / 30;
-    var allowed = 0.9 * (minInterval > 0 ? minInterval : 0) + 1.5 * st;
-    var missing = 0, prev = 0;
+    var allowed = holeAllowance(step, minInterval);
+    var gu = (gaveUp && gaveUp.times) || [], each = gaveUp && gaveUp.each > 0 ? gaveUp.each : 0;
+    var missing = 0, prev = 0, g = 0;
     for (var i = 0; i <= times.length; i++) {
       var t = i < times.length ? times[i] : duration;
-      var gap = t - prev;
-      if (gap > allowed) missing += gap - allowed;
+      var gap = Math.max(0, t - prev);
+      var lost = 0;
+      while (g < gu.length && gu[g] <= t) { lost += each; g++; }
+      missing += Math.min(gap, Math.max(gap > allowed ? gap - allowed : 0, lost));
       prev = Math.max(prev, t);
     }
     return Math.max(0, Math.min(1, 1 - missing / duration));
@@ -248,6 +263,8 @@ var FrameStore = (function () {
     var W = 0, H = 0, nativeW = 0, nativeH = 0;
     var duration = NaN, srcPeriod = 0, minInterval = 1 / maxFps;
     var srcGaps = [];           // media-time gaps between the frames playback presented
+    var fillPeriod = 0;         // spacing of the seek targets (s)
+    var seekLog = { ok: 0, dup: 0, gaveUp: [] };  // real seek targets: see seekFill
     var method = 'none', error = null;
     var stats = { playbackFrames: 0, seekFrames: 0, stop: null, rates: [] };
 
@@ -390,46 +407,68 @@ var FrameStore = (function () {
       return grab(ft) ? 'ok' : 'fail';
     }
 
-    // Seek targets for frames missing from the playback capture.
+    // Seek targets for frames missing from the playback capture: {t, real}, `period` apart.
+    // real: the target lies in a real hole (a gap longer than holeAllowance), not in a gap the
+    // keep rule or a lower frame rate leaves on purpose; only real ones can count against coverage.
     function missingTargets() {
       var times = slots.map(function (s) { return s.t; }).sort(function (a, b) { return a - b; });
       var period = Math.max(srcPeriod || 1 / 30, minInterval);
       var half = (srcPeriod || 1 / 30) / 2;
+      var allowed = holeAllowance(typicalStep(srcGaps) || srcPeriod, minInterval);
       var end = isFinite(duration) ? duration : (times.length ? times[times.length - 1] + period : 0);
       var out = [];
       var prev = -period;
+      fillPeriod = period;
       times.concat([end]).forEach(function (t) {
         if (t - prev > period * 1.6) {
-          for (var x = prev + period; x < t - period * 0.5; x += period) out.push(Math.max(0, x + half));
+          var real = t - Math.max(prev, 0) > allowed;
+          for (var x = prev + period; x < t - period * 0.5; x += period) out.push({ t: Math.max(0, x + half), real: real });
         }
         prev = t;
       });
       return out;
     }
 
-    // Fixed-step seek grid: used when playback capture got nothing.
+    // Fixed-step seek grid: used when playback capture got nothing (every target is real).
     function gridTargets() {
       var step = Math.max(1 / 30, minInterval);
       var out = [];
-      for (var t = 0; t < duration - 0.01; t += step) out.push(t);
+      fillPeriod = step;
+      for (var t = 0; t < duration - 0.01; t += step) out.push({ t: t, real: true });
       return out;
     }
 
+    // Seek every target (at most maxSeeks of them). Real targets that end up without a frame --
+    // thinned away by the cap, failed, or abandoned after 4 failures in a row -- are recorded in
+    // seekLog.gaveUp for coverage; seekLog.ok / .dup count the real ones tried that showed a new
+    // frame / only a stored one (a stretch with no frames there to find).
     async function seekFill(targets, share0) {
       if (!targets.length) return;
+      var tried = targets;
       if (targets.length > maxSeeks) {
         // Spread the budget evenly rather than filling only the start.
-        var thinned = [];
-        for (var k = 0; k < maxSeeks; k++) thinned.push(targets[Math.floor(k * targets.length / maxSeeks)]);
-        targets = thinned;
+        var picked = {};
+        tried = [];
+        for (var k = 0; k < maxSeeks; k++) {
+          var j = Math.floor(k * targets.length / maxSeeks);
+          picked[j] = true;
+          tried.push(targets[j]);
+        }
+        targets.forEach(function (x, idx) { if (!picked[idx] && x.real) seekLog.gaveUp.push(x.t); });
       }
-      var fails = 0;
-      for (var i = 0; i < targets.length; i++) {
+      var fails = 0, i;
+      for (i = 0; i < tried.length; i++) {
         while (pending >= MAX_PENDING_ENCODES) await sleep(10);
-        var r = await seekGrab(targets[i]);
+        var r = await seekGrab(tried[i].t);
+        if (tried[i].real) {
+          if (r === 'ok') seekLog.ok++;
+          else if (r === 'dup') seekLog.dup++;
+          else seekLog.gaveUp.push(tried[i].t);
+        }
         if (r === 'fail') { if (++fails >= 4) break; } else fails = 0;
-        onProgress(share0 + (1 - share0) * (i + 1) / targets.length);
+        onProgress(share0 + (1 - share0) * (i + 1) / tried.length);
       }
+      for (i = i + 1; i < tried.length; i++) if (tried[i].real) seekLog.gaveUp.push(tried[i].t);
     }
 
     try {
@@ -497,13 +536,18 @@ var FrameStore = (function () {
     // the clip's frame interval as presented (the smallest gap only if playback saw no gap at all)
     var step = typicalStep(srcGaps) || srcPeriod;
     stats.step = step ? Math.round(step * 1e5) / 1e5 : null;
+    // Frames given up on count in proportion to how often a tried seek found a new frame (none
+    // count when every tried one only showed a stored frame: nothing there to find).
+    var hit = seekLog.ok + seekLog.dup ? seekLog.ok / (seekLog.ok + seekLog.dup) : 1;
+    var gaveUp = { times: seekLog.gaveUp.slice().sort(function (a, b) { return a - b; }), each: fillPeriod * hit };
+    stats.seeks = { ok: seekLog.ok, dup: seekLog.dup, gaveUp: seekLog.gaveUp.length };
     var store = new Store({
       times: keptTimes,
       blobs: kept.map(function (s) { return s.blob; }),
       width: W, height: H, nativeWidth: nativeW, nativeHeight: nativeH,
       duration: duration,
       fps: step ? Math.round(1 / step) : null,
-      coverage: coverageOf(keptTimes, duration, step, minInterval),
+      coverage: coverageOf(keptTimes, duration, step, minInterval, gaveUp),
       method: method,
       error: error || (kept.length ? null : 'no-frames'),
       extractMs: Math.round(performance.now() - started),
@@ -518,6 +562,6 @@ var FrameStore = (function () {
     return store;
   }
 
-  return { prime: prime, extract: extract, _core: { typicalStep: typicalStep, coverageOf: coverageOf, indexAt: indexAt } };
+  return { prime: prime, extract: extract, _core: { typicalStep: typicalStep, holeAllowance: holeAllowance, coverageOf: coverageOf, indexAt: indexAt } };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = FrameStore;

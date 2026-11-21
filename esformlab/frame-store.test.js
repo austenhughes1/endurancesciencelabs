@@ -13,7 +13,9 @@
 // and answers seeks with the frame shown at the sought time. Clips: constant
 // 24/25/30/50/60 fps, a variable frame rate (30 fps dropping to 24), timestamp
 // jitter, clips longer than the stored-frame cap, and clips that really lose
-// frames (a stretch the decoder never shows, the end cut off).
+// frames (a stretch the decoder never shows, the end cut off, and playback that
+// stalls part-way where the capped seek fill (maxSeeks) can fetch only some of
+// the rest: the frames it gives up on count as missing).
 // ════════════════════════════════════════════════════════════════
 'use strict';
 var fs = require('fs'), vm = require('vm'), path = require('path');
@@ -89,6 +91,24 @@ ok('coverage: one missing frame is not a hole', C.coverageOf(cfr(30, 8).filter(f
 ok('coverage: no frames', C.coverageOf([], 8, 1 / 30, DESK_MIN) === 0);
 ok('coverage: unknown duration', C.coverageOf([0, 0.1], NaN, 1 / 30, DESK_MIN) === 1);
 ok('coverage: unknown step taken as 1/30 s', C.coverageOf(cfr(30, 8), 8, 0, DESK_MIN) === 1);
+// frames the extractor gave up on: playback stopped at 5 s of a 15 s clip and the capped seeks
+// filled every other frame of the rest, so each stored gap (2 frames) fits inside the allowance
+var stallAll = cfr(30, 15);
+var stallKept = stallAll.filter(function (t, i) { return t < 5 || i % 2 === 0; });
+var stallGaveUp = stallAll.filter(function (t, i) { return t >= 5 && i % 2 === 1; }).map(function (t) { return t + 1 / 60; });
+ok('coverage: the thinned stall fits the allowance gap by gap (why gaveUp is needed)', C.coverageOf(stallKept, 15, 1 / 30, PHONE_MIN) === 1);
+near('coverage: thinned stall, each given-up frame counts', C.coverageOf(stallKept, 15, 1 / 30, PHONE_MIN, { times: stallGaveUp, each: 1 / 30 }), 2 / 3, 0.01);
+ok('coverage: given-up frames with each = 0 count nothing', C.coverageOf(stallKept, 15, 1 / 30, PHONE_MIN, { times: stallGaveUp, each: 0 }) === 1);
+// a 2 s hole whose seeks all failed: the gap and its given-up targets are one loss, not two
+var holeGaveUp = cfr(30, 8).filter(function (t) { return t >= 3 && t < 5; });
+near('coverage: a failed hole is not counted twice', C.coverageOf(holed, 8, 1 / 30, DESK_MIN, { times: holeGaveUp, each: 1 / 30 }), 0.75, 0.01);
+// given-up targets count at most their gap, and after the last stored frame too
+near('coverage: given-up targets never count more than their gap', C.coverageOf(cfr(30, 8).filter(function (t, i) { return i !== 1 && i !== 2; }), 8, 1 / 30, DESK_MIN, { times: [0.05, 0.05, 0.05, 0.05, 0.05], each: 1 }), 1 - 0.1 / 8, 1e-6);
+// (last stored frame at 236/30 s: a 0.133 s end gap, 0.068 s past the desktop allowance)
+near('coverage: given-up targets after the last stored frame count', C.coverageOf(cfr(30, 8).slice(0, 237), 8, 1 / 30, DESK_MIN, { times: [7.95], each: 0.12 }), 1 - 0.12 / 8, 1e-6);
+// (first stored frame at 0.1 s: 0.035 s past the allowance)
+near('coverage: given-up targets before the first stored frame count', C.coverageOf(cfr(30, 8).slice(3), 8, 1 / 30, DESK_MIN, { times: [0.02, 0.05], each: 0.04 }), 1 - 0.08 / 8, 1e-6);
+ok('coverage: holeAllowance, phone 30 fps', Math.abs(C.holeAllowance(1 / 30, PHONE_MIN) - 0.08) < 1e-9);
 
 // ── the real extract(), driven by a fake <video> ──
 // frameTimes: the presentation times the clip has; shown: the ones playback presents (default all);
@@ -190,6 +210,34 @@ async function extractChecks() {
   // a stretch playback skipped but seeking can show is filled, and counts
   var filled = await extract(all, 8, DESK, shown, true);
   ok('desktop, 2 s skipped by playback but seekable: filled, 100%', filled.coverage === 1 && filled.frameCount() === all.length, { coverage: filled.coverage, frames: filled.frameCount() });
+
+  // playback stalls part-way; seeking can show every frame of the rest, but only maxSeeks of
+  // them are sought (spread evenly), so the stored gaps are 2-3 frames: a real loss
+  var stalls = [
+    // [label, fps, seconds, playback stops at (s), opts, coverage of the old count-based rule]
+    ['phone, 30 fps, 15 s, playback stops at 5 s', 30, 15, 5, PHONE, 0.67],
+    ['phone, 30 fps, 20 s, playback stops at 8 s', 30, 20, 8, PHONE, 0.65],
+    ['phone, 30 fps, 10 s, playback stops at 3 s', 30, 10, 3, PHONE, 0.80],
+    ['desktop, 30 fps, 30 s, playback stops at 8 s', 30, 30, 8, DESK, 0.60]
+  ];
+  for (k = 0; k < stalls.length; k++) {
+    var s = stalls[k], sAll = cfr(s[1], s[2]);
+    var stl = await extract(sAll, s[2], s[4], sAll.filter(function (t) { return t < s[3]; }), true);
+    ok(s[0] + ', thinned seek fill: under 90% (the "only part of the video" warning)', stl.coverage < 0.9, stl.coverage);
+    near(s[0] + ': coverage counts the frames never sought', stl.coverage, s[5], 0.02);
+    ok(s[0] + ': stats.seeks lists the frames given up', stl.stats.seeks && stl.stats.seeks.gaveUp > 0 && stl.stats.seeks.ok > 0, stl.stats.seeks);
+  }
+  // the same stall on a variable-frame-rate clip (30 fps, then 24 fps from 30% on)
+  var vAll = vfr(15, [[30, 0.3], [24, 0.7]]);
+  var vStall = await extract(vAll, 15, PHONE, vAll.filter(function (t) { return t < 5; }), true);
+  ok('phone, 30 -> 24 fps, 15 s, playback stops at 5 s: under 90%', vStall.coverage < 0.9, vStall.coverage);
+  // a stall the seek budget fills completely is no loss
+  var short = cfr(30, 8), fullFill = await extract(short, 8, PHONE, short.filter(function (t) { return t < 6; }), true);
+  ok('phone, 30 fps, 8 s, playback stops at 6 s, every frame sought: 100%', fullFill.coverage === 1 && fullFill.frameCount() === short.length, { coverage: fullFill.coverage, frames: fullFill.frameCount() });
+  // past the frame cap the keep rule stores every other frame; a stall there is still a loss,
+  // while the targets the cap leaves between kept frames are not
+  var long = cfr(30, 30), longStall = await extract(long, 30, PHONE, long.filter(function (t) { return t < 10; }), true);
+  ok('phone, 30 fps, 30 s, playback stops at 10 s: under 90%', longStall.coverage < 0.9 && longStall.coverage > 0.4, longStall.coverage);
 }
 
 (async function () {
