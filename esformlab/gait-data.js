@@ -33,13 +33,16 @@ const DEFAULTS = {
   rHip:  {green:[140,185],warn:[110,200]},
   lElbow:{green:[50,110], warn:[20,130]},
   rElbow:{green:[50,110], warn:[20,130]},
-  lFoot: {green:[-0.15,0.15],warn:[-0.3,0.3]},
-  rFoot: {green:[-0.15,0.15],warn:[-0.3,0.3]},
+  // Foot offsets: the default band is centred on 0.05 with SD 0.15 (mean = green midpoint,
+  // SD = green width / 3), so overstriding with no reliable reference data flags a lead foot
+  // above +0.20 torso heights as mild and above +0.35 as notable.
+  lFoot: {green:[-0.175,0.275],warn:[-0.4,0.5]},
+  rFoot: {green:[-0.175,0.275],warn:[-0.4,0.5]},
   plantKnee: {green:[120,175], warn:[90,185]},
   plantHip: {green:[140,185], warn:[110,200]},
   leadKnee: {green:[120,175], warn:[90,185]},
   leadHip: {green:[140,185], warn:[110,200]},
-  leadFoot: {green:[-0.15,0.15], warn:[-0.3,0.3]},
+  leadFoot: {green:[-0.175,0.275], warn:[-0.4,0.5]},
   trailHip: {green:[140,185], warn:[110,200]},
   nearElbow: {green:[50,110], warn:[20,130]},
 };
@@ -114,9 +117,6 @@ function getRangeStats(phaseKey, metricKey) {
   return {mean: mean, sd: sd || 1, source: 'default', n: 0};
 }
 
-// Pooled stats combine L and R mirror-phase values into one baseline (for symmetric-gait
-// anomalies like overstriding). Returns the same shape as getRangeStats; falls back to
-// classical per-phase stats if pooled data isn't in the doc yet.
 // Sex-combined stats (reads computed_ranges/combined). Used for metrics where there's
 // no strong evidence of sex differences, so pooling gives a more stable baseline. Falls
 // back to the currently selected sex's stats if the combined doc isn't present.
@@ -136,27 +136,42 @@ function getCombinedStats(phaseKey, metricKey) {
   return getRangeStats(phaseKey, metricKey);
 }
 
+// The live {mean, sd, n} of one range entry (robust centre/spread first, then classical
+// mean/SD), or null when the entry is missing, unreliable or under MIN_N.
+function eflLiveStats(r) {
+  if (!r || !r.reliable || !(r.n >= MIN_N)) return null;
+  if (r.center != null && r.spread != null && r.spread > 0) return {mean: r.center, sd: r.spread, n: r.n};
+  if (r.mean != null && r.sd != null && r.sd > 0) return {mean: r.mean, sd: r.sd, n: r.n};
+  return null;
+}
+
+// Baseline for overstriding (leadFoot). In order: the selected sex's pooled entry; the
+// sex-combined pooled entry (computed_ranges/combined), so a user who skips the sex step
+// still gets the reference data; for leadFoot, the selected sex's per-phase l_foot/r_foot
+// entries (older docs without a pooled section); else DEFAULTS. scope says which one:
+// 'male' | 'female' | 'combined' | 'default'. source stays 'live' | 'default'.
 function getPooledStats(metricKey) {
   var sexRanges = selectedSex ? liveRanges[selectedSex] : null;
-  var p = sexRanges && sexRanges.pooled ? sexRanges.pooled[metricKey] : null;
-  if (p && p.reliable && p.n >= MIN_N) {
-    if (p.center != null && p.spread != null && p.spread > 0) {
-      return {mean: p.center, sd: p.spread, source: 'live', n: p.n};
-    }
-    if (p.mean != null && p.sd != null && p.sd > 0) {
-      return {mean: p.mean, sd: p.sd, source: 'live', n: p.n};
-    }
-  }
-  // Fallback: average of per-phase stats when pooled section isn't present.
+  var s = eflLiveStats(sexRanges && sexRanges.pooled ? sexRanges.pooled[metricKey] : null);
+  if (s) return {mean: s.mean, sd: s.sd, source: 'live', scope: selectedSex, n: s.n};
+  var c = eflLiveStats(liveRanges.combined && liveRanges.combined.pooled ? liveRanges.combined.pooled[metricKey] : null);
+  if (c) return {mean: c.mean, sd: c.sd, source: 'live', scope: 'combined', n: c.n};
+  // Per-phase fallback for docs that pre-date the pooled section: the live phases only,
+  // never a live phase averaged with a default.
   if (metricKey === 'leadFoot') {
-    var L = getRangeStats('l_foot', 'leadFoot');
-    var R = getRangeStats('r_foot', 'leadFoot');
-    return {mean: (L.mean + R.mean) / 2, sd: (L.sd + R.sd) / 2, source: L.source, n: L.n + R.n};
+    var live = ['l_foot', 'r_foot'].map(function(pk) { return getRangeStats(pk, 'leadFoot'); })
+      .filter(function(st) { return st.source === 'live'; });
+    if (live.length) {
+      var n = live.reduce(function(a, st) { return a + st.n; }, 0);
+      var mean = live.reduce(function(a, st) { return a + st.mean; }, 0) / live.length;
+      var sd = live.reduce(function(a, st) { return a + st.sd; }, 0) / live.length;
+      return {mean: mean, sd: sd, source: 'live', scope: selectedSex, n: n};
+    }
   }
   var d = DEFAULTS[metricKey] || {green:[0,0]};
-  var mean = (d.green[0] + d.green[1]) / 2;
-  var sd   = (d.green[1] - d.green[0]) / 3;
-  return {mean: mean, sd: sd || 1, source: 'default', n: 0};
+  var dMean = (d.green[0] + d.green[1]) / 2;
+  var dSd   = (d.green[1] - d.green[0]) / 3;
+  return {mean: dMean, sd: dSd || 1, source: 'default', scope: 'default', n: 0};
 }
 
 

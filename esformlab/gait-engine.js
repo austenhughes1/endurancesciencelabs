@@ -507,6 +507,8 @@ function detectIssues() {
   // (symmetric gait assumption) → single pooled center + spread. Each user side is
   // z-scored against that pooled baseline. Per-side severity is reported, and the
   // top-level severity is the worst of the two. z > 1 = mild, z > 2 = notable.
+  // The baseline comes from getPooledStats: the selected sex's pooled entry, else the
+  // sex-combined one, else the default band (mean 0.05, SD 0.15: mild > 0.20, notable > 0.35).
   var lFootM = phases.l_foot && phases.l_foot.metrics ? phases.l_foot.metrics : null;
   var rFootM = phases.r_foot && phases.r_foot.metrics ? phases.r_foot.metrics : null;
   var getSideVal = function(m, sideLetter) {
@@ -545,8 +547,11 @@ function detectIssues() {
       return s;
     };
     if(topSev) {
+      // Name the baseline honestly: elite reference data (one sex or both), or the default band.
+      var baseline = poolStats.scope === 'combined' ? 'elite pooled, both sexes'
+        : poolStats.source === 'live' ? 'elite pooled' : 'default baseline';
       var detail = 'L: ' + formatSide(lVal, zL, sevL) + ' \u00b7 R: ' + formatSide(rVal, zR, sevR) +
-        ' \u00b7 elite pooled ' + poolStats.mean.toFixed(2) + ' \u00b1 ' + poolStats.sd.toFixed(2);
+        ' \u00b7 ' + baseline + ' ' + poolStats.mean.toFixed(2) + ' \u00b1 ' + poolStats.sd.toFixed(2);
       issues.overstriding = {detected:true, severity:topSev, details:detail, sideSev:{L:sevL, R:sevR}};
     } else {
       issues.overstriding = {detected:false, severity:null, details:COACHING_CUES.overstriding.clear};

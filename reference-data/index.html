@@ -790,9 +790,10 @@ async function loadDatasetStats() {
 const thresholdRanges = { male: null, female: null, combined: null };
 let thresholdsSex = 'male';
 
-// Fallback defaults (must match esformlab/index.html DEFAULTS)
+// Fallback defaults (must match esformlab/gait-data.js DEFAULTS: mean = green midpoint,
+// SD = green width / 3). leadFoot green [-0.175, 0.275]: mild > +0.20, notable > +0.35.
 const THR_FALLBACK = {
-  leadFoot:  {mean: 0,    sd: 0.1},
+  leadFoot:  {mean: 0.05, sd: 0.15},
   trunk:     {mean: 12.5, sd: 5},
   nearElbow: {mean: 80,   sd: 20},
 };
@@ -811,8 +812,10 @@ function thrLiveStats(sex, phaseKey, metricKey) {
   return fb ? {mean: fb.mean, sd: fb.sd, n: 0, live: false} : null;
 }
 
-function thrPooledStats(sex, metricKey) {
-  const p = thresholdRanges[sex] && thresholdRanges[sex].pooled ? thresholdRanges[sex].pooled[metricKey] : null;
+// Same order as esFormLab's getPooledStats: this sex's pooled entry, then the sex-combined
+// pooled entry, then (leadFoot, pre-pooled docs) this sex's live per-phase entries, then
+// THR_FALLBACK. combined: true when the baseline came from computed_ranges/combined.
+function thrPooledEntry(p) {
   if (p && p.reliable && p.n >= MIN_N) {
     if (p.center != null && p.spread != null && p.spread > 0) {
       return {mean: p.center, sd: p.spread, n: p.n, live: true};
@@ -821,11 +824,20 @@ function thrPooledStats(sex, metricKey) {
       return {mean: p.mean, sd: p.sd, n: p.n, live: true};
     }
   }
-  // Fallback to averaging per-phase stats (for pre-pooled docs).
+  return null;
+}
+function thrPooledStats(sex, metricKey) {
+  const own = thrPooledEntry(thresholdRanges[sex] && thresholdRanges[sex].pooled ? thresholdRanges[sex].pooled[metricKey] : null);
+  if (own) return own;
+  const comb = thrPooledEntry(thresholdRanges.combined && thresholdRanges.combined.pooled ? thresholdRanges.combined.pooled[metricKey] : null);
+  if (comb) return Object.assign(comb, {combined: true});
+  // Fallback to averaging the live per-phase stats (for pre-pooled docs).
   if (metricKey === 'leadFoot') {
-    const L = thrLiveStats(sex, 'l_foot', 'leadFoot');
-    const R = thrLiveStats(sex, 'r_foot', 'leadFoot');
-    return {mean: (L.mean+R.mean)/2, sd: (L.sd+R.sd)/2, n: L.n+R.n, live: L.live && R.live};
+    const live = [thrLiveStats(sex, 'l_foot', 'leadFoot'), thrLiveStats(sex, 'r_foot', 'leadFoot')].filter(st => st && st.live);
+    if (live.length) {
+      return {mean: live.reduce((a, st) => a + st.mean, 0) / live.length, sd: live.reduce((a, st) => a + st.sd, 0) / live.length,
+        n: live.reduce((a, st) => a + st.n, 0), live: true};
+    }
   }
   const fb = THR_FALLBACK[metricKey];
   return fb ? {mean: fb.mean, sd: fb.sd, n: 0, live: false} : null;
@@ -875,7 +887,7 @@ function renderThresholds() {
       notable: 'side &gt; ' + fmtSigned2(mean + 2*sd),
       mildRule:    'per-side z > 1',
       notableRule: 'per-side z > 2',
-      ruleCtx: 'pooled elite ' + fmtSigned2(mean) + ' ± ' + sd.toFixed(2) + ' (L+R combined, n=' + (P.live?P.n:0) + ')',
+      ruleCtx: (P.live ? 'pooled elite' + (P.combined ? ', both sexes ' : ' ') : 'default baseline ') + fmtSigned2(mean) + ' ± ' + sd.toFixed(2) + ' (L+R combined, n=' + (P.live?P.n:0) + ')',
     });
   }
 

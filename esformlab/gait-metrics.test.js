@@ -1,0 +1,125 @@
+// ════════════════════════════════════════════════════════════════
+// esformlab/gait-metrics.test.js
+//
+// Checks of the measuring code under the report: the reference-range
+// lookups in gait-data.js (getRange, getRangeStats, getCombinedStats,
+// getPooledStats, positionLabel) and the per-frame maths in gait-engine.js
+// (calcAngle, computeMetrics, computeFrontBackMetrics, addFunctionalMetrics,
+// isSideView, drawPose), plus the copies of that maths kept in
+// reference-data/index.html. Run with plain node:
+//
+//   node esformlab/gait-metrics.test.js
+//
+// The files are classic browser scripts sharing globals, so they run in one
+// node vm. Every pose and range below is made up.
+// ════════════════════════════════════════════════════════════════
+'use strict';
+var fs = require('fs'), vm = require('vm'), path = require('path');
+
+var failures = 0, checks = 0;
+function ok(label, cond, extra) {
+  checks++;
+  if (!cond) { failures++; console.log('  FAIL ' + label + (extra !== undefined ? ': ' + JSON.stringify(extra) : '')); }
+}
+function eq(label, got, want) {
+  checks++;
+  if (JSON.stringify(got) !== JSON.stringify(want)) { failures++; console.log('  FAIL ' + label + ': got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want)); }
+}
+function near(label, got, want, tol) {
+  checks++;
+  if (typeof got !== 'number' || !isFinite(got) || Math.abs(got - want) > (tol || 1e-6)) {
+    failures++; console.log('  FAIL ' + label + ': got ' + JSON.stringify(got) + ', want ' + want + ' +/- ' + (tol || 1e-6));
+  }
+}
+
+var document = { getElementById: function () { return null; }, createElement: function () { return {}; } };
+var ctx = { console: console, document: document, phases: {}, lastIssues: null };
+vm.createContext(ctx);
+['gait-data.js', 'gait-engine.js'].forEach(function (f) {
+  vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f });
+});
+function run(code) { return vm.runInContext(code, ctx); }
+function sex(s) { run('selectedSex = ' + JSON.stringify(s) + ';'); }
+function ranges(o) {
+  run('liveRanges.male = null; liveRanges.female = null; liveRanges.combined = null;');
+  Object.keys(o || {}).forEach(function (k) { run('liveRanges.' + k + ' = ' + JSON.stringify(o[k]) + ';'); });
+}
+// A reliable range entry with robust stats, and one with classical stats only.
+function robust(center, spread, n) { return { reliable: true, n: n || 12, center: center, spread: spread, green: [center - spread, center + spread], warn: [center - 2 * spread, center + 2 * spread] }; }
+function classical(mean, sd, n) { return { reliable: true, n: n || 12, mean: mean, sd: sd, green: [mean - sd, mean + sd], warn: [mean - 2 * sd, mean + 2 * sd] }; }
+
+// ── 1. reference-range lookups ──
+function rangeChecks() {
+  // defaults
+  sex(null); ranges({});
+  var d = ctx.getRangeStats('l_foot', 'leadFoot');
+  near('defaults: leadFoot mean 0.05', d.mean, 0.05, 1e-9);
+  near('defaults: leadFoot SD 0.15', d.sd, 0.15, 1e-9);
+  eq('defaults: source', d.source, 'default');
+  eq('defaults: lFoot and rFoot bands match leadFoot', [run('DEFAULTS.lFoot'), run('DEFAULTS.rFoot')], [run('DEFAULTS.leadFoot'), run('DEFAULTS.leadFoot')]);
+  eq('defaults: getRange falls back', ctx.getRange('l_foot', 'leadFoot'), { green: [-0.175, 0.275], warn: [-0.4, 0.5], source: 'default', n: 0 });
+  eq('defaults: unknown metric gives a zero band', ctx.getRange('mid', 'nope').green, [0, 0]);
+
+  // getRangeStats: selected sex only, robust before classical, unreliable / small n ignored
+  sex('male');
+  ranges({ male: { mid: { trunk: robust(9, 3) }, l_toe: { trunk: classical(11, 4) }, r_toe: { trunk: Object.assign(robust(20, 9), { reliable: false }) },
+    l_foot: { trunk: robust(30, 2, 4) } }, female: { mid: { trunk: robust(7, 2) } } });
+  eq('getRangeStats: robust centre/spread', ctx.getRangeStats('mid', 'trunk'), { mean: 9, sd: 3, source: 'live', n: 12 });
+  eq('getRangeStats: classical mean/SD when no robust stats', ctx.getRangeStats('l_toe', 'trunk'), { mean: 11, sd: 4, source: 'live', n: 12 });
+  eq('getRangeStats: unreliable entry ignored', ctx.getRangeStats('r_toe', 'trunk').source, 'default');
+  eq('getRangeStats: n below MIN_N ignored', ctx.getRangeStats('l_foot', 'trunk').source, 'default');
+  sex('female');
+  eq('getRangeStats: reads the selected sex', ctx.getRangeStats('mid', 'trunk').mean, 7);
+  sex(null);
+  eq('getRangeStats: no sex selected reads defaults', ctx.getRangeStats('mid', 'trunk'), { mean: 12.5, sd: 5, source: 'default', n: 0 });
+  sex('male');
+  eq('getRange: live band', ctx.getRange('mid', 'trunk'), { green: [6, 12], warn: [3, 15], source: 'live', n: 12 });
+  eq('positionLabel: within the live band', ctx.positionLabel(10, 'trunk', 'mid'), 'Within range');
+  eq('positionLabel: below', ctx.positionLabel(5, 'trunk', 'mid'), 'Below range');
+  eq('positionLabel: above', ctx.positionLabel(13, 'trunk', 'mid'), 'Above range');
+  eq('positionLabel: no value', ctx.positionLabel(null, 'trunk', 'mid'), '');
+
+  // getCombinedStats: combined doc first, else the selected sex, else defaults
+  ranges({ combined: { arm_drive: { nearElbow: robust(85, 10) } }, male: { arm_drive: { nearElbow: robust(70, 5) } } });
+  eq('getCombinedStats: combined doc', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 85, sd: 10, source: 'live', n: 12 });
+  ranges({ male: { arm_drive: { nearElbow: robust(70, 5) } } });
+  eq('getCombinedStats: no combined doc -> selected sex', ctx.getCombinedStats('arm_drive', 'nearElbow').mean, 70);
+  ranges({});
+  eq('getCombinedStats: nothing live -> defaults', ctx.getCombinedStats('arm_drive', 'nearElbow'), { mean: 80, sd: 20, source: 'default', n: 0 });
+
+  // getPooledStats: sex pooled -> combined pooled -> per-phase (live only) -> defaults
+  sex('male');
+  ranges({ male: { pooled: { leadFoot: robust(0.22, 0.07) } }, combined: { pooled: { leadFoot: robust(0.25, 0.08) } } });
+  eq('getPooledStats: the selected sex first', ctx.getPooledStats('leadFoot'), { mean: 0.22, sd: 0.07, source: 'live', scope: 'male', n: 12 });
+  ranges({ male: { pooled: { leadFoot: Object.assign(robust(0.22, 0.07), { reliable: false }) } }, combined: { pooled: { leadFoot: robust(0.25, 0.08) } } });
+  eq('getPooledStats: unreliable sex entry -> combined', ctx.getPooledStats('leadFoot'), { mean: 0.25, sd: 0.08, source: 'live', scope: 'combined', n: 12 });
+  sex(null);
+  eq('getPooledStats: no sex selected -> combined', ctx.getPooledStats('leadFoot').scope, 'combined');
+  ranges({ combined: { pooled: { leadFoot: classical(0.24, 0.09, 20) } } });
+  eq('getPooledStats: combined classical stats', ctx.getPooledStats('leadFoot'), { mean: 0.24, sd: 0.09, source: 'live', scope: 'combined', n: 20 });
+  sex('female');
+  ranges({ female: { l_foot: { leadFoot: robust(0.2, 0.06, 8) }, r_foot: { leadFoot: robust(0.3, 0.1, 10) } } });
+  var pp = ctx.getPooledStats('leadFoot');
+  near('getPooledStats: per-phase fallback averages the means', pp.mean, 0.25, 1e-9);
+  near('getPooledStats: per-phase fallback averages the SDs', pp.sd, 0.08, 1e-9);
+  eq('getPooledStats: per-phase fallback scope and n', [pp.source, pp.scope, pp.n], ['live', 'female', 18]);
+  ranges({ female: { l_foot: { leadFoot: robust(0.2, 0.06, 8) } } });
+  pp = ctx.getPooledStats('leadFoot');
+  eq('getPooledStats: one live phase is never averaged with a default', [pp.mean, pp.sd, pp.n], [0.2, 0.06, 8]);
+  ranges({ female: { pooled: { leadFoot: robust(0.2, 0.06, 3) } } });
+  pp = ctx.getPooledStats('leadFoot');
+  eq('getPooledStats: small pooled n -> defaults', [pp.source, pp.scope], ['default', 'default']);
+  near('getPooledStats: default mean', pp.mean, 0.05, 1e-9);
+  near('getPooledStats: default SD', pp.sd, 0.15, 1e-9);
+  eq('getPooledStats: other metric falls back to its default', ctx.getPooledStats('trunk'), { mean: 12.5, sd: 5, source: 'default', scope: 'default', n: 0 });
+  sex(null); ranges({});
+}
+
+try {
+  rangeChecks();
+} catch (e) {
+  console.log('  FAIL threw: ' + (e && e.stack || e));
+  process.exit(1);
+}
+console.log('gait-metrics: ' + (checks - failures) + ' of ' + checks + ' checks passed');
+if (failures) process.exit(1);

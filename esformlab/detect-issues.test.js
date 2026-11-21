@@ -65,7 +65,7 @@ function fb(o) {
 function sidePhase(m) { return { metrics: Object.assign({ trunk: 12.5 }, m), sideView: true }; }
 // Side phases that grade clear against the default ranges (z = 0 everywhere).
 function cleanSide() {
-  return { l_foot: sidePhase({ leadFoot: 0 }), r_foot: sidePhase({ leadFoot: 0 }),
+  return { l_foot: sidePhase({ leadFoot: 0.05 }), r_foot: sidePhase({ leadFoot: 0.05 }),
     l_toe: sidePhase({ nearElbow: 80 }), r_toe: sidePhase({ nearElbow: 80 }), mid: sidePhase({}) };
 }
 function back(l, r) {
@@ -236,7 +236,59 @@ function hipDropChecks() {
   eq('hip drop, three clips, low back confidence: front alone', issues().hipDrop.detected, false);
 }
 
-// ── 5. the on-screen report ──
+// ── 5. overstriding: the baseline it is graded against ──
+function ranges(o) {
+  run('liveRanges.male = null; liveRanges.female = null; liveRanges.combined = null;');
+  Object.keys(o || {}).forEach(function (k) { run('liveRanges.' + k + ' = ' + JSON.stringify(o[k]) + ';'); });
+}
+function pooledLeadFoot(center, spread) { return { pooled: { leadFoot: { reliable: true, n: 14, center: center, spread: spread } } }; }
+function strides(l, r) {
+  var p = cleanSide();
+  p.l_foot = sidePhase({ leadFoot: l }); p.r_foot = sidePhase({ leadFoot: r });
+  return p;
+}
+function overstridingChecks() {
+  noFront(false);
+  sex(null); ranges({});
+  // No sex and no reference data: the default band, mean 0.05 and SD 0.15.
+  setPhases(strides(0.15, 0.18));
+  eq('overstriding, defaults: 0.15 and 0.18 are clear', issues().overstriding.detected, false);
+  setPhases(strides(0.25, 0.1));
+  var os = issues().overstriding;
+  eq('overstriding, defaults: 0.25 is mild', [os.detected, os.severity, os.sideSev], [true, 'mild', { L: 'mild', R: null }]);
+  eq('overstriding, defaults: details name the default baseline', os.details,
+    'L: 0.25 (z=+1.3) mild \u00b7 R: 0.10 (z=+0.3) clear \u00b7 default baseline 0.05 \u00b1 0.15');
+  lacks('overstriding, defaults: never called elite', os.details, 'elite');
+  setPhases(strides(0.1, 0.4));
+  os = issues().overstriding;
+  eq('overstriding, defaults: 0.40 is notable', [os.severity, os.sideSev], ['notable', { L: null, R: 'notable' }]);
+  setPhases(strides(-0.3, -0.2));
+  eq('overstriding, defaults: a foot behind the hip is not overstriding', issues().overstriding.detected, false);
+
+  // No sex, but a reliable sex-combined baseline: that is used.
+  ranges({ combined: pooledLeadFoot(0.25, 0.08) });
+  setPhases(strides(0.3, 0.28));
+  eq('overstriding, no sex + combined baseline: 0.30 is clear', issues().overstriding.detected, false);
+  setPhases(strides(0.36, 0.2));
+  os = issues().overstriding;
+  eq('overstriding, no sex + combined baseline: 0.36 is mild', os.severity, 'mild');
+  has('overstriding, combined baseline: named', os.details, 'elite pooled, both sexes 0.25 \u00b1 0.08');
+
+  // A selected sex with its own pooled entry wins over the combined one.
+  sex('male');
+  ranges({ male: pooledLeadFoot(0.2, 0.05), combined: pooledLeadFoot(0.25, 0.08) });
+  setPhases(strides(0.36, 0.2));
+  os = issues().overstriding;
+  eq('overstriding, male pooled: 0.36 is notable', os.severity, 'notable');
+  has('overstriding, male pooled: named elite pooled', os.details, '\u00b7 elite pooled 0.20 \u00b1 0.05');
+  // A selected sex without a reliable entry falls back to the combined one.
+  ranges({ male: { pooled: { leadFoot: { reliable: false, n: 14, center: 0.1, spread: 0.05 } } }, combined: pooledLeadFoot(0.25, 0.08) });
+  setPhases(strides(0.3, 0.28));
+  eq('overstriding, male unreliable -> combined: 0.30 is clear', issues().overstriding.detected, false);
+  ranges({});
+}
+
+// ── 6. the on-screen report ──
 function headers(h) {
   var out = [], re = /<th(?: [^>]*)?>([^<]*)<\/th>/g, m;
   while ((m = re.exec(h))) out.push(m[1]);
@@ -393,7 +445,7 @@ function reportChecks() {
   has('report, front not decoded: banner counts 9 phases', html('anomaly-banner'), '<em>2</em> of 9 phases have no usable frame');
 }
 
-// ── 6. the banner's phase count ──
+// ── 7. the banner's phase count ──
 function bannerChecks() {
   sex('male');
   noFront(true);
@@ -437,6 +489,7 @@ try {
   kneeValgusChecks();
   armsCrossingChecks();
   hipDropChecks();
+  overstridingChecks();
   reportChecks();
   bannerChecks();
   eq('end: PHASE_DEFS unchanged', JSON.stringify(run('PHASE_DEFS')), DEFS_BEFORE);
