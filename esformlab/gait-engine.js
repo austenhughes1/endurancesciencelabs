@@ -98,16 +98,22 @@ function computeMetrics(kps, hints){
   return m;
 }
 
-// Front/Back metrics. Every measurement below is expressed in a BODY-RELATIVE frame
-// (body-up = hipMid->shMid, body-lateral = perpendicular to it), so image rotation
-// or camera roll doesn't affect any reported value. Pose keypoint positions are used
-// only via projections onto body-frame axes and via rotation-invariant cross products.
-function computeFrontBackMetrics(kps) {
+// Front/Back metrics. Every measurement below except tilt-corrected hip drop is expressed
+// in a BODY-RELATIVE frame (body-up = hipMid->shMid, body-lateral = perpendicular to it),
+// so image rotation or camera roll doesn't affect any reported value. Pose keypoint
+// positions are used only via projections onto body-frame axes and via rotation-invariant
+// cross products.
+// hints (optional): {roll: degrees}, the clip's camera tilt = the median over the clip's
+// tracked poses of atan2(shM.x - hiM.x, hiM.y - shM.y) in degrees (shM/hiM = shoulder and
+// hip midpoints, image y down; positive = body axis leaning toward image +x). With it, hip
+// drop is measured against the image horizontal rotated by roll (hipDropRef
+// 'tilt-corrected'); without it, against the trunk as before (hipDropRef 'trunk').
+function computeFrontBackMetrics(kps, hints) {
   var g3=function(i){return (kps[i]&&kps[i].score>=MIN_CONF)?kps[i]:null;};
   var lSh=g3(5),rSh=g3(6),lHi=g3(11),rHi=g3(12),lKn=g3(13),rKn=g3(14),lAn=g3(15),rAn=g3(16),lWr=g3(9),rWr=g3(10);
 
   var result = {
-    hipDrop: null, hipDropAbs: null, hipDropDeg: null,
+    hipDrop: null, hipDropAbs: null, hipDropDeg: null, hipDropRef: null,
     lWristCross: null, rWristCross: null,
     lKneeValgus: null, rKneeValgus: null,
     lKneeValgusDeg: null, rKneeValgusDeg: null,
@@ -138,15 +144,30 @@ function computeFrontBackMetrics(kps) {
     return (p.x - origin.x)*axis.x + (p.y - origin.y)*axis.y;
   };
 
-  // Pelvic obliquity in body frame.
-  // Decompose (rHi - lHi) into body-lateral and body-up components. In a level pelvis the
-  // separation is entirely lateral; any body-up component is the obliquity we're measuring.
+  // Pelvic obliquity (hip drop).
+  // Decompose (rHi - lHi) into an "up" and a "lateral" component; in a level pelvis the
+  // separation is entirely lateral, and the up component is the obliquity we're measuring.
+  // With the clip's roll, the axes are the image vertical and horizontal rotated by roll:
+  // camera tilt cancels, and the runner's sideways trunk lean (toward or away from the
+  // stance leg) no longer adds to or subtracts from the reading, as the thresholds
+  // (pelvic obliquity against horizontal) assume. Without it, the trunk axes, which cancel
+  // tilt but fold that lean in. The frames measured are the same either way.
+  var roll = hints && typeof hints.roll === 'number' && isFinite(hints.roll) ? hints.roll : null;
   if(bodyUp && bodyLat && lHi && rHi) {
-    var hhVert = proj(rHi, lHi, bodyUp);   // >0 if rHip is higher along torso than lHip
-    var hhLat  = proj(rHi, lHi, bodyLat);  // lateral separation (positive by construction)
+    var upAxis = bodyUp, latAxis = bodyLat, ref = 'trunk';
+    if(roll !== null) {
+      var rr = roll * Math.PI / 180;
+      upAxis  = {x: Math.sin(rr), y: -Math.cos(rr)};  // the clip's "up" (image up tilted by roll)
+      latAxis = {x: Math.cos(rr), y: Math.sin(rr)};   // the clip's horizontal
+      ref = 'tilt-corrected';
+    }
+    var hhVert = proj(rHi, lHi, upAxis);   // >0 if rHip is higher than lHip
+    var hhLat  = proj(rHi, lHi, latAxis);  // lateral separation
     if(Math.abs(hhLat) > 10) {
       result.hipDropDeg = Math.atan2(Math.abs(hhVert), Math.abs(hhLat)) * 180 / Math.PI;
-      // Legacy signed ratio: positive = left hip lower (= rHip higher in body frame).
+      result.hipDropRef = ref;
+      // Legacy signed ratio, same reference: positive = left hip lower (= rHip higher).
+      // The frame inspector reads its sign as "Left hip lower" / "Right hip lower".
       result.hipDrop = torsoLen > 0 ? hhVert / torsoLen : null;
       result.hipDropAbs = result.hipDrop !== null ? Math.abs(result.hipDrop) : null;
     }

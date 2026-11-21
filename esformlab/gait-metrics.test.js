@@ -219,6 +219,143 @@ function computeMetricsChecks() {
   ctx.phases = {};
 }
 
+// ── 4. computeFrontBackMetrics: hip drop, knee valgus (FPPA), wrist crossing ──
+// A made-up front- or back-view runner in mid-stance. drop = pelvic obliquity in degrees
+// (+ = left hip lower); lean = sideways trunk lean in degrees (+ = shoulders toward image
+// +x); tilt = camera roll in degrees (the whole picture turned, + = clockwise on screen);
+// kneeIn = stance knee's medial offset in px; lCross/rCross = wrist crossing as a fraction
+// of shoulder width. In a back view the runner's left is on the image left.
+function fbPose(o) {
+  o = o || {};
+  var view = o.view || 'back', sL = view === 'back' ? -1 : 1;
+  var drop = (o.drop || 0) * D2R, lean = (o.lean || 0) * D2R, tilt = (o.tilt || 0) * D2R;
+  var stance = o.stance || 'left', kneeIn = o.kneeIn || 0, T = 200;
+  var pts = {};
+  pts.lHi = [sL * 40 * Math.cos(drop), 40 * Math.sin(drop)];
+  pts.rHi = [-sL * 40 * Math.cos(drop), -40 * Math.sin(drop)];
+  var shM = [T * Math.sin(lean), -T * Math.cos(lean)], latV = [Math.cos(lean), Math.sin(lean)];
+  pts.lSh = [shM[0] + sL * 60 * latV[0], shM[1] + sL * 60 * latV[1]];
+  pts.rSh = [shM[0] - sL * 60 * latV[0], shM[1] - sL * 60 * latV[1]];
+  pts.nose = [shM[0], shM[1] - 60];
+  function leg(side, hip) {
+    var st = side === stance, medial = side === 'l' ? -sL : sL;
+    pts[side + 'Kn'] = [hip[0] + (st ? medial * kneeIn : 0), hip[1] + (st ? 200 : 170)];
+    pts[side + 'An'] = [hip[0], hip[1] + (st ? 400 : 330)];
+  }
+  stance = stance === 'left' ? 'l' : 'r';
+  leg('l', pts.lHi); leg('r', pts.rHi);
+  // wrists: + crossing = toward the runner's other side; 0 = by the hip on their own side
+  var lc = o.lCross || 0, rc = o.rCross || 0;
+  pts.lWr = [shM[0] + (lc > 0 ? -sL * lc * 120 : sL * 50), shM[1] + 110];
+  pts.rWr = [shM[0] + (rc > 0 ? sL * rc * 120 : -sL * 50), shM[1] + 110];
+  pts.lEl = [pts.lSh[0] + sL * 10, pts.lSh[1] + 70]; pts.rEl = [pts.rSh[0] - sL * 10, pts.rSh[1] + 70];
+  var c = Math.cos(tilt), s = Math.sin(tilt);
+  function place(p, score) { return kp(500 + p[0] * c - p[1] * s, 500 + p[0] * s + p[1] * c, score); }
+  var k = [];
+  k[0] = place(pts.nose); k[1] = place(pts.nose); k[2] = place(pts.nose); k[3] = place(pts.nose); k[4] = place(pts.nose);
+  k[5] = place(pts.lSh); k[6] = place(pts.rSh); k[7] = place(pts.lEl); k[8] = place(pts.rEl);
+  k[9] = place(pts.lWr, o.wristScore); k[10] = place(pts.rWr, o.wristScore);
+  k[11] = place(pts.lHi); k[12] = place(pts.rHi); k[13] = place(pts.lKn); k[14] = place(pts.rKn);
+  k[15] = place(pts.lAn); k[16] = place(pts.rAn);
+  return k;
+}
+// The clip roll as P3's hintsFor defines it, for one pose: atan2(shM.x - hiM.x, hiM.y - shM.y).
+function bodyTilt(k) {
+  var shM = { x: (k[5].x + k[6].x) / 2, y: (k[5].y + k[6].y) / 2 }, hiM = { x: (k[11].x + k[12].x) / 2, y: (k[11].y + k[12].y) / 2 };
+  return Math.atan2(shM.x - hiM.x, hiM.y - shM.y) / D2R;
+}
+function frontBackChecks() {
+  var fbm = ctx.computeFrontBackMetrics;
+  // hip drop: trunk-relative (no roll) vs tilt-corrected (roll given)
+  var cases = [
+    // [label, pose, trunk-relative value, tilt-corrected value]
+    ['back, drop 5 only', { drop: 5 }, 5, 5],
+    ['back, lean 5 only', { lean: 5 }, 5, 0],
+    ['back, drop 5 + lean 5 toward the dropped side', { drop: 5, lean: 5 }, 10, 5],
+    ['back, drop 4 + lean 4 the other way', { drop: 4, lean: -4 }, 0, 4],
+    ['front, drop 5 + lean 5', { view: 'front', drop: 5, lean: 5 }, 0, 5],
+    ['front, drop 8 only', { view: 'front', drop: 8 }, 8, 8]
+  ];
+  cases.forEach(function (cs) {
+    var k = fbPose(cs[1]);
+    var t = fbm(k), r = fbm(k, { roll: 0 });
+    near('hip drop, ' + cs[0] + ': trunk-relative', t.hipDropDeg, cs[2], 1e-6);
+    eq('hip drop, ' + cs[0] + ': trunk reference named', t.hipDropRef, 'trunk');
+    near('hip drop, ' + cs[0] + ': tilt-corrected', r.hipDropDeg, cs[3], 1e-6);
+    eq('hip drop, ' + cs[0] + ': tilt-corrected reference named', r.hipDropRef, 'tilt-corrected');
+  });
+  // camera tilt only: both references cancel it, given the clip's roll
+  [[{ drop: 5, tilt: 7 }, 5], [{ drop: 0, tilt: -9 }, 0], [{ view: 'front', drop: 6, tilt: 12 }, 6]].forEach(function (cs) {
+    var k = fbPose(cs[0]), roll = bodyTilt(k);
+    near('hip drop, tilt ' + cs[0].tilt + ': the roll is the tilt', roll, cs[0].tilt, 1e-6);
+    near('hip drop, tilt ' + cs[0].tilt + ', no roll: trunk cancels tilt', fbm(k).hipDropDeg, cs[1], 1e-6);
+    near('hip drop, tilt ' + cs[0].tilt + ', roll given: cancels tilt', fbm(k, { roll: roll }).hipDropDeg, cs[1], 1e-6);
+  });
+  // tilt and lean together: only the roll correction removes both
+  var both = fbPose({ drop: 5, lean: 5, tilt: 8 });
+  near('hip drop, tilt 8 + lean 5 + drop 5: tilt-corrected', fbm(both, { roll: 8 }).hipDropDeg, 5, 1e-6);
+  near('hip drop, tilt 8 + lean 5 + drop 5: trunk-relative adds the lean', fbm(both).hipDropDeg, 10, 1e-6);
+  // a non-finite roll is ignored
+  eq('hip drop, roll NaN: trunk reference', fbm(fbPose({ drop: 5 }), { roll: NaN }).hipDropRef, 'trunk');
+  eq('hip drop, roll null: trunk reference', fbm(fbPose({ drop: 5 }), { roll: null }).hipDropRef, 'trunk');
+  // legacy signed ratio follows the same reference: + = left hip lower
+  ok('hip drop sign, left hip lower: positive', fbm(fbPose({ drop: 5 }), { roll: 0 }).hipDrop > 0);
+  ok('hip drop sign, right hip lower: negative', fbm(fbPose({ drop: -5 }), { roll: 0 }).hipDrop < 0);
+  ok('hip drop sign, front view, left hip lower: positive', fbm(fbPose({ view: 'front', drop: 5 })).hipDrop > 0);
+  var leanOnly = fbm(fbPose({ drop: 2, lean: -6 }), { roll: 0 });
+  ok('hip drop sign, lean the other way does not flip the tilt-corrected sign', leanOnly.hipDrop > 0, leanOnly.hipDrop);
+  near('hip drop: hipDropAbs is |hipDrop|', leanOnly.hipDropAbs, Math.abs(leanOnly.hipDrop), 1e-12);
+  // no hips: nothing measured, no reference
+  var noHip = fbPose({ drop: 5 }); noHip[12].score = 0.1;
+  var nh = fbm(noHip, { roll: 0 });
+  eq('hip drop, a hip missing: not measured', [nh.hipDropDeg, nh.hipDrop, nh.hipDropRef], [null, null, null]);
+
+  // knee valgus (FPPA): + = knee medial of the hip-ankle line, same sign front and back, tilt-proof
+  var dev = 2 * Math.atan(20 / 200) / D2R;
+  ['back', 'front'].forEach(function (view) {
+    var v = fbm(fbPose({ view: view, stance: 'left', kneeIn: 20 }));
+    eq('FPPA, ' + view + ', left stance found', v.stanceSide, 'left');
+    near('FPPA, ' + view + ', knee 20 px medial: + valgus', v.lKneeValgusDeg, dev, 1e-6);
+    eq('FPPA, ' + view + ', left stance: no right reading', v.rKneeValgusDeg, null);
+    near('FPPA, ' + view + ', knee 20 px lateral: - (varus)', fbm(fbPose({ view: view, stance: 'left', kneeIn: -20 })).lKneeValgusDeg, -dev, 1e-6);
+    var rv = fbm(fbPose({ view: view, stance: 'right', kneeIn: 20, tilt: 15 }));
+    eq('FPPA, ' + view + ', right stance found (tilted 15)', rv.stanceSide, 'right');
+    near('FPPA, ' + view + ', right knee medial, tilted 15: same value', rv.rKneeValgusDeg, dev, 1e-6);
+    ok('FPPA, ' + view + ': legacy ratio positive when medial', rv.rKneeValgus > 0);
+  });
+
+  // wrist crossing: fraction of shoulder width past the midline, same front and back, tilt-proof
+  ['back', 'front'].forEach(function (view) {
+    var w = fbm(fbPose({ view: view, lCross: 0.2 }));
+    near('wrists, ' + view + ', left crosses 0.2', w.lWristCross, 0.2, 1e-9);
+    eq('wrists, ' + view + ', right on its own side: 0', w.rWristCross, 0);
+    w = fbm(fbPose({ view: view, rCross: 0.12, tilt: -10 }));
+    near('wrists, ' + view + ', right crosses 0.12 (tilted -10)', w.rWristCross, 0.12, 1e-9);
+    eq('wrists, ' + view + ', left on its own side: 0', w.lWristCross, 0);
+  });
+  var lowWr = fbm(fbPose({ lCross: 0.3, wristScore: 0.1 }));
+  eq('wrists, low-scored wrists: null, not 0', [lowWr.lWristCross, lowWr.rWristCross], [null, null]);
+  near('avgConfidence: mean keypoint score', fbm(fbPose({})).avgConfidence, 0.9, 1e-9);
+
+  // End to end, no front clip: a healthy 5 deg drop with 5 deg lean toward the dropped side.
+  sex('male'); ranges({});
+  run('eflNoFront = true;');
+  function backPhases(hints) {
+    return {
+      mid_back_l: { frontBackMetrics: fbm(fbPose({ drop: 5, lean: 5, stance: 'left' }), hints) },
+      mid_back_r: { frontBackMetrics: fbm(fbPose({ drop: -5, lean: -5, stance: 'right' }), hints) }
+    };
+  }
+  ctx.phases = backPhases(undefined);
+  var hd = ctx.detectIssues().hipDrop;
+  eq('hip drop -> detectIssues, trunk reference: lean pushes 5 deg to a mild 10', [hd.severity, hd.sideSev], ['mild', { L: 'mild', R: 'mild' }]);
+  ctx.phases = backPhases({ roll: 0 });
+  hd = ctx.detectIssues().hipDrop;
+  eq('hip drop -> detectIssues, tilt-corrected: clear', [hd.detected, hd.severity], [false, null]);
+  run('eflNoFront = false;');
+  ctx.phases = {}; sex(null);
+}
+
 // ── 9. reference-data/index.html keeps copies of this maths: they must agree ──
 var REF_HTML = fs.readFileSync(path.join(__dirname, '..', 'reference-data', 'index.html'), 'utf8');
 // The source of a top-level `function name(...) {...}` in the page, by brace matching.
@@ -254,6 +391,7 @@ try {
   rangeChecks();
   angleChecks();
   computeMetricsChecks();
+  frontBackChecks();
   refParityChecks();
 } catch (e) {
   console.log('  FAIL threw: ' + (e && e.stack || e));
