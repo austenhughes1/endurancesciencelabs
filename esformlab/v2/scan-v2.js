@@ -30,6 +30,9 @@
 //                 13/14, 15/16) relabelled with gait-events' diag.legSwap, so
 //                 "left" is the runner's anatomical left. Swap L/R in the
 //                 inspector then works on the corrected labels as before.
+//   hints         EslScanV2.hintsFor(videoKey, t) gives the page's metric code
+//                 what the scan knows about a clip: the runner's facing in a
+//                 side clip, the camera tilt (roll) of a front/back clip.
 //
 // "No pose" behaves as before: estimatePoses resolves to [] when no runner is found
 // at that frame. A frame the tracker did not follow (a frame the user chose away
@@ -220,6 +223,50 @@ var EslScanV2 = (function () {
     return msgs;
   }
 
+  // Camera tilt of a front/back clip: the median over the runner's posed frames of the angle of the
+  // body axis (hip midpoint to shoulder midpoint) from the image vertical, in degrees,
+  // atan2(shM.x - hiM.x, hiM.y - shM.y) (image y grows downward; positive = the axis leans toward
+  // image +x). Frames with both shoulders and both hips scored >= 0.3 count; repeated pictures do
+  // not. trk: the runner's track (null: every track). -> degrees, or null with fewer than 10 frames.
+  function rollOf(frames, trk) {
+    var a = [];
+    (frames || []).forEach(function (f) {
+      var k = f && f.kps;
+      if (!k || f.dup || (trk != null && f.trk !== trk)) return;
+      var ls = k[5], rs = k[6], lh = k[11], rh = k[12];
+      if (!ls || !rs || !lh || !rh || ls.score < 0.3 || rs.score < 0.3 || lh.score < 0.3 || rh.score < 0.3) return;
+      var sx = (ls.x + rs.x) / 2, sy = (ls.y + rs.y) / 2, hx = (lh.x + rh.x) / 2, hy = (lh.y + rh.y) / 2;
+      if (Math.hypot(sx - hx, sy - hy) < 1e-6) return;
+      a.push(Math.atan2(sx - hx, hy - sy) * 180 / Math.PI);
+    });
+    if (a.length < 10) return null;
+    a.sort(function (x, y) { return x - y; });
+    var m = a.length >> 1;
+    return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  }
+
+  // What the page's metric code may use about a scanned clip (EslScanV2.hintsFor):
+  //   side:        facing  +1 / -1 (the runner moves toward image +x / -x; gait-engine's dir), the
+  //                main track's, and facingAt per stored frame (each track or pass its own);
+  //   front/back:  roll    the camera tilt (rollOf) of the runner's track.
+  // In a side view the body axis leans with the runner, so it says nothing about the camera: no
+  // roll; front/back views have no facing. gait = detect()'s result or null, frames = trackClip's.
+  function hintsOf(view, gait, frames) {
+    var d = gait && gait.diag ? gait.diag : {};
+    if (view === 'side') {
+      return { facing: d.dir === 1 || d.dir === -1 ? d.dir : null, facingAt: Array.isArray(d.facingAt) ? d.facingAt : null, roll: null };
+    }
+    var main = d.tracks && d.tracks.main != null ? d.tracks.main : null;
+    return { facing: null, facingAt: null, roll: rollOf(frames, main) };
+  }
+  // hints (hintsOf) -> {facing, roll} for the stored frame at index i (i < 0: the clip's facing).
+  function hintsAt(h, i) {
+    if (!h) return {};
+    var f = h.facing;
+    if (h.facingAt && i >= 0 && i < h.facingAt.length && (h.facingAt[i] === 1 || h.facingAt[i] === -1)) f = h.facingAt[i];
+    return { facing: f === 1 || f === -1 ? f : null, roll: typeof h.roll === 'number' && isFinite(h.roll) ? h.roll : null };
+  }
+
   // The pose of the frame shown at t, as the page gets it. Pose = EslPoseV2 (or a stand-in).
   // poseAt answers a tracked clip's frame from the track, and answers null where the tracker
   // kept no runner (none within poseAt's gap; every frame of a clip where it found no runner).
@@ -262,10 +309,12 @@ var EslScanV2 = (function () {
   var core = {
     SIDE_KEYS: SIDE_KEYS, FB_KEYS: FB_KEYS, LEG_PAIRS: LEG_PAIRS, ARM_PAIRS: ARM_PAIRS, toDetectFrames: toDetectFrames, legSwapAt: legSwapAt,
     relabelLegs: relabelLegs, relabelArms: relabelArms, relabelPose: relabelPose, scaleKps: scaleKps, mapPicks: mapPicks, fpsOf: fpsOf,
-    stepInfo: stepInfo, viewWarnings: viewWarnings,
+    stepInfo: stepInfo, viewWarnings: viewWarnings, rollOf: rollOf, hintsOf: hintsOf, hintsAt: hintsAt,
     poseOrSearch: poseOrSearch, waitFor: waitFor, trackPacing: trackPacing, TARGETS: TARGETS, missingTargets: missingTargets
   };
-  if (typeof document === 'undefined') return { _core: core };
+  // EslScanV2.hintsFor when v2 is not running: nothing known
+  function noHints() { return {}; }
+  if (typeof document === 'undefined') return { _core: core, hintsFor: noHints };
 
   // ── browser part ───────────────────────────────────────────────────────
   /* global videoEls, phases, detector, scanDetector, scanDetectorPromise, PHASE_DEFS, IS_MOBILE_RUNNER, LOAD_BAR_PCT,
@@ -281,7 +330,7 @@ var EslScanV2 = (function () {
   try { wantV1 = /(?:^|[?&])detector=v1(?:&|$)/.test(String((typeof location !== 'undefined' && location.search) || '')); } catch (e) {}
   if (wantV1) {
     console.log('[esfl v2] ?detector=v1: running the previous detection');
-    return { _core: core, active: false, inactive: ['?detector=v1'] };
+    return { _core: core, active: false, inactive: ['?detector=v1'], hintsFor: noHints };
   }
 
   // Replace all of the page's functions or none: if one is gone (renamed in the main page after
@@ -293,10 +342,10 @@ var EslScanV2 = (function () {
   if (missing.length) {
     console.error('[esfl v2] NOT ACTIVE: the page no longer has ' + missing.join(', ') + '; the page runs v1 detection. Run node esformlab/v2/build-page.js to see what changed.');
     try { document.title = '[v2 NOT ACTIVE] ' + document.title; } catch (e) {}
-    return { _core: core, active: false, inactive: missing };
+    return { _core: core, active: false, inactive: missing, hintsFor: noHints };
   }
 
-  var byStore = new WeakMap();   // store -> {frames, diag, gait, legSwap, armSwap, posed} of its last scan
+  var byStore = new WeakMap();   // store -> {frames, diag, gait, legSwap, armSwap, posed, hints} of its last scan
   var canvasCtx = new WeakMap(); // canvas -> {key, t}: which phase and time the canvas was drawn from
   var anonCtx = null;            // {key, t} of the analyzePoseAtT call in flight (its canvas is private)
   var realDetector = null;
@@ -323,6 +372,21 @@ var EslScanV2 = (function () {
     var st = byStore.get(store);
     var i = store.indexAt(t);
     return relabelPose(kps, st ? legSwapAt(st.legSwap, i) : false, st ? legSwapAt(st.armSwap, i) : false);
+  }
+
+  // EslScanV2.hintsFor(videoKey, t): what the metric code may use about the clip in that slot
+  // ('side' | 'front' | 'back'), from its last scan: {facing: +1 | -1 | null, roll: degrees | null}
+  // (hintsOf; with t, facing is that of the stored frame shown at t). {} when the clip has not
+  // been scanned by v2, or its scan is stale (a new upload is a new store; its poses are cached
+  // with the scan).
+  function hintsFor(videoKey, t) {
+    var store = videoEls && videoEls[videoKey];
+    var st = store ? byStore.get(store) : null;
+    if (!st || !st.hints) return {};
+    var cached = EslPoseV2.tracked(store);
+    if (!cached || cached.frames !== st.frames) return {};
+    var i = typeof t === 'number' && isFinite(t) && typeof store.indexAt === 'function' ? store.indexAt(t) : -1;
+    return hintsAt(st.hints, i);
   }
 
   // ── the detector proxy ──
@@ -455,7 +519,7 @@ var EslScanV2 = (function () {
     var posed = frames.filter(function (f) { return !!f.kps; }).length;
     if (!posed) {
       pushScanWarning('No runner could be found in the ' + view + ' clip — pick its frames by hand, or film with the runner larger in the frame.');
-      byStore.set(store, { frames: frames, diag: res.diag, gait: null, legSwap: null, armSwap: null, posed: 0 });
+      byStore.set(store, { frames: frames, diag: res.diag, gait: null, legSwap: null, armSwap: null, posed: 0, hints: null });
       return { res: res, gait: null, picks: null, posed: 0, n: frames.length };
     }
     step.textContent = view === 'side' ? 'Side view: finding foot-strikes, toe-offs and mid-stance...' : label + ' view: finding L and R mid-stance...';
@@ -472,7 +536,7 @@ var EslScanV2 = (function () {
     }
     var legSwap = gait && gait.diag ? gait.diag.legSwap : null;
     var armSwap = gait && gait.diag ? gait.diag.armSwap || null : null;
-    byStore.set(store, { frames: frames, diag: res.diag, gait: gait, legSwap: legSwap, armSwap: armSwap, posed: posed });
+    byStore.set(store, { frames: frames, diag: res.diag, gait: gait, legSwap: legSwap, armSwap: armSwap, posed: posed, hints: hintsOf(view, gait, frames) });
     viewWarnings(view, res.diag, gait, labelsByKey()).forEach(pushScanWarning);
     var picks = {};
     var m = gait ? mapPicks(view, gait.phases, frames) : {};
@@ -690,6 +754,7 @@ var EslScanV2 = (function () {
     _core: core,
     active: true,
     poseFor: poseFor,
+    hintsFor: hintsFor,
     lastScan: function (view) { var s = videoEls[view]; return s ? byStore.get(s) || null : null; },
     realDetector: function () { return realDetector; }
   };

@@ -241,6 +241,46 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   eq('mirror: relabelling legs and upper body reads no crossing', cross(C.relabelPose(mirrored, true, true)), [0, 0]);
 })();
 
+// ── rollOf, hintsOf, hintsAt ──
+(function () {
+  // an upright made-up back-view pose tilted by deg about the hip centre (positive = shoulders toward +x)
+  function tilted(deg, trk, extra) {
+    var r = deg * Math.PI / 180, k = pose();
+    var base = { 5: [-40, -100], 6: [40, -100], 11: [-25, 0], 12: [25, 0] };
+    Object.keys(base).forEach(function (j) {
+      var x = base[j][0], y = base[j][1];
+      k[j].x = 300 + x * Math.cos(r) - y * Math.sin(r); k[j].y = 400 + x * Math.sin(r) + y * Math.cos(r); k[j].score = 0.8;
+    });
+    return Object.assign({ t: 0, dup: false, trk: trk, kps: k }, extra || {});
+  }
+  var frames = [];
+  for (var i = 0; i < 12; i++) frames.push(tilted(4 + (i % 3) - 1, 0));
+  ok('roll: a 4 deg tilt toward +x reads +4', Math.abs(C.rollOf(frames, null) - 4) < 1e-9, C.rollOf(frames, null));
+  var neg = [];
+  for (i = 0; i < 11; i++) neg.push(tilted(-6, 0));
+  ok('roll: -6 deg', Math.abs(C.rollOf(neg, 0) + 6) < 1e-9, C.rollOf(neg, 0));
+  eq('roll: fewer than 10 usable frames -> null', C.rollOf(frames.slice(0, 9), null), null);
+  var mixed = frames.slice(0, 9).concat([tilted(30, 1), tilted(30, 1), tilted(30, 0, { dup: true })]);
+  eq('roll: other tracks and repeated pictures do not count', C.rollOf(mixed, 0), null);
+  var weak = frames.map(function (f) { var g = tilted(4, 0); g.kps[11].score = 0.2; return g; });
+  eq('roll: frames with an unconfident hip do not count', C.rollOf(weak, 0), null);
+  eq('roll: no frames', C.rollOf([], null), null);
+
+  var gait = { diag: { dir: -1, facingAt: [1, 1, -1, -1], tracks: { main: 0, count: { 0: 12 } } } };
+  eq('hints: side facing and per-frame facing, no roll', C.hintsOf('side', gait, frames), { facing: -1, facingAt: [1, 1, -1, -1], roll: null });
+  eq('hints: side without a result', C.hintsOf('side', null, frames), { facing: null, facingAt: null, roll: null });
+  var hb = C.hintsOf('back', gait, frames);
+  ok('hints: back has the roll and no facing', hb.facing === null && Math.abs(hb.roll - 4) < 1e-9, hb);
+  ok('hints: front/back roll without a gait result', Math.abs(C.hintsOf('front', null, frames).roll - 4) < 1e-9);
+  var hs = C.hintsOf('side', gait, frames);
+  eq('hintsAt: the frame\'s own facing', C.hintsAt(hs, 3), { facing: -1, roll: null });
+  eq('hintsAt: frame 0', C.hintsAt(hs, 0), { facing: 1, roll: null });
+  eq('hintsAt: no frame -> the clip\'s facing', C.hintsAt(hs, -1), { facing: -1, roll: null });
+  eq('hintsAt: past the end -> the clip\'s facing', C.hintsAt(hs, 9), { facing: -1, roll: null });
+  eq('hintsAt: no hints', C.hintsAt(null, 0), {});
+  eq('hintsFor outside the page: nothing known', Scan.hintsFor('side', 1), {});
+})();
+
 // ── hand-off to gait-events.js (made-up running pose) ──
 (function () {
   var GE;
@@ -366,6 +406,8 @@ async function browserPartChecks() {
   var r3 = runBrowserPart(null, '?paid=1&detector=v1');
   ok('browser part, ?detector=v1: nothing replaced', Object.keys(r3.orig).every(function (n) { return r3.ctx[n] === r3.orig[n]; }));
   ok('browser part, ?detector=v1: reports itself inactive', r3.ctx.EslScanV2.active === false);
+  eq('browser part, ?detector=v1: no hints for the metrics', r3.ctx.EslScanV2.hintsFor('side', 1), {});
+  eq('browser part, a page function missing: no hints for the metrics', r.ctx.EslScanV2.hintsFor('back'), {});
   var r4 = runBrowserPart(null, '?detector=v12');
   ok('browser part, ?detector=v12 is not the escape hatch', r4.ctx.EslScanV2.active === true);
   await r2.ctx.initModel();
@@ -470,7 +512,8 @@ function runScan(opts) {
         log.detected.push(input.view);
         if (input.view === 'side') {
           return { phases: { l_foot: 3, r_foot: 18, l_toe: 9, r_toe: 25, mid: 6 }, contacts: full,
-            diag: { confidence: { l_foot: 0.8, r_foot: 0.7, l_toe: 0.6, r_toe: 0.9, mid: 0.5 }, legSwap: false } };
+            diag: { confidence: { l_foot: 0.8, r_foot: 0.7, l_toe: 0.6, r_toe: 0.9, mid: 0.5 }, legSwap: false,
+              dir: 1, facingAt: input.frames.map(function (f, k) { return k < 45 ? 1 : -1; }) } };
         }
         return { phases: { l: 4, r: 12 }, contacts: [], diag: { mids: 8, confidence: { l: 0.5, r: 0.5 }, legSwap: false, armSwap: !!opts.fbArmSwap } };
       }
@@ -580,14 +623,27 @@ async function scanChecks() {
   ok('scan, no front, a store left over: resolves', !s.threw, s.threw);
   eq('scan, no front, a store left over: never read', reads, []);
 
-  // the upper body relabelled on front/back frames gait-events found mirrored (diag.armSwap)
+  // hints for the page's metrics (EslScanV2.hintsFor), and the upper body relabelled on front/back
+  // frames gait-events found mirrored (diag.armSwap)
   var h = await scanned({ front: clipStore('front'), uploadFront: true, fbArmSwap: true });
-  ok('arm relabel, scan: resolves', !h.threw, h.threw);
+  ok('hints, scan: resolves', !h.threw, h.threw);
+  var H = h.ctx.EslScanV2;
+  eq('hints: side facing (the clip\'s)', H.hintsFor('side'), { facing: 1, roll: null });
+  eq('hints: side facing at a frame of the other pass', H.hintsFor('side', 80 / SCAN_FPS), { facing: -1, roll: null });
+  eq('hints: side facing at a frame of the first pass', H.hintsFor('side', 10 / SCAN_FPS), { facing: 1, roll: null });
+  var backRoll = C.rollOf(h.ctx.EslPoseV2.tracked(h.ctx.videoEls.back).frames, null), hb = H.hintsFor('back', 0.5);
+  ok('hints: back roll from the tracked poses, no facing', typeof backRoll === 'number' && hb.roll === backRoll && hb.facing === null, hb);
+  ok('hints: front roll', typeof H.hintsFor('front').roll === 'number');
+  eq('hints: an unknown slot', H.hintsFor('nope'), {});
   var p4 = pose(4);   // the fake tracker's pose at frame 4, where the front and back L picks are
   eq('arm relabel: the front pick\'s shoulders and wrists take the other side',
     [h.ctx.phases.mid_front_l.kps[5].x, h.ctx.phases.mid_front_l.kps[6].x, h.ctx.phases.mid_front_l.kps[9].x], [p4[6].x, p4[5].x, p4[10].x]);
   eq('arm relabel: the legs keep their labels', [h.ctx.phases.mid_back_l.kps[11].x, h.ctx.phases.mid_back_l.kps[16].x], [p4[11].x, p4[16].x]);
   eq('arm relabel: the side picks keep MoveNet\'s arms', h.ctx.phases.l_foot.kps[5].x, pose(3)[5].x);
+  h.ctx.videoEls.back = clipStore('back');
+  eq('hints: a newly uploaded clip has none until it is scanned', H.hintsFor('back'), {});
+  var noFrontScan = await scanned({ front: null, uploadFront: false });
+  eq('hints: no front clip, no front hints', noFrontScan.ctx.EslScanV2.hintsFor('front'), {});
 }
 
 // ── build-page.js: the v2 script tags in the main page, and its drift guards ──
