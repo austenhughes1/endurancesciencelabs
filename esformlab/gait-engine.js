@@ -20,10 +20,13 @@
 // MoveNet poses, shoulders about 0.65 and hips about 0.37 of the torso length). The test is
 // (shoulder distance + 1.5 x hip distance) / torso length < 1.15, where torso length is the
 // shoulder-midpoint to hip-midpoint distance (distances, not x spreads, so camera roll
-// doesn't matter). Calibrated on the lab's real MoveNet poses (2026-11): it keeps 99.7% of
-// side-view frames (99.1% of those near a foot contact) and rejects 78% of front-view and
-// 91% of back-view frames; the old hip-x-spread test rejected none. A pose without both
-// shoulders and both hips can't be judged and counts as side (never blocks).
+// doesn't matter). Calibrated on the lab's real MoveNet poses (2026-11), runner's track,
+// frames inside each clip's running (usable) window: it keeps 99.7% of side-view frames
+// (99.1% of those near a foot contact) and rejects 78% of front-view and 91% of back-view
+// frames; the old hip-x-spread test rejected none. Over whole side clips, which include the
+// runner walking in, turning or far away, it keeps 97.8%, so judge a clip's view by the
+// majority of its poses, never by its first few. A pose without both shoulders and both
+// hips can't be judged and counts as side (never blocks).
 var SIDE_VIEW_HIP_WEIGHT = 1.5, SIDE_VIEW_MAX_SPREAD = 1.15;
 function isSideView(kps){
   var MIN2 = 0.25;
@@ -36,12 +39,15 @@ function isSideView(kps){
   return spread / torso < SIDE_VIEW_MAX_SPREAD;
 }
 
-// opts (optional): {view: 'side'|'front'|'back'}, the clip the pose came from. A side
-// view gets the angle overlays, a front/back view the "pose overlay only" note. Without
-// a view, isSideView decides from the pose.
+// opts (optional): {view: 'side'|'front'|'back'}, the clip the pose came from. Angle
+// overlays need a side clip AND a pose that passes isSideView, the same test that sets a
+// side card's "Side view required" verdict (ph.sideView), so a frame the page calls
+// unusable never shows angles. A side-clip frame that fails gets a "Not a side view" note;
+// a front/back clip always gets the "pose overlay only" note. Without a view, isSideView
+// decides from the pose, as before.
 function drawPose(ctx,kps,W,H,opts){
   var view = opts && (opts.view === 'side' || opts.view === 'front' || opts.view === 'back') ? opts.view : null;
-  var sideOverlay = view ? view === 'side' : isSideView(kps);
+  var sideOverlay = (view === null || view === 'side') && isSideView(kps);
   ctx.save();SKELETON.forEach(function(pair){var a=pair[0],b=pair[1];var ka=kps[a],kb=kps[b];if(!ka||!kb||ka.score<MIN_CONF||kb.score<MIN_CONF)return;ctx.beginPath();ctx.moveTo(ka.x,ka.y);ctx.lineTo(kb.x,kb.y);ctx.strokeStyle=LEFT_KPS.has(a)&&LEFT_KPS.has(b)?'#00d4aa':RIGHT_KPS.has(a)&&RIGHT_KPS.has(b)?'#ff6b35':'#8b7cf8';ctx.lineWidth=Math.max(2,W*0.003);ctx.lineCap='round';ctx.globalAlpha=0.85;ctx.stroke();});
   ctx.globalAlpha=1;var r=Math.max(4,W*0.007);
   kps.forEach(function(k,i){if(!k||k.score<MIN_CONF)return;ctx.beginPath();ctx.arc(k.x,k.y,r,0,2*Math.PI);ctx.fillStyle=i<5?'#fff':LEFT_KPS.has(i)?'#00d4aa':'#ff6b35';ctx.fill();ctx.strokeStyle='rgba(0,0,0,.55)';ctx.lineWidth=Math.max(1.5,W*0.002);ctx.stroke();});
@@ -52,7 +58,7 @@ function drawPose(ctx,kps,W,H,opts){
     var fs=Math.max(12,Math.min(18,W*0.02));
     ctx.font='700 '+fs+'px "Space Mono","Courier New",monospace';
     ctx.textAlign='center';ctx.textBaseline='middle';
-    var msg='Front/back view -- pose overlay only';
+    var msg=view==='side'?'Not a side view -- pose overlay only':'Front/back view -- pose overlay only';
     var tw=ctx.measureText(msg).width+20;
     var bh=fs+12;
     ctx.fillStyle='rgba(6,8,13,.82)';

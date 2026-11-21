@@ -483,8 +483,11 @@ function sideViewChecks() {
   ok('drawPose, side pose, no view: angle labels', t.some(function (x) { return /°$/.test(x); }) && t.indexOf(OVERLAY_ONLY) < 0, t);
   eq('drawPose, back pose, no view: overlay-only note', draw(back), [OVERLAY_ONLY]);
   eq('drawPose, side pose in a front/back clip: overlay-only note', [draw(side, { view: 'front' }), draw(side, { view: 'back' })], [[OVERLAY_ONLY], [OVERLAY_ONLY]]);
-  t = draw(back, { view: 'side' });
-  ok('drawPose, frontal-looking pose in the side clip: angle labels', t.length > 1 && t.indexOf(OVERLAY_ONLY) < 0, t);
+  t = draw(side, { view: 'side' });
+  ok('drawPose, side pose in the side clip: angle labels', t.some(function (x) { return /°$/.test(x); }) && t.indexOf(OVERLAY_ONLY) < 0, t);
+  // a side-clip frame the page calls "Side view required" (isSideView false) gets no angles
+  eq('drawPose, frontal-looking pose in the side clip: no angles, not-a-side-view note', [ctx.isSideView(back), draw(back, { view: 'side' })],
+    [false, ['Not a side view -- pose overlay only']]);
   eq('drawPose, an unknown view falls back to isSideView', draw(back, { view: 'diagonal' }), [OVERLAY_ONLY]);
 }
 
