@@ -7,9 +7,13 @@
 //  cannot be bypassed from DevTools.
 //
 //  Pure jsPDF (text/line/rect/circle); reuses constants and helpers
-//  from report-renderer.js so the two stay aligned.
+//  from report-renderer.js so the two stay aligned. The verdict per
+//  check (compareRows) and the side metrics a phase may show
+//  (savedSideMetrics) follow the page's Compare, from
+//  esformlab-report-data.js.
 // ════════════════════════════════════════════════════════════════
 
+const { compareRows, savedSideMetrics } = require("./esformlab-report-data");
 const {
   PAGE_W,
   PHASE_DEFS,
@@ -31,21 +35,17 @@ const {
   pdfDrawPrinciples,
 } = require("./report-renderer");
 
-function cmpSevRank(issue) {
-  if (!issue || !issue.detected) return 0;
-  if (issue.severity === "mild") return 1;
-  if (issue.severity === "notable") return 2;
-  return 0;
-}
-
-// Missing data never reads "Clear"; a detected torso flag says which way.
-function cmpSevText(issue, key) {
-  if (issue == null) return "Not measured";
-  if (!issue.detected) return "Clear";
-  let sev = issue.severity === "notable" ? "Notable" : issue.severity === "mild" ? "Mild" : "Clear";
-  if (key === "torsoPosition" && sev !== "Clear") sev += " · " + (issue.cueKey === "torsoLean" ? "lean" : "upright");
+// A check that is missing or was not measured reads "Not measured", never "Clear";
+// a detected torso flag says which way.
+function cmpSevText(cell, key) {
+  if (cell.state === "unmeasured") return "Not measured";
+  if (cell.state === "clear") return "Clear";
+  let sev = cell.state === "notable" ? "Notable" : "Mild";
+  if (key === "torsoPosition") sev += " · " + (cell.cue === "torsoLean" ? "lean" : "upright");
   return sev;
 }
+
+const CMP_DIR_TEXT = { improved: "Improved", same: "No change", worsened: "Worsened", changed: "Changed" };
 
 /**
  * @param {object} input
@@ -65,8 +65,6 @@ function cmpSevText(issue, key) {
 function renderComparisonReport(input) {
   const dA = input.dA || {};
   const dB = input.dB || {};
-  const issuesA = dA.issues || {};
-  const issuesB = dB.issues || {};
   // Sex for the reference ranges: A's, else B's.
   const selectedSex = dA.sex === "male" || dA.sex === "female"
     ? dA.sex
@@ -127,16 +125,9 @@ function renderComparisonReport(input) {
   // Issue comparison table
   y = pdfH1(doc, "Issue comparison", y, margins);
 
-  // Arms crossing needs a front clip: when either session had none, the row is left out.
-  const noFront = dA.noFront === true || dB.noFront === true;
-  const issueKeys = [
-    { key: "overstriding", title: "Overstriding" },
-    { key: "hipDrop", title: "Hip drop" },
-    { key: "armsCrossing", title: "Arms crossing midline" },
-    { key: "torsoPosition", title: "Torso position" },
-    { key: "armAngle", title: "Arm angle" },
-    { key: "kneeValgus", title: "Knee valgus" },
-  ].filter((ik) => !(noFront && ik.key === "armsCrossing"));
+  // One row per check (arms crossing left out when either session had no front clip).
+  // A check not measured in either session has no Improved/Worsened.
+  const issueRows = compareRows(dA, dB);
 
   const colIssueW = 40, colAW = 38, colBW = 38;
   const headerRowH = 9;
@@ -163,25 +154,11 @@ function renderComparisonReport(input) {
   ["Issue", "Session A", "Session B", "Change"].forEach((h, i) => doc.text(h, tblX + issueEdges[i] + 3, y + 5.8));
   y += headerRowH;
 
-  const sevColor = (issue) => {
-    const r = cmpSevRank(issue);
-    return r === 2 ? C.bad : r === 1 ? C.warn : C.good;
-  };
+  const sevColor = (state) => (state === "notable" ? C.bad : state === "mild" ? C.warn : C.good);
 
-  issueKeys.forEach((ik, idx) => {
-    const a = issuesA[ik.key], b = issuesB[ik.key];
-    let dir = "";
-    let dirColor = C.muted;
-    if (a != null && b != null) {
-      if (ik.key === "torsoPosition" && a.detected && b.detected && (a.cueKey || null) !== (b.cueKey || null)) {
-        dir = "Changed";
-      } else {
-        const rA = cmpSevRank(a), rB = cmpSevRank(b);
-        dir = rB < rA ? "Improved" : rB === rA ? "No change" : "Worsened";
-        if (dir === "Improved") dirColor = C.good;
-        else if (dir === "Worsened") dirColor = C.bad;
-      }
-    }
+  issueRows.forEach((row, idx) => {
+    const dir = row.dir ? CMP_DIR_TEXT[row.dir] : "";
+    const dirColor = row.dir === "improved" ? C.good : row.dir === "worsened" ? C.bad : C.muted;
 
     drawVerticals(issueEdges, y, rowH);
     if (idx > 0) {
@@ -190,12 +167,12 @@ function renderComparisonReport(input) {
     }
 
     pdfSetText(doc, 9, "normal", C.text);
-    doc.text(ik.title, tblX + 3, y + 6.5);
+    doc.text(row.title, tblX + 3, y + 6.5);
 
-    [[a, issueEdges[1]], [b, issueEdges[2]]].forEach(([iss, edge]) => {
-      if (iss == null) pdfSetText(doc, 9, "normal", C.muted);
-      else pdfSetText(doc, 9, "bold", sevColor(iss));
-      doc.text(cmpSevText(iss, ik.key), tblX + edge + 3, y + 6.5);
+    [[row.a, issueEdges[1]], [row.b, issueEdges[2]]].forEach(([cell, edge]) => {
+      if (cell.state === "unmeasured") pdfSetText(doc, 9, "normal", C.muted);
+      else pdfSetText(doc, 9, "bold", sevColor(cell.state));
+      doc.text(cmpSevText(cell, row.key), tblX + edge + 3, y + 6.5);
     });
 
     if (dir) {
@@ -290,18 +267,18 @@ function renderComparisonReport(input) {
 
   drawAngleHeader();
   ["l_foot", "r_foot", "l_toe", "r_toe", "mid"].forEach((pk) => {
-    const phA = dA.phases ? dA.phases[pk] : null;
-    const phB = dB.phases ? dB.phases[pk] : null;
-    const mA = phA ? phA.metrics : null;
-    const mB = phB ? phB.metrics : null;
+    // A phase whose frame was not a side view (sideView === false) shows no values.
+    const mA = savedSideMetrics(dA, pk);
+    const mB = savedSideMetrics(dB, pk);
     const pDef = PHASE_DEFS.find((d) => d.key === pk);
     const pLabel = pDef ? pDef.label : pk;
 
     let first = true;
     METRIC_ROWS.forEach((r) => {
       if (!isRelevant(pk, r.key)) return;
-      const vA = mA ? mA[r.key] : null;
-      const vB = mB ? mB[r.key] : null;
+      const fin = (v) => (typeof v === "number" && isFinite(v) ? v : null);
+      const vA = mA ? fin(mA[r.key]) : null;
+      const vB = mB ? fin(mB[r.key]) : null;
       if (vA == null && vB == null) return;
       const sl = metricSideLabel(r.key, mA) || metricSideLabel(r.key, mB);
       pdfCompareRow(pk, pLabel, r.label + sl, vA, vB, r.key, first);

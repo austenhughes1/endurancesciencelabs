@@ -7,341 +7,27 @@
 //  rendering code, so a non-paying user cannot bypass the gate by
 //  calling downloadReport() from DevTools.
 //
-//  Anything coupled to the on-screen renderer (REPORT_DATA copy,
-//  PHASE_DEFS, METRIC_ROWS, METRIC_BIO, DEFAULTS, PHASE_METRICS,
-//  SUMMARY_COL_ORDER, MIN_N) is duplicated here intentionally — the
-//  on-screen rendering still uses the originals. Keep the two in
-//  sync when changing report copy or metric definitions.
+//  The tables and rules shared with the on-screen report (REPORT_DATA,
+//  PHASE_DEFS, METRIC_ROWS, METRIC_BIO, DEFAULTS, PHASE_METRICS, MIN_N,
+//  the range helpers, which checks were measured) live in
+//  esformlab-report-data.js, a copy of the page's own that
+//  functions/esformlab-report-data.test.js keeps in step with it.
 // ════════════════════════════════════════════════════════════════
 
 const { jsPDF } = require("jspdf");
 
-const MIN_N = 5;
-
-const DEFAULTS = {
-  trunk: { green: [5, 20], warn: [-10, 30] },
-  lKnee: { green: [120, 175], warn: [90, 185] },
-  rKnee: { green: [120, 175], warn: [90, 185] },
-  lHip: { green: [140, 185], warn: [110, 200] },
-  rHip: { green: [140, 185], warn: [110, 200] },
-  lElbow: { green: [50, 110], warn: [20, 130] },
-  rElbow: { green: [50, 110], warn: [20, 130] },
-  lFoot: { green: [-0.15, 0.15], warn: [-0.3, 0.3] },
-  rFoot: { green: [-0.15, 0.15], warn: [-0.3, 0.3] },
-  plantKnee: { green: [120, 175], warn: [90, 185] },
-  plantHip: { green: [140, 185], warn: [110, 200] },
-  leadKnee: { green: [120, 175], warn: [90, 185] },
-  leadHip: { green: [140, 185], warn: [110, 200] },
-  leadFoot: { green: [-0.15, 0.15], warn: [-0.3, 0.3] },
-  trailHip: { green: [140, 185], warn: [110, 200] },
-  nearElbow: { green: [50, 110], warn: [20, 130] },
-};
-
-const PHASE_DEFS = [
-  { key: "l_foot", label: "L foot strike", desc: "Left initial contact with ground" },
-  { key: "r_foot", label: "R foot strike", desc: "Right initial contact with ground" },
-  { key: "l_toe", label: "L toe-off", desc: "Left foot leaving the ground" },
-  { key: "r_toe", label: "R toe-off", desc: "Right foot leaving the ground" },
-  { key: "mid", label: "Mid-stance", desc: "Body directly over support foot" },
-  { key: "mid_front_l", label: "L mid-stance (front)", desc: "Left foot planted under body, front view" },
-  { key: "mid_front_r", label: "R mid-stance (front)", desc: "Right foot planted under body, front view" },
-  { key: "mid_back_l", label: "L mid-stance (back)", desc: "Left foot planted under body, rear view" },
-  { key: "mid_back_r", label: "R mid-stance (back)", desc: "Right foot planted under body, rear view" },
-];
-
-const SUMMARY_COL_ORDER = ["l_foot", "r_foot", "l_toe", "r_toe", "mid"];
-
-// Formatters return strings, matching the in-browser METRIC_ROWS.fmt closures.
-const METRIC_ROWS = [
-  { key: "trunk", label: "Trunk lean", fmt: (v) => (v > 0 ? "+" : "") + v.toFixed(1) + "°" },
-  { key: "lKnee", label: "L knee", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "rKnee", label: "R knee", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "lHip", label: "L hip", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "rHip", label: "R hip", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "lElbow", label: "L elbow", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "rElbow", label: "R elbow", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "lFoot", label: "L foot off.", fmt: (v) => (v > 0 ? "+" : "") + v.toFixed(2) },
-  { key: "rFoot", label: "R foot off.", fmt: (v) => (v > 0 ? "+" : "") + v.toFixed(2) },
-  { key: "plantKnee", label: "Stance knee", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "plantHip", label: "Stance hip", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "leadKnee", label: "Lead knee", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "leadHip", label: "Lead hip", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "leadFoot", label: "Lead foot off.", fmt: (v) => (v > 0 ? "+" : "") + v.toFixed(2) },
-  { key: "trailHip", label: "Trail hip", fmt: (v) => v.toFixed(0) + "°" },
-  { key: "nearElbow", label: "Elbow", fmt: (v) => v.toFixed(0) + "°" },
-];
-
-const PHASE_METRICS = {
-  l_foot: ["trunk", "leadKnee", "leadHip", "leadFoot", "nearElbow"],
-  r_foot: ["trunk", "leadKnee", "leadHip", "leadFoot", "nearElbow"],
-  l_toe: ["trunk", "leadHip", "trailHip", "nearElbow"],
-  r_toe: ["trunk", "leadHip", "trailHip", "nearElbow"],
-  mid: ["trunk", "plantKnee", "plantHip", "nearElbow"],
-  mid_front_l: [],
-  mid_front_r: [],
-  mid_back_l: [],
-  mid_back_r: [],
-};
-
-function isRelevant(phaseKey, metricKey) {
-  const pm = PHASE_METRICS[phaseKey];
-  return !pm || pm.length === 0 || pm.includes(metricKey);
-}
-
-const METRIC_BIO = {
-  trunk: "Trunk lean affects load transfer to the glutes and braking force at foot strike. A moderate forward lean is typical of efficient running.",
-  lKnee: "Left knee angle reflects shock absorption at contact and drive during push-off. It varies significantly by gait phase.",
-  rKnee: "Right knee angle reflects shock absorption at contact and drive during push-off. It varies significantly by gait phase.",
-  lHip: "Left hip angle indicates stride length and the extent of hip extension during propulsion. Full extension contributes to forward drive.",
-  rHip: "Right hip angle indicates stride length and the extent of hip extension during propulsion. Full extension contributes to forward drive.",
-  lElbow: "Left elbow angle reflects arm carriage. A compact arm swing reduces rotational energy cost and helps maintain cadence.",
-  rElbow: "Right elbow angle reflects arm carriage. A compact arm swing reduces rotational energy cost and helps maintain cadence.",
-  lFoot: "Left foot offset describes where the foot lands relative to the hip. Landing closer to under the hip reduces braking forces.",
-  rFoot: "Right foot offset describes where the foot lands relative to the hip. Landing closer to under the hip reduces braking forces.",
-  plantKnee: "Stance knee angle at this phase. Reflects shock absorption and support during single-leg stance.",
-  plantHip: "Stance hip angle. Indicates pelvic position and hip extension during the support phase.",
-  leadKnee: "Lead leg knee angle. Reflects how extended or flexed the forward leg is at this moment.",
-  leadHip: "Lead leg hip angle. Shows hip flexion of the forward-reaching leg.",
-  leadFoot: "Lead leg foot offset relative to the hip. A larger positive value means the foot is landing further ahead.",
-  trailHip: "Trailing leg hip angle. Shows how much hip extension the push-off leg has achieved.",
-  nearElbow: "Elbow angle of the camera-side arm. Reflects arm carriage compactness.",
-};
-
-const REPORT_DATA = {
-  overstriding: {
-    title: "Overstriding",
-    clear: "No significant overstriding detected",
-    summary: {
-      notable: "Your foot is landing well ahead of your hip at contact, which acts like a brake with every stride.",
-      mild: "Your foot is landing slightly ahead of your hip at contact. This is common but can increase braking forces over time.",
-    },
-    whatThisMeans:
-      "Your foot is landing too far in front of your body at initial contact, often with a reaching pattern and a less vertical shin upon landing. This can result in a strong heel-first contact farther in front of the body than is ideal.",
-    whyItMatters:
-      "Landing with the foot far ahead of the hip is linked to greater braking forces, higher knee demands, and a less energy-efficient stride. These higher loading patterns have been associated with several running injury profiles, though the relationship is not perfectly consistent across all studies.",
-    whyItMattersRef: "https://pubmed.ncbi.nlm.nih.gov/26538175/",
-    possibleReasons: [
-      { text: "Low cadence relative to speed -- not enough flight time between steps, often because the trailing leg is not generating enough vertical force at push-off to let the lead leg naturally land more underneath the body before contact.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6883353/" },
-      { text: "Reaching forward from the hip or knee in terminal swing instead of letting the body travel over the foot, potentially due to not enough push-off from the trailing leg.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4714754/" },
-      { text: "Running too upright, which increases the leg angle at contact.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4714754/" },
-      { text: "Fatigue, downhill running, or pushing pace faster than is well controlled.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10818105/" },
-      { text: "Measurement note: the selected foot-strike frame may be slightly before or after actual contact, or the side camera may not be perfectly perpendicular.", ref: "" },
-    ],
-    formCues: [
-      { text: 'Increase cadence by not "reaching" with the lead leg. This is the most well-supported first cue for overstriding -- it usually shortens step length and reduces lower-body loading.', ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10761631/" },
-      { text: "Take shorter, quicker steps. Decreasing step length has been shown to reduce musculoskeletal loads and tibial strain.", ref: "https://pubmed.ncbi.nlm.nih.gov/37488528/" },
-      { text: "Land closer underneath your body with a more vertical shin. A relatively vertical shin at landing is tied to lower braking forces. This can be achieved by producing more vertical force with the trailing leg push-off, giving yourself more time in the air to get the leg back underneath you.", ref: "https://pubmed.ncbi.nlm.nih.gov/26538175/" },
-      { text: "Run softer and quieter. Soft-landing cues can reduce impact-related forces and work well when paired with cadence feedback.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC10939780/" },
-    ],
-    confidence: "This can be flagged with relatively high confidence when it repeats across multiple left and right foot strikes from the side view.",
-  },
-  hipDrop: {
-    title: "Hip drop",
-    clear: "No significant hip drop detected",
-    summary: {
-      notable: "Your hip is dropping significantly on the swing side during stance, which increases stress on the knee and IT band.",
-      mild: "Your hip is dropping slightly on the swing side during stance -- a sign that your glute medius could be working harder.",
-    },
-    whatThisMeans:
-      "During stance, your pelvis tilts so the swing-leg side drops below horizontal instead of staying level. Healthy recreational runners typically sit in the 3–8° range; values above ~10° are consistent with higher injury risk per Bramah et al. 2018. 2D video carries roughly ±3–5° of measurement uncertainty vs 3D motion capture, so a single value near a threshold is a prompt for further assessment, not a diagnosis. A left–right asymmetry of 3° or more is itself clinically meaningful, even when both sides are within the healthy range.",
-    whyItMatters:
-      "Greater pelvic drop and related hip mechanics are commonly observed in runners with patellofemoral pain, ITBS, MTSS, and other lower-chain overload patterns (Bramah 2018: each 1° increase raises the odds of injured classification by ~80%). Not every runner with pelvic drop will have symptoms, but persistent elevation with marked asymmetry warrants a closer look.",
-    whyItMattersRef: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3984468/",
-    possibleReasons: [
-      { text: "Hip abductor or glute medius strength may not be sufficient to hold the pelvis level under the demands of single-leg stance.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9528670/" },
-      { text: "Decreased knee drive and vertical force at push-off, resulting in longer ground contact times -- the longer the foot is on the ground, the more time the pelvis has to hold position under load.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9629574/" },
-      { text: "Fatigue or pain-related compensation.", ref: "https://pubmed.ncbi.nlm.nih.gov/30503256/" },
-      { text: "Coordination issue rather than pure weakness -- strength alone does not fully explain pelvic control in all runners.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8628027/" },
-      { text: "Measurement note: camera not perfectly centered, pelvis obscured by clothing, or phase selected outside true mid-stance.", ref: "" },
-    ],
-    formCues: [
-      { text: "Improve knee drive and vertical force at push-off. A compact, relaxed arm carriage -- shoulders dropped, shoulder blades not squeezed together -- supports this by reducing rotational drag through the trunk. The combined effect can lower ground contact time and reduce the time the pelvis needs to stabilize.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9629574/" },
-      { text: "Strengthen the glute medius with side planks, banded clamshells, monster walks, and similar exercises.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3201064/" },
-      { text: "Run tall through the stance hip. This is a simplified cue for reducing collapse over the support leg -- best paired with visual feedback.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3501612/" },
-      { text: "Consider a slight cadence increase. A modest increase often reduces hip and knee loading and can help runners who collapse into stance. Most useful if you are also overstriding or have a low cadence (under 165 spm for most runners, possibly under 160 for taller runners).", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3022995/" },
-    ],
-    confidence: "This often responds to hip and pelvic control work, but should be confirmed across several mid-stance frames before drawing strong conclusions.",
-  },
-  torsoUpright: {
-    title: "Torso position (too upright)",
-    clear: "No significant trunk position issues detected",
-    summary: {
-      notable: "You are running very upright or even leaning slightly backward, which works against forward momentum.",
-      mild: "You are running quite upright, which can reduce the natural forward momentum from a slight lean.",
-    },
-    whatThisMeans:
-      "Your trunk shows very little forward lean, especially at contact and during stance. You may be running very upright or even leaning slightly backward.",
-    whyItMatters:
-      "A more upright or backward trunk posture increases the leg angle at contact and can increase knee loading. A modest forward lean can reduce patellofemoral loading and improve economy -- but too much or too little lean can work against you.",
-    whyItMattersRef: "https://pubmed.ncbi.nlm.nih.gov/33257431/",
-    possibleReasons: [
-      { text: "Overstriding and low cadence often pair with an upright posture.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4714754/" },
-      { text: "Natural posture preference or habitual standing posture carrying into running.", ref: "" },
-      { text: "Overcorrecting against slouching, or a fear of falling forward.", ref: "" },
-      { text: "Pain avoidance strategy.", ref: "" },
-      { text: "Measurement note: wrong phase frame, side camera not level, or treadmill handrail or background affecting the vertical reference.", ref: "" },
-    ],
-    formCues: [
-      { text: "Lean slightly from the ankles, not the waist.", ref: "https://pubmed.ncbi.nlm.nih.gov/34537800/" },
-      { text: '"Fall" into the next step. This is a practical cue for creating a small whole-body lean without bending at the hips.', ref: "" },
-      { text: "Quicker feet under you. Increasing cadence can reduce the need to reach in front and may indirectly improve trunk posture.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3022995/" },
-      { text: "Keep your ribcage stacked over your pelvis, then tip the whole unit slightly forward. Reduce the space between the front of your ribs and your pelvis in a natural way -- do not actively crunch or tuck. This helps distinguish a beneficial lean from bending at the waist.", ref: "https://pubmed.ncbi.nlm.nih.gov/34537800/" },
-    ],
-    confidence: "A mild increase in whole-body forward lean may reduce braking and knee load, but excessive lean is not the goal.",
-  },
-  torsoLean: {
-    title: "Torso position (excessive lean)",
-    clear: "No significant trunk position issues detected",
-    summary: {
-      notable: "Your trunk is leaning significantly forward during stance, which can overload the lower back and hamstrings.",
-      mild: "Your forward lean is slightly more than typical for efficient running.",
-    },
-    whatThisMeans: "Your trunk shows more forward lean than is typical during stance.",
-    whyItMatters: "Excessive forward lean can shift load to the lower back and hamstrings and reduce running economy.",
-    whyItMattersRef: "https://pubmed.ncbi.nlm.nih.gov/33257431/",
-    possibleReasons: [
-      { text: "Bending at the waist rather than leaning from the ankles.", ref: "" },
-      { text: "Fatigue causing loss of core stability.", ref: "" },
-      { text: "Measurement note: wrong phase frame or camera not level.", ref: "" },
-    ],
-    formCues: [
-      { text: "Make sure the lean comes from the ankles rather than the waist. A slight forward lean is good -- but too much shifts load to the lower back.", ref: "https://pubmed.ncbi.nlm.nih.gov/34537800/" },
-      { text: "Engage your core to maintain a neutral spine -- keep your ribcage stacked over your pelvis.", ref: "" },
-    ],
-    confidence: "A mild increase in whole-body forward lean may reduce braking and knee load, but excessive lean is not the goal.",
-  },
-  armAngle: {
-    title: "Arm angle too open",
-    clear: "No significant arm angle issues detected",
-    summary: {
-      notable: "Your hands are dropping well below the ideal range during the swing phase, which makes the arm swing larger and less efficient, and may increase energy cost.",
-      mild: "Your hands are dropping lower than ideal, which makes the arm swing larger and less efficient, and may increase energy cost.",
-    },
-    whatThisMeans:
-      "Your elbows are more extended than expected during running, with hands dropping low and traveling in a wider arc than may be beneficial.",
-    whyItMatters:
-      "A very open elbow angle tends to produce a longer, lower arm lever -- which can drag the trunk forward, increase rotational drag through the torso, and reduce running economy. An ideal elbow angle is not precisely defined in the literature, but this is flagged when the elbow angles are well outside the typical range.",
-    whyItMattersRef: "https://pubmed.ncbi.nlm.nih.gov/31289110/",
-    possibleReasons: [
-      { text: "Natural style -- this may not be a problem on its own for every runner.", ref: "" },
-      { text: "Fatigue leading to a longer arm lever or less compact carriage.", ref: "" },
-      { text: "Pace mismatch: faster running tends to produce a more compact arm swing.", ref: "" },
-      { text: "Measurement note: elbow partially occluded, or the phase captured at the end of swing.", ref: "" },
-    ],
-    formCues: [
-      { text: "Keep your hands relaxed and let the swing originate at the shoulder, not the hands. Think of driving forward from the elbow, rather than pumping the hands up and down. Palms should face the torso (not the ground, not pointed away).", ref: "https://pubmed.ncbi.nlm.nih.gov/31289110/" },
-      { text: "Use the arms to support a strong, vertical push-off rather than to drag yourself forward with a wide, low swing. A more compact arm path keeps the trunk quiet so the legs can do the work of lengthening stride and adding flight time.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4887549/" },
-    ],
-    confidence: "Arm swing is very individual. The goal is an efficient, natural-feeling, compact arm carriage that supports a strong push-off rather than dragging you forward with a wide, low swing.",
-  },
-  kneeValgus: {
-    title: "Knee valgus",
-    clear: "No significant knee valgus detected",
-    summary: {
-      notable: "Your knee is collapsing noticeably inward during stance, which increases stress on the ACL and patellofemoral joint.",
-      mild: "There is slight inward movement of the knee during stance. This is very common and often responds well to targeted exercises.",
-    },
-    whatThisMeans:
-      'Your knee collapses inward from the hip–ankle line during stance (measured as 2D Frontal Plane Projection Angle (FPPA) at peak knee flexion). Healthy recreational runners typically sit in the 2–6° range; values above ~10° are uncommon in uninjured cohorts. 2D video carries roughly ±3–5° of measurement uncertainty vs 3D motion capture, and FPPA is a composite that captures hip adduction and pelvic drop alongside true knee motion -- so an elevated FPPA usually indicates upstream hip control issues, not isolated knee dysfunction. A left–right asymmetry of 3° or more is itself clinically meaningful even when both sides look "OK".',
-    whyItMatters:
-      'Visible medial knee collapse is associated with patellofemoral pain (PFP), iliotibial band syndrome (ITBS), and medial tibial stress syndrome in runners (Powers 2010; Bramah 2018). Most of that association runs through hip adduction and pelvic drop -- "knee valgus" in running is largely a downstream expression of hip/glute control. A runner with elevated FPPA should also look at their hip drop result, since strengthening hips/core is usually higher-yield than knee-focused work.',
-    whyItMattersRef: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9818693/",
-    possibleReasons: [
-      { text: "Hip strength and control may not be sufficient to keep the knee tracking straight.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9818693/" },
-      { text: "Pelvic drop upstream can contribute to knee collapse.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3501612/" },
-      { text: "Narrow step width -- widening it can reduce hip adduction and knee loading.", ref: "https://pubmed.ncbi.nlm.nih.gov/40095991/" },
-      { text: "Fatigue.", ref: "" },
-      { text: "Measurement note: front or back camera misalignment, foot angle making a neutral knee appear valgus in 2D, or analyzing a stride with pelvic rotation.", ref: "" },
-    ],
-    formCues: [
-      { text: "Strengthen the glute medius with side planks, banded clamshells, monster walks, and similar exercises.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3201064/" },
-      { text: "Slightly increase step width. Try running on a surface with a visible line -- ideally, the feet should land to either side of the line, rather than both landing on top of it or crossing to the opposite side.", ref: "https://pubmed.ncbi.nlm.nih.gov/40095991/" },
-      { text: "Slightly increase cadence. Increasing step rate reduces hip and knee loading and tends to reduce peak hip adduction.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3022995/" },
-    ],
-    confidence: "2D running valgus can be noisy from stride to stride. Confirm with multiple frame analyses. You can further confirm by doing loaded or single-leg squats and checking if the knee tracks inward during the squat.",
-  },
-  armsCrossing: {
-    title: "Arms crossing midline",
-    clear: "No significant arm crossing detected",
-    summary: {
-      notable: "Your arms are clearly crossing your body centerline, which creates rotational force your core has to counteract with every step.",
-      mild: "Your arms are occasionally crossing your body centerline, which creates slight rotational forces.",
-    },
-    whatThisMeans:
-      "Your hands swing across the body past the midline (halfway between your shoulders) instead of staying on their own side. When only one arm crosses, that asymmetry can reflect compensatory trunk rotation -- often pointing back to a lower-body issue (asymmetric hip drop, foot strike, or stride length) rather than an arm-swing problem in isolation.",
-    whyItMatters:
-      "Arm swing helps control whole-body angular momentum. Active arm swing can reduce torso rotation and metabolic cost. Excessive arm crossing is commonly described as a potential economy issue, though there is not strong evidence proving a specific amount of midline crossing is harmful in otherwise healthy runners. Asymmetric crossing (one arm only) is a stronger signal than symmetric crossing -- look at your hip drop and overstriding results too if one arm is flagged.",
-    whyItMattersRef: "https://pubmed.ncbi.nlm.nih.gov/25031455/",
-    possibleReasons: [
-      { text: "Elbows too far from the body, causing the direction of arm swing to be at an angle rather than straight forward and back.", ref: "" },
-      { text: "Compensation for trunk rotation, narrow step width, or asymmetry elsewhere.", ref: "" },
-      { text: "Measurement note: front or back camera not centered, shoulder landmarks obscured, or the stride captured during a turn or head movement.", ref: "" },
-    ],
-    formCues: [
-      { text: 'Swing "chin to hip" -- not across your zipper. The arm swing should focus on the path of the elbow, not the hands. An effective arm swing reduces torso rotation.', ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC11929735/" },
-      { text: "Let the arms swing naturally -- do not force a big drive or suppress arm motion. The evidence favors preserving a natural arm swing rather than over-manipulating it.", ref: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4887549/" },
-      { text: "Relax the shoulders and hands. This is more of a coaching heuristic than a directly studied intervention, but it helps.", ref: "" },
-    ],
-    confidence: "Arm crossing is typically not a large issue unless it is a strong, excessive crossing of the midline that causes extra torso rotation.",
-  },
-};
-
-// ────────────────────────────────────────────────────────────────
-//  Helpers parameterized over liveRanges + selectedSex (no globals).
-// ────────────────────────────────────────────────────────────────
-
-function makeHelpers(liveRanges, selectedSex) {
-  function getRange(phaseKey, metricKey) {
-    const sexRanges = selectedSex ? liveRanges[selectedSex] : null;
-    if (sexRanges) {
-      const r = sexRanges[phaseKey] ? sexRanges[phaseKey][metricKey] : null;
-      if (r && r.reliable && r.n >= MIN_N && r.green && r.warn) {
-        return { green: r.green, warn: r.warn, source: "live", n: r.n };
-      }
-    }
-    const d = DEFAULTS[metricKey] || { green: [0, 0], warn: [0, 0] };
-    return { green: d.green, warn: d.warn, source: "default", n: 0 };
-  }
-
-  function positionLabel(val, metricKey, phaseKey) {
-    if (val === undefined || val === null || !isFinite(val)) return "";
-    const rng = getRange(phaseKey || "mid", metricKey || "trunk");
-    const green = rng.green;
-    if (val >= green[0] && val <= green[1]) return "Within range";
-    if (val < green[0]) return "Below range";
-    return "Above range";
-  }
-
-  function getRangeStats(phaseKey, metricKey) {
-    const sexRanges = selectedSex ? liveRanges[selectedSex] : null;
-    if (sexRanges) {
-      const r = sexRanges[phaseKey] ? sexRanges[phaseKey][metricKey] : null;
-      if (r && r.reliable && r.n >= MIN_N) {
-        if (r.center != null && r.spread != null && r.spread > 0) {
-          return { mean: r.center, sd: r.spread, source: "live", n: r.n };
-        }
-        if (r.mean != null && r.sd != null && r.sd > 0) {
-          return { mean: r.mean, sd: r.sd, source: "live", n: r.n };
-        }
-      }
-    }
-    const d = DEFAULTS[metricKey] || { green: [0, 0] };
-    const mean = (d.green[0] + d.green[1]) / 2;
-    const sd = (d.green[1] - d.green[0]) / 3;
-    return { mean, sd: sd || 1, source: "default", n: 0 };
-  }
-
-  return { getRange, getRangeStats, positionLabel };
-}
-
-function metricSideLabel(key, m) {
-  if (!m) return "";
-  if (key === "nearElbow" && m.nearElbowSide) return " (" + m.nearElbowSide + ")";
-  if ((key === "leadKnee" || key === "leadHip" || key === "leadFoot") && m.leadSide) return " (" + m.leadSide + ")";
-  if (key === "trailHip" && m.trailSide) return " (" + m.trailSide + ")";
-  if ((key === "plantKnee" || key === "plantHip") && m.plantSide) return " (" + m.plantSide + ")";
-  return "";
-}
+const {
+  MIN_N,
+  PHASE_DEFS,
+  SUMMARY_COL_ORDER,
+  METRIC_ROWS,
+  isRelevant,
+  METRIC_BIO,
+  makeHelpers,
+  metricSideLabel,
+  sideMetricsIn,
+  reportSummary,
+} = require("./esformlab-report-data");
 
 // ────────────────────────────────────────────────────────────────
 //  PDF design tokens. Paper is a light surface, so these are the
@@ -584,12 +270,14 @@ function pdfCheckPage(doc, y, needed, margins) {
 }
 
 // Severity badge (§3.7): tinted wash + line + dark ink; CLEAR is a quiet
-// outline. Returns x + width + 2.
+// outline, NOT MEASURED (the check had no usable input) a grey one.
+// Returns x + width + 2.
 function pdfDrawBadge(doc, severity, x, y) {
   const C = PDF_COLORS;
   let label, fill, line, ink;
   if (severity === "notable") { label = "NOTABLE"; fill = C.badWash; line = C.badLine; ink = C.bad; }
   else if (severity === "mild") { label = "MILD"; fill = C.warnWash; line = C.warnLine; ink = C.warn; }
+  else if (severity === "unmeasured") { label = "NOT MEASURED"; fill = null; line = C.ruleStrong; ink = C.muted; }
   else { label = "CLEAR"; fill = null; line = C.goodLine; ink = C.good; }
   pdfSetText(doc, 7.5, "bold", ink);
   const tw = doc.getTextWidth(label) + 4;
@@ -607,21 +295,10 @@ function pdfDrawBadge(doc, severity, x, y) {
   return x + tw + 2;
 }
 
-// "Left side only" / "Right arm only" / "Both sides" (ported from
-// esformlab/report-render.js so the PDF matches the screen).
-function pdfSideTagText(issue) {
-  if (!issue || !issue.detected || !issue.sideSev) return "";
-  const noun = issue.sideTagLabel || "side";
-  const plural = noun === "arm" ? "arms" : "sides";
-  const sL = issue.sideSev.L, sR = issue.sideSev.R;
-  if (sL && !sR) return "Left " + noun + " only";
-  if (sR && !sL) return "Right " + noun + " only";
-  if (sL && sR) return "Both " + plural;
-  return "";
-}
-
-function pdfDrawSideTag(doc, issue, x, y) {
-  const label = pdfSideTagText(issue);
+// The side tag ("Left side only", "Right arm · left not measured", "Both
+// sides"). label comes from sideTagText in esformlab-report-data.js, the
+// page's rule, so the PDF says what the screen says.
+function pdfDrawSideTag(doc, label, x, y) {
   if (!label) return x;
   pdfSetText(doc, 7.5, "normal", PDF_COLORS.muted);
   const tw = doc.getTextWidth(label) + 4;
@@ -878,71 +555,50 @@ function renderReport(input) {
   // ====== What we found (summary) ======
   y = pdfH1(doc, "What we found", y, margins);
 
-  // Arms crossing needs a front clip; without one it is not part of the report at all.
-  const issueList = [
-    { key: "overstriding", dataKey: "overstriding" },
-    { key: "hipDrop", dataKey: "hipDrop" },
-    { key: "armsCrossing", dataKey: "armsCrossing" },
-    { key: "torsoPosition", dataKey: null },
-    { key: "armAngle", dataKey: "armAngle" },
-    { key: "kneeValgus", dataKey: "kneeValgus" },
-  ].filter((item) => !(noFront && item.key === "armsCrossing"));
+  // One row per check, classified first so the headline can lead (reportSummary: the
+  // page's rules for "Not measured" and the side tag). Arms crossing needs a front clip;
+  // without one it is not part of the report at all.
+  const summary = reportSummary(lastIssues, phases, noFront);
+  const detectedIssues = summary.rows.filter((r) => r.state === "mild" || r.state === "notable");
 
-  // Classify first so an all-clear headline can lead, above the rows.
-  const summaryRows = [];
-  for (let ii = 0; ii < issueList.length; ii++) {
-    const item = issueList[ii];
-    const issue = lastIssues[item.key];
-    if (!issue) continue;
-    let dk = item.dataKey;
-    if (item.key === "torsoPosition" && issue.cueKey) dk = issue.cueKey;
-    if (!dk) dk = "torsoUpright";
-    const rd = REPORT_DATA[dk];
-    if (!rd) continue;
-    summaryRows.push({ issueItem: item, issueData: issue, reportData: rd, dataKey: dk });
-  }
-  const detectedIssues = summaryRows.filter((r) => r.issueData.detected);
-  const anyDetected = detectedIssues.length > 0;
-
-  if (!anyDetected) {
+  if (summary.headline === "all-clear") {
+    // Only when every check ran and none found anything.
     y = pdfCheckPage(doc, y, 25, margins);
     y = pdfH2(doc, "No major gait-pattern flags detected", y, margins);
     y = drawWrapped("Your stride did not show meaningful signs of overstriding, hip drop, " + (noFront ? "" : "excessive arm crossover, ") + "overly upright torso position, overly open arm angle, or knee valgus in the analyzed clips. Most measured angles fell within the reference ranges used by this tool.",
       margins.left, y, contentW, 9, "normal", C.muted, 4) + 3;
     y = drawWrapped('This does not mean your running form is "perfect" or that no improvement is possible. It means this analysis did not detect clear issues in these specific categories from the selected videos and frames.',
       margins.left, y, contentW, 9, "normal", C.muted, 4) + 6;
+  } else if (summary.headline === "incomplete") {
+    y = pdfCheckPage(doc, y, 25, margins);
+    y = pdfH2(doc, summary.unmeasured + " of " + summary.total + " checks couldn't be run", y, margins);
+    y = drawWrapped('The checks that did run found no clear issues, but the ones marked "Not measured" had no usable frame, so this is not a clean result yet. Pick a usable frame for those phases in the analyzer, or re-film that view, to complete them.',
+      margins.left, y, contentW, 9, "normal", C.muted, 4) + 6;
   }
 
-  summaryRows.forEach((row) => {
-    const issue = row.issueData;
-    const rd = row.reportData;
-    const detected = issue.detected;
-    const severity = issue.severity;
-    let summaryText = "";
-    if (detected && severity && rd.summary[severity]) summaryText = rd.summary[severity];
-    else if (!detected) summaryText = rd.clear;
-
+  summary.rows.forEach((row) => {
+    const rd = row.rd;
     y = pdfCheckPage(doc, y, 12, margins);
     pdfSetText(doc, 10, "bold", C.text);
     doc.text(rd.title, margins.left, y);
-    const nextX = pdfDrawBadge(doc, detected ? severity : "clear", margins.left + doc.getTextWidth(rd.title) + 3, y);
-    pdfDrawSideTag(doc, issue, nextX, y);
+    const nextX = pdfDrawBadge(doc, row.state, margins.left + doc.getTextWidth(rd.title) + 3, y);
+    pdfDrawSideTag(doc, row.sideTag, nextX, y);
     y += 4.5;
-    y = drawWrapped(summaryText, margins.left, y, contentW, 9, "normal", C.muted, 4) + 3;
+    y = drawWrapped(row.summaryText, margins.left, y, contentW, 9, "normal", C.muted, 4) + 3;
   });
 
   // ====== Detailed breakdowns (one per detected issue) ======
   for (let di = 0; di < detectedIssues.length; di++) {
     const dItem = detectedIssues[di];
-    const drd = dItem.reportData;
-    const dsev = dItem.issueData.severity;
+    const drd = dItem.rd;
+    const dsev = dItem.state;
 
     y = pdfCheckPage(doc, y, 40, margins);
     if (y > margins.top + 20) newPage();
 
     y = pdfH1(doc, drd.title, y, margins, (xAfter, baseY) => {
       const nx = pdfDrawBadge(doc, dsev, xAfter + 3, baseY);
-      pdfDrawSideTag(doc, dItem.issueData, nx, baseY);
+      pdfDrawSideTag(doc, dItem.sideTag, nx, baseY);
     });
 
     y = pdfCheckPage(doc, y, 10, margins);
@@ -985,7 +641,7 @@ function renderReport(input) {
   // ====== Measurements tables ======
   newPage();
   y = pdfH1(doc, "Side-view measurements", y, margins);
-  y = drawWrapped("Only the angles relevant to each gait phase are reported. A dash (–) means the metric is not measured at that phase. A column marked “not detected” had no usable frame for that phase.",
+  y = drawWrapped("Only the angles relevant to each gait phase are reported. A dash (–) means the metric is not measured at that phase. A column marked “not detected” had no usable frame for that phase; one marked “not side view” had a frame that was not a side view, so its angles were not used.",
     margins.left, y, contentW, 9, "normal", C.muted, 3.8) + 4;
 
   // Shared table frame: header fill + rules; outer rules strong, inner light.
@@ -1014,8 +670,8 @@ function renderReport(input) {
       for (let ci = 0; ci < colKeys.length; ci++) {
         const pk = colKeys[ci];
         if (!isRelevant(pk, mr.key)) continue;
-        const pm = phases[pk] && phases[pk].metrics ? phases[pk].metrics : null;
-        if (pm && pm[mr.key] != null) { hasData = true; break; }
+        const pm = sideMetricsIn(phases, pk);
+        if (pm && finiteOrNull(pm[mr.key]) !== null) { hasData = true; break; }
       }
       if (hasData) activeRows.push(mr);
     }
@@ -1027,7 +683,14 @@ function renderReport(input) {
     const headerH = 12;
     const tableX = margins.left;
     const colEdges = [0, labelColW].concat(colKeys.slice(1).map((_, i) => labelColW + (i + 1) * dataCellW));
-    const notDetected = colKeys.map((pk) => !phases[pk] || !phases[pk].metrics);
+    // Per column: the metrics to show, or why there are none ("not detected": no frame;
+    // "not side view": the frame failed the side-view test, so its angles are not used).
+    const colMetrics = colKeys.map((pk) => sideMetricsIn(phases, pk));
+    const notDetected = colKeys.map((pk, i) => {
+      if (colMetrics[i]) return null;
+      const ph = phases[pk];
+      return ph && typeof ph === "object" && ph.metrics && ph.sideView === false ? "not side view" : "not detected";
+    });
     const colAbbrevs = colKeys.map((k) => {
       const def = PHASE_DEFS.find((d) => d.key === k);
       const l = def ? def.label : k;
@@ -1050,7 +713,7 @@ function renderReport(input) {
         hLines.forEach((hl, i) => doc.text(hl, cx + 1.5, y + 4.8 + i * 3.4));
         if (notDetected[ch]) {
           pdfSetText(doc, 7.5, "normal", C.warn);
-          doc.text("not detected", cx + 1.5, y + 8.6);
+          doc.text(notDetected[ch], cx + 1.5, y + 8.6);
         }
       }
       y += headerH;
@@ -1074,8 +737,8 @@ function renderReport(input) {
         const cx = tableX + labelColW + cj * dataCellW + dataCellW / 2;
         const cpk = colKeys[cj];
         let cellText = null;
-        if (!notDetected[cj] && isRelevant(cpk, row.key)) {
-          const cpm = phases[cpk].metrics;
+        if (colMetrics[cj] && isRelevant(cpk, row.key)) {
+          const cpm = colMetrics[cj];
           const v = finiteOrNull(cpm[row.key]);
           if (v !== null) cellText = row.fmt(v) + metricSideLabel(row.key, cpm);
         }
@@ -1189,7 +852,7 @@ function renderReport(input) {
       const side = SUMMARY_COL_ORDER.includes(pk);
       const lines = [];
       if (side) {
-        const pm = phases[pk] && phases[pk].metrics ? phases[pk].metrics : null;
+        const pm = sideMetricsIn(phases, pk);
         if (pm) {
           for (let mi = 0; mi < METRIC_ROWS.length; mi++) {
             const mr = METRIC_ROWS[mi];
@@ -1197,6 +860,8 @@ function renderReport(input) {
             if (!isRelevant(pk, mr.key) || v === null) continue;
             lines.push(mr.label + " " + mr.fmt(v) + metricSideLabel(mr.key, pm));
           }
+        } else if (phases[pk] && phases[pk].sideView === false) {
+          lines.push("Not a side view: angles not used");
         }
         let dispW = cellW, dispH = cellW * aspect;
         if (dispH > maxImgH) { dispH = maxImgH; dispW = maxImgH / aspect; }
@@ -1287,9 +952,9 @@ function renderReport(input) {
   SUMMARY_COL_ORDER.forEach((pk) => {
     const phaseDef = PHASE_DEFS.find((d) => d.key === pk);
     if (!phaseDef) return;
-    const phaseData = phases[pk];
-    if (!phaseData || !phaseData.metrics) return;
-    const pm = phaseData.metrics;
+    // No bell curves for a phase without usable side metrics (none, or not a side view).
+    const pm = sideMetricsIn(phases, pk);
+    if (!pm) return;
 
     const relevantRows = METRIC_ROWS.filter((r) => isRelevant(pk, r.key) && finiteOrNull(pm[r.key]) !== null);
     if (relevantRows.length === 0) return;
