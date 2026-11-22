@@ -276,15 +276,16 @@ siblings of `<main>` shown by adding class `open`.
    "◉ Free to try", headline "Try esFormLab on your run", four bullets (upload and scan
    at no cost with every gait phase scanned; gender-specific reference data; save your
    sessions; "Your videos stay on your device — pose detection runs in your browser.
-   Only the PDF report sends the phase frames to our server, and they are not kept"),
+   Only the PDF report sends the phase frames to our server, which does not keep them"),
    and a footer saying the full report and PDF unlock with a one-time 90-day pass,
    plus "Not medical advice" (`index.html:708-723`).
 4. The nav is the shared site nav with four esFormLab extras (`index.html:680-696`): a
    pass chip ("Pass active · Full Access", "Pass active · until <date>" or "Pass
    active"), "My Sessions" (signed in only), "↩ New analysis" (only while a session
    exists), and a file-name span that is permanently hidden by CSS. At 1140 px and
-   below, My Sessions and New analysis move into the hamburger menu and the pass chip
-   is not shown at all; the chip is also hidden at 1279 px and below while a session
+   below, My Sessions and New analysis move into the hamburger menu (pressing either
+   closes the menu first, `eflCloseNavMenu`, the same two steps as site.js's
+   `setMenu(host, false)`) and the pass chip is not shown at all; the chip is also hidden at 1279 px and below while a session
    exists (`esformlab.css:74-77`).
 5. In the background the page fetches the live reference ranges (section 9) and, for
    a signed-in user, the saved sessions list and the profile gender. If the profile
@@ -343,7 +344,9 @@ What the user sees, top to bottom:
      scan) and a privacy note: "Your videos stay on your device: the scan runs in your
      browser. Saving a session stores its results (measurements and findings, no video)
      under your account. The PDF report sends the phase frames to our server to build
-     it; they are not kept." The scanning card's hint says the same ("It all runs on
+     it; our server does not keep them. If you go to checkout during an analysis, this
+     browser keeps that session’s frames for its PDF for up to 30 days; signing out
+     removes them." The scanning card's hint says the same ("It all runs on
      your device; your videos are not uploaded").
 5. Below the upload card, a banner linking to the metabolic power profile tool
    (`/esmetaboliclab/power-profile/`, `index.html:158-168`).
@@ -598,8 +601,8 @@ Right column:
   swing-leg side during single-leg stance, a sign of glute medius control.", followed
   by what this frame's value is measured against (`hipDropRef`, section 7.4):
   "Measured against level, with the camera’s tilt taken out." or "On this frame it is
-  measured against the trunk (the camera’s tilt could not be estimated), so a
-  sideways lean adds to it." On a back phase the hip
+  measured against the trunk, so a sideways lean adds to it." (the trunk is used when
+  the clip's tilt is unknown, and also on a frame that leans more than 10° from it). On a back phase the hip
   drop note adds "This back view is used to confirm hip drop findings from the front
   view.", or "With no front clip, hip drop is measured from this back view."; the
   valgus note says which value grades that leg: "The back view offers a second look
@@ -697,8 +700,13 @@ to:
    analysis, inspector Analyze and the admin label tools. A re-Analyze therefore keeps
    the swap.
 
-The button shows the clip's state (`aria-pressed`, "⇄ Undo L/R swap"), is ignored
-while Analyze runs and does nothing on a phase with no pose. A new scan, Re-scan, New
+The button's label shows the clip's state ("⇄ Undo L/R swap" while it is swapped;
+a plain button, no `aria-pressed`, because its label changes). Its tooltip: "Left and
+right on the wrong legs on every card of this clip? Swap them on every frame of it;
+the left and right cards trade frames." It is ignored while Analyze runs, does nothing
+on a phase with no pose, and while the scan is still analyzing the cards
+(`scanInProgress`) it only shows the toast "The cards are still being analyzed. Try
+again when they are done." A new scan, Re-scan, New
 analysis and a cancelled scan clear every flag (`eflResetClipSwap`). The PDF draws the
 stored, already relabelled poses.
 
@@ -811,7 +819,9 @@ In page order:
 9. "Side view measurements": a table with one column per side phase and one row per
    metric, each cell showing the value, a range symbol and Within / Above / Below
    range, or "side view needed" (warn style) for a phase whose frame is not a side
-   view. Column headers open that phase in the inspector (plain text in a saved
+   view, or "not measured" (tooltip "Not measured in this frame: the joint was not
+   clearly visible") for an angle an analyzed side frame could not give; "not
+   analyzed" is only for a phase with no readings yet. Column headers open that phase in the inspector (plain text in a saved
    session); an undetected phase's header carries ⚠. The subtitle says angles are
    compared to elite reference ranges, or to a default range where there is not
    enough elite data yet.
@@ -851,9 +861,15 @@ Locked:
   9 phases have no usable frame" ("of 7" without a front clip) or, with every phase
   usable but a check unmeasured, "Your scan is incomplete — N of 6 checks couldn't be
   run" ("of 5"), with a link back to the cards (`renderAnomalyBanner`,
-  `report-render.js:197-254`). It counts findings and unmeasured checks with the
+  `report-render.js:197-262`). It counts findings and unmeasured checks with the
   report grid's own rule (`eflReportChecks`, `eflIssueFound`, `eflUnmeasuredChecks`),
-  so it never says "Clean run" while the grid shows "Not measured";
+  so it never says "Clean run" while the grid shows "Not measured". The words "Some
+  checks couldn't run, so 'no issues' isn't a clean result yet" appear only when a
+  check really was not measured; when a phase has no usable frame but every check
+  still ran from the other frames, the sub-line says "Every check still ran from the
+  other frames." ("…, but some on one side only." when a check ran on one side). The
+  banner's glow pulses three times (about 7 s) and stops, and pauses while the
+  inspector, Compare or My Sessions is open;
 - the paywall card shows "Unlock your full report", $90, "90-DAY PASS · UNLIMITED
   ANALYSES" and an "Unlock pass" button.
 
@@ -997,8 +1013,9 @@ name (sent as both `athleteName` and `sessionName`, empty if the field is empty)
 date (today if empty), the selected sex, the phases (`eflPhasePayload`: `{metrics}`
 for each phase that has `metrics`, or `{frontBackMetrics}` for a phase that has only
 those, as a saved front or back phase does, plus `sideView: true|false` on side
-phases), the current issues object, the images and `noFront` (`eflNoFront ===
-true`). It sends no `tzOffsetMin`.
+phases; a `noPose` phase is left out), the current issues object, the images,
+`noFront` (`eflNoFront === true`) and `tzOffsetMin` (`new Date().getTimezoneOffset()`,
+so the cover's "Generated" date is the user's local date).
 In a saved session the name and date come from the saved document instead. The PDF
 comes back base64-encoded and is downloaded. Failures show an alert: a pass message
 for `permission-denied`, a sign-in message for `unauthenticated`, otherwise "Could not
@@ -1177,7 +1194,10 @@ v2 detection in brief (the README has the detail and the lab numbers):
   foot-strike and toe-off picks made from twinned contacts, on one leg only (the
   weaker by summed pick confidence when both legs have such picks), get their
   confidence multiplied by 0.25 and are named in the scan warning
-  (`twinPicks`, `diag.legsCoincide = {leg, keys}`; `diag.coincide` is the share). On
+  (`twinPicks`, `diag.legsCoincide = {leg, keys}`; `diag.coincide` is the share). The
+  flag also needs at least two twinned contacts on each leg (`C.COINCIDE_MIN`,
+  `hiddenLeg`; `diag.twinned = {left, right}`), so one brief label swap on a short
+  clip is not reported as a hidden leg. On
   the lab's 45 side clip views no labelled clip is flagged. Below that share the
   twins are lone label swaps: no warning, and twinned contacts count half as
   candidates so each leg's pick takes a clean stride when it has one.
@@ -1304,9 +1324,12 @@ but none was stored. A gap between stored frames is allowed up to
 a phone keeps every other frame; a clip over the frame cap keeps every Nth), plus half
 a step for variable frame rates and timestamp jitter. For each gap, including from 0
 to the first frame and from the last to the end, the missing time is the larger of
-the excess over that allowance and the seek targets given up on inside it (each
-counting one fill period, scaled by the share of tried seeks that found a new frame),
-never more than the gap. Coverage is one minus the missing time over the duration. So
+the excess over that allowance and the seek targets given up on inside it, never
+more than the gap. Each given-up target counts the spacing the keep rule would have
+stored there (`keptSpacing`: the mean stored spacing over the last 2 s of the frames
+playback presented, so a clip past the frame cap, a 50 fps phone clip or one with
+jittered timestamps is not overcharged), or, when that is unknown, one fill period
+scaled by the share of tried seeks that found a new frame (`gaveUpEach`). Coverage is one minus the missing time over the duration. So
 50 fps phone clips, variable-frame-rate clips (iPhone low-light, 30/60 auto),
 timestamp jitter and clips over the frame cap read 100%, while a stretch the decoder
 never showed, a cut-off end, or a stalled playback whose capped seek fill could fetch
@@ -1426,8 +1449,12 @@ with the cached pose.
    comes back the canvas is left blank and still posed.
 2. Pose it (v1: Thunder; v2: the proxy's cached pose, section 5).
 3. No pose: badge "no pose", `ph.noPose = true`, card marked undetected. `ph.detected`
-   and `ph.kps` are left as the scan set them. The report is refreshed if built and
-   the saved flag cleared (section 4.7). Stop.
+   and `ph.kps` are left as the scan set them, but readings from an earlier pose
+   (`ph.metrics`, `ph.frontBackMetrics`, `ph.legSwapWarning`) are dropped: they are not
+   this frame's. If the card had any, its mini metrics and wrong-leg line are cleared,
+   the side summary is rebuilt and the Complete bar re-evaluated, so the summary, the
+   front/back table, the analyzed count and the PDF leave the card out, as the checks
+   do. The report is refreshed if built and the saved flag cleared (section 4.7). Stop.
 4. Weak pose (section 7.6): pose a contrast-stretched copy once; use that result only
    if it is not weak.
 5. Relabel the pose when its clip is swapped (`eflClipPose`), then `ph.kps = kps`,
@@ -2034,8 +2061,11 @@ angles on the four foot-strike and toe-off phases:
 | `r_toe` | `lHip > rHip + 15` | "This looks like a left-side toe-off, not right…" |
 
 It produces a warning on the card and in the inspector and nothing else; the text
-ends by pointing to Swap L/R ("it swaps left and right for the whole clip") or a
-nearby frame. There is no such check for `mid` or the front and back phases.
+ends "Step to the moment the left foot hits (leaves the ground) and press ↻ Analyze
+this frame; if this is that moment, try a frame either side." It does not point to
+Swap L/R: the whole-clip swap would move the flagged frame to the twin card, where the
+same check flags it again. There is no such check for `mid` or the front and back
+phases.
 
 ### 7.8 Pose overlay (`drawPose(ctx, kps, W, H, opts)`, `gait-engine.js:42-74`)
 
@@ -2333,7 +2363,7 @@ Images come from `capturePhaseImages()` (`:3484-3515`): for each phase with
 drawn over it (`drawPose` with the clip's view), scaled to at most 640 px wide, JPEG
 quality 0.62; for a phase whose clip is not loaded, and always in a saved session's
 view, the frame kept in this browser for that session, if any (4.11). The page sends
-no `tzOffsetMin`.
+`tzOffsetMin`, so "Generated" is the user's local date.
 
 Server (`functions/index.js:1360-1447`): rejects unauthenticated callers; requires
 `verifyActivePass` (`:1301-1349`: an esFormLab pass payment in
@@ -2393,8 +2423,8 @@ through to the renderer.
 
 ### 10.4 Comparison PDF
 
-Client (`downloadComparisonPDF`, `saved-analyses.js:968-1015`) sends `{idA, idB}`
-(plus `ownerUid` when an admin is acting as another user) to
+Client (`downloadComparisonPDF`, `saved-analyses.js:968-1016`) sends `{idA, idB,
+tzOffsetMin}` (plus `ownerUid` when an admin is acting as another user) to
 `generateComparisonReport`. The server checks the pass, rejects a missing or equal
 pair, uses `ownerUid` only when the caller is the admin (anyone else gets their own
 uid), reads both documents from `users/{ownerUid}/analyses` (not-found if either is
@@ -2513,7 +2543,7 @@ Try again."
 | `window.__eflSavedThisRun` | global | the id of the document holding this run, set by Save and by the pre-checkout autosave; `false` after any change to the analysis (`eflAnalysisChanged`, 4.7), after `resetApp`, and when that document is deleted. Suppresses the "hasn't been saved" confirm when opening a saved session (the New analysis confirm ignores it) and lets the autosave reuse the document |
 | `window.eflSavedFrameImages` | global | `{docId, images: {phaseKey: dataURL}}` for the saved session on screen when this browser kept its frames, else `null`; read by `capturePhaseImages` only while `docId` is `currentSavedId` |
 | `eflClipSwapped` | global | `{side, front, back}`: which clips' left/right labels are reversed (Swap L/R, 4.6); cleared by a new scan, Re-scan, New analysis and a cancelled scan |
-| `esformlab-local` / `frameSnapshots` | IndexedDB | the phase frames the pre-checkout autosave kept, so the PDF after checkout has them. Key `uid + '/' + docId`, value `{images, savedAt}`; only phase keys with JPEG or PNG data URLs. Never uploaded. At most 5 kept (the oldest beyond 5 are pruned on each write) and none older than 30 days (an older one is deleted when read). Deleted with its session; all cleared on a change of user while the page is open (4.1); and once auth resolves on each page load, every other account's are deleted (all of them when signed out; while acting as an athlete, the admin's own are kept), so a sign-out on another page or an expired session does not leave them. Any IndexedDB failure only means no snapshot, never a blocked checkout or session (`saved-analyses.js:256-400`, `auth-paywall.js:92-104`) |
+| `esformlab-local` / `frameSnapshots` | IndexedDB | the phase frames the pre-checkout autosave kept, so the PDF after checkout has them. Key `uid + '/' + docId`, value `{images, savedAt}`; only phase keys with JPEG or PNG data URLs. Never uploaded. At most 5 kept (the oldest beyond 5 are pruned on each write) and none older than 30 days (an older one is deleted when read). Deleted with its session; all cleared on a change of user while the page is open (4.1); and once auth resolves on each page load, every other account's are deleted (all of them when signed out; while acting as an athlete, the admin's own are kept), so an expired session does not leave them; `esLabs.signOut()` on any page also deletes the whole `esformlab-local` database (best effort, `shared/site.js`). Any IndexedDB failure only means no snapshot, never a blocked checkout or session (`saved-analyses.js:256-400`, `auth-paywall.js:92-104`) |
 | `window.__eflLiveSex` | global | the live sex choice while a saved session is on screen |
 | `currentSavedId` | global | id of the saved session on screen, else `null`; picks the PDF's name and date and is the session resumed after checkout |
 | `eflNoFront` | global (`gait-data.js`) | `true` when the session on screen has no front clip; set at Analyze and at the start of every scan from the upload, from `noFront` when a saved session opens, `false` after `resetApp` (section 5.7) |
@@ -2973,16 +3003,16 @@ Report and measurements:
   the pre-checkout autosave keeps them (IndexedDB, at most 5 sessions, 30 days); a
   session saved with Save, or opened on another device, gets a PDF without frames.
   Its front/back table comes from the saved `frontBackMetrics` (4.11).
-- **The PDF's "Generated" date is UTC**: the server accepts `tzOffsetMin` but the
-  page does not send it.
+- **The PDFs' "Generated" date is the user's local date**: both requests send
+  `tzOffsetMin` (`new Date().getTimezoneOffset()`), which the server's `localDateISO`
+  checks (a value outside ±840 reads as UTC).
 - **Older saved sessions can now read "Not measured"** where they read Clear, in the
   report, Compare and both PDFs: a result saved before the `measured` flag is judged
   from its saved phases (10.1), mainly arms crossing on front frames with no wrist
   reading.
-- **A phase with no pose is still sent to the PDF with its metrics** if it has any
-  (`eflPhasePayload` sends no `noPose` flag). In normal use such a phase has none,
-  because the card pass that found no pose never measured it; the screen's rules
-  ignore it either way.
+- **A phase with no pose is left out of the PDF request** (`eflPhasePayload` skips
+  `noPose` phases, and `analyzeCard` drops the readings such a card held from an
+  earlier pose), so the PDF's tables and side tags agree with the page's findings.
 
 Inspector:
 
@@ -3011,8 +3041,9 @@ Scan and session:
 - **Pre-checkout autosaves still accumulate** in My Sessions when the analysis
   changes between checkout attempts; an unchanged, already saved run is reused (4.9).
 - **The reload on a change of user happens only on an open esFormLab page.** A
-  sign-out on another page is caught at the next load, when every other account's
-  frame snapshots are deleted (11.2).
+  sign-out on any page also deletes the `esformlab-local` database (`shared/site.js`
+  `signOut`, best effort), and the next esFormLab load deletes every other account's
+  frame snapshots anyway (11.2).
 - **The tour's per-frame repositioning loop stops after the first tour ends**;
   replays reposition on step change, scroll and resize only. Arrow keys do nothing
   while focus is on the Next button, which every step focuses.
