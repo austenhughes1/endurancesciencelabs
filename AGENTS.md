@@ -30,8 +30,12 @@ verified, stop and say so in the report.
 ```
 index.html, coaching/, shockwave/, privacy/, terms/  public pages
 account/, admin/users/                              signed-in account and admin pages
-esformlab/          running form analysis (detect-issues.test.js checks its rules and
-                    report in node; nothing tests the live page in a browser)
+esformlab/          running form analysis; docs/esformlab.md describes it. Node suites:
+                    detect-issues (rules, report), gait-metrics (metric code, ranges,
+                    side-view test, reference-data parity), frame-store (coverage),
+                    saved-analyses (saved docs, Compare, checkout, snapshots),
+                    page-flows (index.html helpers); nothing tests the live page in a
+                    browser
 esformlab/v2/       the analyzer's phase detection (runner tracking + gait events),
                     loaded by esformlab/index.html; see esformlab/v2/README.md
 esmetaboliclab/     lactate and power profiles; js/lib/ engines, js/ui/ views,
@@ -44,9 +48,11 @@ shared/             modules used across pages: site.js/.css, run-dynamics.js (vi
                     (+ .test.js), injury-patterns.js, device-matrix.js
 reference-data/     admin reference tables and measurement frameworks
 functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
-                    comparison-renderer.js, garmin.js, garmin-lib.js,
-                    garmin-series.js (activity series for listed uids),
-                    es-mcp.js (MCP read path to them; docs/garmin-series.md)
+                    comparison-renderer.js, esformlab-report-data.js (the PDFs'
+                    copies of esFormLab's tables and rules, no dependencies; its
+                    .test.js checks them against the page's), garmin.js,
+                    garmin-lib.js, garmin-series.js (activity series for listed
+                    uids), es-mcp.js (MCP read path to them; docs/garmin-series.md)
 firestore.rules.txt the Firestore rules, kept as text
 docs/               design notes
 ```
@@ -56,7 +62,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fourteen suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all nineteen suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -77,14 +83,22 @@ node esformlab/v2/pose-v2.test.js
 node esformlab/v2/gait-events.test.js
 node esformlab/v2/scan-v2.test.js
 node esformlab/detect-issues.test.js
+node esformlab/gait-metrics.test.js
+node esformlab/frame-store.test.js
+node esformlab/saved-analyses.test.js
+node functions/esformlab-report-data.test.js
+node esformlab/page-flows.test.js
 ```
 
 There is no lint, typecheck or build. Page behaviour in a browser is not
 covered by any test: say what you checked and how, or that you could not.
 
-Baseline (2026-11-21): all green. 267, 17, 40, 56, 830, 140, 64, 644, 116, 74,
-184, 537, 181 and 123 checks, in that order. The FIT and MCP-handshake sections need
-`npm install` in functions/; without it they print SKIPPED.
+Baseline (2026-11-21, without `npm install` in functions/): all green. 267, 17, 40,
+56, 830, 140, 64, 533, 116, 61, 184, 761, 283, 186, 259, 78, 186, 112 and 130 checks,
+in that order. The FIT, MCP-handshake and esFormLab PDF-render sections need
+`npm install` in functions/; without it they print SKIPPED, and with it garmin,
+es-mcp and esformlab-report-data run more checks (es-mcp 74, esformlab-report-data
+127).
 
 ## Conventions
 
