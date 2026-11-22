@@ -159,7 +159,15 @@ function signInGoogle() {
 function signInEmail(email, pw) { return auth.signInWithEmailAndPassword(email, pw); }
 function createAccount(email, pw) { return auth.createUserWithEmailAndPassword(email, pw); }
 function sendPasswordReset(email) { return auth.sendPasswordResetEmail(email); }
-function signOut() { clearActAs(); return auth.signOut(); }
+function signOut() { clearActAs(); clearEsFormLabFrames(); return auth.signOut(); }
+
+// esFormLab keeps the frames of a session taken to checkout in this browser
+// (IndexedDB 'esformlab-local', only those snapshots) so its PDF can include
+// them. A sign-out on any page drops them. Best effort: esFormLab also prunes
+// them on its next load.
+function clearEsFormLabFrames() {
+  try { if (typeof indexedDB !== 'undefined' && indexedDB) indexedDB.deleteDatabase('esformlab-local'); } catch (e) {}
+}
 
 // ── Act-as (admin-only impersonation layer) ──────────────────────
 // The admin can browse the site "as" another user: pages receive a
