@@ -15,7 +15,9 @@
 // jitter, clips longer than the stored-frame cap, and clips that really lose
 // frames (a stretch the decoder never shows, the end cut off, and playback that
 // stalls part-way where the capped seek fill (maxSeeks) can fetch only some of
-// the rest: the frames it gives up on count as missing).
+// the rest: the frames it gives up on count as missing, in frames the keep rule
+// would have stored, so a stall past the frame cap, at 50 fps on a phone or with
+// jittered timestamps reads what the store really lacks).
 // ════════════════════════════════════════════════════════════════
 'use strict';
 var fs = require('fs'), vm = require('vm'), path = require('path');
@@ -109,6 +111,36 @@ near('coverage: given-up targets after the last stored frame count', C.coverageO
 // (first stored frame at 0.1 s: 0.035 s past the allowance)
 near('coverage: given-up targets before the first stored frame count', C.coverageOf(cfr(30, 8).slice(3), 8, 1 / 30, DESK_MIN, { times: [0.02, 0.05], each: 0.04 }), 1 - 0.08 / 8, 1e-6);
 ok('coverage: holeAllowance, phone 30 fps', Math.abs(C.holeAllowance(1 / 30, PHONE_MIN) - 0.08) < 1e-9);
+
+// ── keptSpacing: the spacing the keep rule stores, from the frames playback presented ──
+console.log('keptSpacing');
+near('kept spacing: 30 fps, every frame kept', C.keptSpacing(gapsOf(cfr(30, 4)), 1 / 30, PHONE_MIN), 1 / 30, 1e-9);
+near('kept spacing: desktop 60 fps past the frame cap keeps every other frame', C.keptSpacing(gapsOf(cfr(60, 4)), 1 / 60, 20 / 900), 1 / 30, 1e-9);
+near('kept spacing: 50 fps on a phone keeps every other frame', C.keptSpacing(gapsOf(cfr(50, 4)), 1 / 50, PHONE_MIN), 0.04, 1e-9);
+near('kept spacing: phone 30 fps past the frame cap (23 s)', C.keptSpacing(gapsOf(cfr(30, 4)), 1 / 30, 23 / 600), 2 / 30, 1e-9);
+var jit8 = jitter(30, 15, 0.008, 5), jitKept = keep(jit8, PHONE_MIN).filter(function (t) { return t >= 13; });
+near('kept spacing: jittered timestamps on a phone skip frames, so it is wider than 1/30 s',
+  C.keptSpacing(gapsOf(jit8), C.typicalStep(gapsOf(jit8)), PHONE_MIN), (jitKept[jitKept.length - 1] - jitKept[0]) / (jitKept.length - 1), 0.002);
+ok('kept spacing: jittered, wider than the typical gap', C.keptSpacing(gapsOf(jit8), C.typicalStep(gapsOf(jit8)), PHONE_MIN) > 1.2 / 30);
+near('kept spacing: frames playback dropped count as the steps they were',
+  C.keptSpacing(gapsOf(cfr(30, 4).filter(function (t, i) { return i % 5 !== 3; })), 1 / 30, PHONE_MIN), 1 / 30, 1e-9);
+near('kept spacing: only the last 2 s count (30 fps, then 24 fps)', C.keptSpacing(gapsOf(vfr(8, [[30, 0.5], [24, 0.5]])), 1 / 24, PHONE_MIN), 1 / 24, 1e-9);
+ok('kept spacing: under 8 intervals is unknown', C.keptSpacing(gapsOf(cfr(30, 0.2)), 1 / 30, PHONE_MIN) === 0 && C.keptSpacing([], 1 / 30, PHONE_MIN) === 0);
+
+// ── gaveUpEach: seconds each given-up seek target counts for ──
+console.log('gaveUpEach');
+// targets as far apart as the kept frames: each given-up one is one frame lost (the count rule)
+near('given up: targets at the kept spacing, each one counts a full target spacing', C.gaveUpEach({ ok: 150, dup: 0, gaveUp: 150 }, 1 / 30, 1 / 30), 1 / 30, 1e-9);
+near('given up: dups (no new frame) count toward the span', C.gaveUpEach({ ok: 100, dup: 50, gaveUp: 150 }, 1 / 30, 1 / 30), (50 + 150) / 30 / 150, 1e-9);
+// desktop 60 fps, 20 s: 450 targets 1/45 s apart after a stall at 10 s, 300 sought, every one a
+// new frame: 300 frames 1/30 s apart is all the keep rule would store there, nothing is lost
+ok('given up: targets closer than the kept frames, found frames at the kept spacing: nothing lost', C.gaveUpEach({ ok: 300, dup: 0, gaveUp: 150 }, 1 / 45, 1 / 30) < 0.001 / 150);
+// phone 50 fps (kept 0.04 s apart), targets 1/30 s apart: 210 targets over 7 s, 150 found
+near('given up: phone 50 fps, the loss is the kept frames not found', C.gaveUpEach({ ok: 150, dup: 0, gaveUp: 60 }, 1 / 30, 0.04) * 60, 7 - 150 * 0.04, 1e-9);
+ok('given up: nothing given up counts nothing', C.gaveUpEach({ ok: 300, dup: 20, gaveUp: 0 }, 1 / 30, 1 / 30) === 0);
+// kept spacing unknown (nothing from playback): the tried seeks' hit rate decides
+near('given up: kept spacing unknown, counts target spacing x hit rate', C.gaveUpEach({ ok: 120, dup: 30, gaveUp: 90 }, 1 / 30, 0), 0.8 / 30, 1e-9);
+ok('given up: kept spacing unknown and every tried seek showed a stored frame: nothing there to find', C.gaveUpEach({ ok: 0, dup: 150, gaveUp: 90 }, 1 / 30, 0) === 0);
 
 // ── the real extract(), driven by a fake <video> ──
 // frameTimes: the presentation times the clip has; shown: the ones playback presents (default all);
@@ -238,6 +270,37 @@ async function extractChecks() {
   // while the targets the cap leaves between kept frames are not
   var long = cfr(30, 30), longStall = await extract(long, 30, PHONE, long.filter(function (t) { return t < 10; }), true);
   ok('phone, 30 fps, 30 s, playback stops at 10 s: under 90%', longStall.coverage < 0.9 && longStall.coverage > 0.4, longStall.coverage);
+
+  // Stalls where the seek targets are closer than the frames the store keeps (past the frame cap,
+  // 50 fps on a phone, one short gap or jitter setting the target spacing): several given-up
+  // targets stand for one kept frame. Coverage follows the truth: the frames the keep rule would
+  // store after the stall that the store lacks, times their spacing.
+  var truthStalls = [
+    // [label, frame times, seconds, opts, playback stops at (s), tolerance (default 0.03)]
+    ['desktop, 60 fps, 20 s (past the frame cap), playback stops at 10 s', cfr(60, 20), 20, DESK, 10],
+    ['desktop, 60 fps, 20 s, playback stops at 8 s', cfr(60, 20), 20, DESK, 8],
+    ['desktop, 30 fps, 40 s (past the frame cap), playback stops at 20 s', cfr(30, 40), 40, DESK, 20],
+    ['phone, 30 fps, 30 s (past the frame cap), playback stops at 18 s', cfr(30, 30), 30, PHONE, 18],
+    ['phone, 50 fps, 12 s, playback stops at 5 s', cfr(50, 12), 12, PHONE, 5],
+    // (the seek-found frames land 0.02-0.08 s apart; the widest pass the hole allowance: 95%)
+    ['phone, 50 fps, 12 s, playback stops at 6 s', cfr(50, 12), 12, PHONE, 6, 0.06],
+    ['desktop, 30 fps, 15 s, one frame 16 ms early, playback stops at 9 s', cfr(30, 15).map(function (t, i) { return i === 40 ? t - 0.016 : t; }), 15, DESK, 9],
+    ['desktop, 30 fps, 15 s, one frame 12 ms early, playback stops at 5 s', cfr(30, 15).map(function (t, i) { return i === 40 ? t - 0.012 : t; }), 15, DESK, 5],
+    ['desktop, 30 fps, +-8 ms jitter, 15 s, playback stops at 7.5 s', jitter(30, 15, 0.008, 5), 15, DESK, 7.5],
+    ['phone, 30 fps, +-8 ms jitter, 15 s, playback stops at 9 s', jitter(30, 15, 0.008, 5), 15, PHONE, 9],
+    ['phone, 30 fps, +-8 ms jitter, 15 s, playback stops at 5.3 s', jitter(30, 15, 0.008, 5), 15, PHONE, 5.3]
+  ];
+  for (k = 0; k < truthStalls.length; k++) {
+    var ts = truthStalls[k], tAll = ts[1], tDur = ts[2], tStop = ts[4];
+    var tMin = Math.max(1 / ts[3].maxFps, tDur / ts[3].maxFrames);
+    var tStore = await extract(tAll, tDur, ts[3], tAll.filter(function (t) { return t < tStop; }), true);
+    var due = keep(tAll, tMin).filter(function (t) { return t >= tStop; });
+    var have = tStore.times.filter(function (t) { return t >= tStop; }).length;
+    var spacing = (due[due.length - 1] - due[0]) / (due.length - 1);
+    var truth = 1 - Math.max(0, due.length - have) * spacing / tDur;
+    near(ts[0] + ': coverage follows the frames lost (' + Math.round(truth * 100) + '%)', tStore.coverage, truth, ts[5] || 0.03);
+    ok(ts[0] + ': the "only part of the video" warning only if the loss is real', (tStore.coverage < 0.9) === (truth < 0.9), { coverage: tStore.coverage, truth: truth });
+  }
 }
 
 (async function () {

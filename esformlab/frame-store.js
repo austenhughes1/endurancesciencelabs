@@ -234,6 +234,50 @@ var FrameStore = (function () {
     return Math.max(0, Math.min(1, 1 - missing / duration));
   }
 
+  // Mean spacing of the frames the keep rule stores (one once 0.9 x minInterval has passed since
+  // the last one stored) on frames `gaps` apart: the media-time gaps playback presented, of which
+  // the last 2 s count (the best guide to the frames that follow when playback stalls). Past the
+  // frame cap or above maxFps that is every Nth frame; with jittered timestamps it is wider than
+  // the typical gap, as frames closer than 0.9 x minInterval to the last one stored are skipped. A
+  // gap over 1.5 x step is taken as frames playback dropped and split back into steps.
+  // -> s, or 0 when playback stored too few frames to tell (under 8 intervals).
+  function keptSpacing(gaps, step, minInterval) {
+    var n0 = gaps ? gaps.length : 0, from = n0, span = 0;
+    while (from > 0 && span < 2) span += gaps[--from];
+    var need = 0.9 * minInterval - 1e-6, acc = 0, total = 0, n = 0;
+    for (var i = from; i < n0; i++) {
+      var k = step > 0 && gaps[i] > 1.5 * step ? Math.round(gaps[i] / step) : 1;
+      for (var j = 0; j < k; j++) {
+        acc += gaps[i] / k;
+        if (acc >= need) { total += acc; n++; acc = 0; }
+      }
+    }
+    return n >= 8 ? total / n : 0;
+  }
+
+  // Seconds of clip each given-up seek target counts for in coverageOf. The real targets span
+  // (ok + dup + gaveUp) x fillPeriod of clip; with nothing lost that span would hold one frame per
+  // `unit`: the spacing the keep rule stores (keptStep), never closer than the targets themselves.
+  // The loss is the span less what the frames found (ok) cover, shared among the given-up targets.
+  // Charging each one a full fillPeriod instead over-counts whenever the targets are closer than
+  // the kept frames (a clip past the frame cap, 50 fps on a phone, one short gap or jitter setting
+  // fillPeriod): several given-up targets then stand for one kept frame. A dup (a tried seek that
+  // showed only a stored frame) is no frame found, but its share of the span still counts: targets
+  // closer than the frames show the same frame twice. Only when the kept spacing is unknown
+  // (keptStep 0: nothing came from playback) is the tried seeks' hit rate (ok / (ok + dup)) the
+  // guide, and each given-up target counts fillPeriod x hit (none when every tried one showed a
+  // stored frame). When unit = fillPeriod the two agree.
+  // seeks: {ok, dup, gaveUp} counts of real targets; fillPeriod: target spacing (s); keptStep: the
+  // spacing the keep rule stores (s; 0 = unknown). -> s (0 when nothing was given up).
+  function gaveUpEach(seeks, fillPeriod, keptStep) {
+    var ok = seeks.ok || 0, dup = seeks.dup || 0, gu = seeks.gaveUp || 0;
+    if (!(gu > 0 && fillPeriod > 0)) return 0;
+    if (!(keptStep > 0)) return fillPeriod * (ok + dup ? ok / (ok + dup) : 1);
+    var unit = Math.max(keptStep, fillPeriod);
+    var lost = (ok + dup + gu) * fillPeriod - ok * unit;
+    return lost > 0 ? lost / gu : 0;
+  }
+
   // ── Extraction ────────────────────────────────────────────────────────
   //
   // opts:
@@ -536,11 +580,13 @@ var FrameStore = (function () {
     // the clip's frame interval as presented (the smallest gap only if playback saw no gap at all)
     var step = typicalStep(srcGaps) || srcPeriod;
     stats.step = step ? Math.round(step * 1e5) / 1e5 : null;
-    // Frames given up on count in proportion to how often a tried seek found a new frame (none
-    // count when every tried one only showed a stored frame: nothing there to find).
-    var hit = seekLog.ok + seekLog.dup ? seekLog.ok / (seekLog.ok + seekLog.dup) : 1;
-    var gaveUp = { times: seekLog.gaveUp.slice().sort(function (a, b) { return a - b; }), each: fillPeriod * hit };
     stats.seeks = { ok: seekLog.ok, dup: seekLog.dup, gaveUp: seekLog.gaveUp.length };
+    // the keep rule's spacing on the frames playback presented; with too few of them, the clip's
+    // frame interval rounded up to the keep rule's every Nth frame
+    var keptStep = keptSpacing(srcGaps, step, minInterval) ||
+      (step > 0 ? step * Math.max(1, Math.ceil(0.9 * minInterval / step - 1e-6)) : 0);
+    var gaveUp = { times: seekLog.gaveUp.slice().sort(function (a, b) { return a - b; }),
+      each: gaveUpEach(stats.seeks, fillPeriod, keptStep) };
     var store = new Store({
       times: keptTimes,
       blobs: kept.map(function (s) { return s.blob; }),
@@ -562,6 +608,6 @@ var FrameStore = (function () {
     return store;
   }
 
-  return { prime: prime, extract: extract, _core: { typicalStep: typicalStep, holeAllowance: holeAllowance, coverageOf: coverageOf, indexAt: indexAt } };
+  return { prime: prime, extract: extract, _core: { typicalStep: typicalStep, holeAllowance: holeAllowance, coverageOf: coverageOf, keptSpacing: keptSpacing, gaveUpEach: gaveUpEach, indexAt: indexAt } };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = FrameStore;
