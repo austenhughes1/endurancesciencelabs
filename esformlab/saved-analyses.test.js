@@ -838,8 +838,36 @@ async function pruneChecks() {
   idbState.mode = 'ok';
 }
 
+// The comparison PDF request names both sessions and the user's time-zone offset, so the
+// server's "Generated" date is the user's local date (functions/index.js localDateISO).
+async function comparisonPdfChecks() {
+  freshDom();
+  var calls = [];
+  firebase.app = function () {
+    return { functions: function () { return { httpsCallable: function (name) {
+      return function (payload) { calls.push({ name: name, payload: payload }); return Promise.reject({ code: 'functions/permission-denied' }); };
+    } }; } };
+  };
+  ctx.currentUser = { uid: 'u_test' };
+  document.getElementById('compare-a').value = 'docA';
+  document.getElementById('compare-b').value = 'docB';
+  alerts.length = 0;
+  await run('downloadComparisonPDF()');
+  eq('comparison PDF: one generateComparisonReport call', calls.map(function (c) { return c.name; }).join(','), 'generateComparisonReport');
+  var p = calls[0] ? calls[0].payload : {};
+  eq('comparison PDF: idA', p.idA, 'docA');
+  eq('comparison PDF: idB', p.idB, 'docB');
+  eq('comparison PDF: tzOffsetMin is the local offset', p.tzOffsetMin, new Date().getTimezoneOffset());
+  ok('comparison PDF: a refused pass is explained', alerts.some(function (m) { return /active esFormLab pass/.test(m); }), alerts);
+  delete firebase.app;
+  ctx.currentUser = null;
+  alerts.length = 0;
+  freshDom();
+}
+
 (async function () {
   try {
+    await comparisonPdfChecks();
     sanitizerChecks();
     await sinkChecks();
     screenChecks();

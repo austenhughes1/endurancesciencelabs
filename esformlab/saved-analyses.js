@@ -978,7 +978,8 @@ async function downloadComparisonPDF() {
   try {
     var fns = firebase.app().functions('us-central1');
     var call = fns.httpsCallable('generateComparisonReport');
-    var payload = { idA: idA, idB: idB };
+    // tzOffsetMin: "Generated" on the cover is the user's local date (the server's localDateISO).
+    var payload = { idA: idA, idB: idB, tzOffsetMin: new Date().getTimezoneOffset() };
     // Admin acting as an athlete: the server reads the athlete's analyses (functions allow admin ownerUid).
     if (esLabs.isActingAs && esLabs.isActingAs() && currentUser && currentUser.uid) payload.ownerUid = currentUser.uid;
     var res = await call(payload);
