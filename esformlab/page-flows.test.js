@@ -403,7 +403,7 @@ function copyChecks() {
   ['your videos stay on your device',
     'Saving a session stores its results (measurements and findings, no video) under your account.',
     'The PDF report sends the phase frames to our server to build it; our server does not keep them.',
-    'If you go to checkout during an analysis, this browser keeps that session\u2019s frames for its PDF for up to 30 days; signing out on this page removes them.',
+    'If you go to checkout during an analysis, this browser keeps that session\u2019s frames for its PDF for up to 30 days; signing out removes them.',
     'Only the PDF report sends the phase frames to our server, which does not keep them',
     'The ranges below come from elite-level marathoners where there is enough data, and from a default range where there is not.',
     'bell-curve placement against the reference ranges',
