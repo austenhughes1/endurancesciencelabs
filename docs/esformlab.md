@@ -58,9 +58,11 @@ short, each with its section:
 
 How this was produced: everything was first read from the code at commit `01274f4`,
 and passages changed since were re-read against the code they describe; for the
-2026-11-21 round that is commit `f70c178`. Line numbers cited in passages that round
-did not touch can be off, because `index.html` grew by about 350 lines; the function
-names they sit beside are the stable anchor. Nothing here was run in a browser.
+2026-11-21 round that is commit `f70c178`, plus that round's verification fixes
+(the file sizes above and the line ranges of `swapLegs`, `checkLegSwap`, `analyzeCard`
+and the coverage helpers are current as of them). Other line numbers can be off by a
+few dozen lines, because `index.html` grew by about 380 lines; the function names they
+sit beside are the stable anchor. The doc itself was not checked in a browser.
 esFormLab had no test suite then. Now, in node: `esformlab/detect-issues.test.js`
 (the rules and the on-screen report, with and without a front clip),
 `esformlab/gait-metrics.test.js` (the metric code, range lookups, the side-view test
@@ -161,14 +163,14 @@ global scope.
 
 | File | Lines | Role |
 |---|---|---|
-| `esformlab/index.html` | 3813 | Markup for every screen and overlay (lines 1-660) and the main inline script (lines 684-3805): boot, global state, model loading, upload, scan orchestration, phase detection, review cards, frame inspector (Analyze, the per-clip Swap L/R), admin labelling, examples, guided tour, the report refresh and saved-flag helpers (`eflRefreshIssues`, `eflAnalysisChanged`), the scan hints helper (`eflMetricHints`), PDF request, re-scan and reset, feedback. |
-| `esformlab/frame-store.js` | 567 | `FrameStore.prime` and `FrameStore.extract`: plays each clip once and caches its frames as JPEGs. Every frame the tool shows or poses comes from here. Its coverage maths is `FrameStore._core`; in node the file exports itself. |
+| `esformlab/index.html` | 3847 | Markup for every screen and overlay (lines 1-660) and the main inline script (lines 684-3805): boot, global state, model loading, upload, scan orchestration, phase detection, review cards, frame inspector (Analyze, the per-clip Swap L/R), admin labelling, examples, guided tour, the report refresh and saved-flag helpers (`eflRefreshIssues`, `eflAnalysisChanged`), the scan hints helper (`eflMetricHints`), PDF request, re-scan and reset, feedback. |
+| `esformlab/frame-store.js` | 616 | `FrameStore.prime` and `FrameStore.extract`: plays each clip once and caches its frames as JPEGs. Every frame the tool shows or poses comes from here. Its coverage maths is `FrameStore._core`; in node the file exports itself. |
 | `esformlab/gait-data.js` | 304 | Data: `PHASE_DEFS` (the nine phases and their guide text), `PHASE_GROUPS`, `METRIC_ROWS`, `PHASE_METRICS`, `DEFAULTS` (reference ranges), `METRIC_BIO` (the inspector's one-sentence metric explanations), range lookups, `setSex`, `MIN_CONF`, and the keypoint side sets and `SKELETON` used for drawing. Also the optional-front-clip state `eflNoFront` and its helpers `eflActivePhaseDefs`, `eflPhaseNum`, `eflActivePhaseGroups`, `eflPhaseCopy` (section 5.7). |
 | `esformlab/gait-engine.js` | 911 | Maths and drawing: `isSideView`, `drawPose`, `calcAngle`, `eflFacingDir`, `computeMetrics`, `eflBodyTilt`, `eflClipRoll`, `computeFrontBackMetrics`, `normalizeAndRetry`, `isWeakDetection`, `addFunctionalMetrics`, `REPORT_DATA` (report copy), `detectIssues` (the six rules; five without a front clip). |
-| `esformlab/report-render.js` | 524 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip), and the rule for which checks were measured (`eflIssueMeasured`, shared with Compare and the server). |
-| `esformlab/saved-analyses.js` | 1015 | Save and its document builder, the saved-document clean-up (`eflSanitizeSavedDoc`), My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, the local frame snapshots (IndexedDB), `startNewSession`. |
+| `esformlab/report-render.js` | 544 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip), and the rule for which checks were measured (`eflIssueMeasured`, shared with Compare and the server). |
+| `esformlab/saved-analyses.js` | 1016 | Save and its document builder, the saved-document clean-up (`eflSanitizeSavedDoc`), My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, the local frame snapshots (IndexedDB), `startNewSession`. |
 | `esformlab/auth-paywall.js` | 328 | Paywall blur, pass chip, checkout with autosave and resume, the reload on a change of user and the snapshot clean-up at load, sign-in UI toggles, fetch of the live reference ranges, profile gender preselect. |
-| `esformlab/esformlab.css` | 1320 | Page styles. Colours and shared components come from `shared/site.css`. |
+| `esformlab/esformlab.css` | 1326 | Page styles. Colours and shared components come from `shared/site.css`. |
 | `esformlab/v2/` | | The v2 detection: `gait-events.js` (phase picking from tracked poses), `pose-v2.js` (runner tracking and stateless posing), `scan-v2.js` (replaces `autoScanAll`, proxies the detector, relabels poses, hands hints to the metrics), `build-page.js` (keeps the v2 script tags in `index.html` current and checks the page still fits v2), each with a node suite. See `esformlab/v2/README.md`. |
 | `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files). They run the page scripts in a node `vm` with a fake document. |
 
@@ -431,7 +433,7 @@ before you review" (v2: `viewWarnings` and `autoScanAll` in `scan-v2.js`):
 | "Someone else is moving in the <view> clip — check that each <view> frame shows the right runner." | v2: someone overlapped the runner (pose-v2's ambiguous flag) and no pick is on another track |
 | "The side clip shows only one full step the scan could follow — …" (or "no full step"; front/back: "The <view> clip shows only N steps the scan could follow — …") | v2: fewer than two full side contacts, or fewer than three front/back mid-stances |
 | "The scan placed the <phases> frames from the steps around them — check them before you review." | v2: a pick that no pose supported was placed from the surrounding steps |
-| "The scan could not tell the legs apart in the side clip (the far leg looks hidden), so the R foot strike, R toe-off frames may show the left leg — check them before you review." | v2: at least half the side clip's contacts have a twin on the other leg (section 5, "Hidden far leg"); names the flagged leg's foot-strike and toe-off picks made from twinned contacts |
+| "The scan could not tell the legs apart in the side clip (the far leg looks hidden), so the R foot strike, R toe-off frames may show the left leg — check them before you review." | v2: at least half the side clip's contacts have a twin on the other leg, and each leg has at least two twinned contacts (section 5, "Hidden far leg"); names the flagged leg's foot-strike and toe-off picks made from twinned contacts |
 | "Only part of the <view> (N% of frames) video could be loaded — re-exporting as H.264 .mp4 usually fixes this." | a clip's frame coverage is under 90%. Coverage counts only real holes (section 5.1), so a 50 fps clip on a phone, a variable-frame-rate clip or a clip over the stored-frame cap no longer triggers it. |
 
 None of these stops the scan.
@@ -673,7 +675,7 @@ jump pill, or the phone Complete analysis button) opens a prompt, "Use this new
 frame?", with "↻ Analyze this frame" (commits if a pose is found, then leaves) and
 "Keep the previous frame".
 
-Swap L/R (`swapLegs`, `index.html:1000-1112`) means "left and right are the wrong way
+Swap L/R (`swapLegs`, `index.html:1102-1130`) means "left and right are the wrong way
 round in this clip". The page keeps one flag per clip (`eflClipSwapped`, `{side, front,
 back}`), and pressing the button toggles the flag of the clip the open phase belongs
 to:
@@ -1318,18 +1320,22 @@ What a store exposes (`frame-store.js:116-178`):
 and closes an evicted frame 1.5 s later, so callers draw it at once.
 
 Coverage (`coverageOf`, `holeAllowance`, `typicalStep` in `FrameStore._core`,
-`frame-store.js:180-236`) counts only real holes, stretches where the clip has frames
+`frame-store.js:180-283`) counts only real holes, stretches where the clip has frames
 but none was stored. A gap between stored frames is allowed up to
 `0.9 × minInterval + 1.5 × step`: what the keep rule leaves on purpose (a 50 fps clip on
 a phone keeps every other frame; a clip over the frame cap keeps every Nth), plus half
 a step for variable frame rates and timestamp jitter. For each gap, including from 0
 to the first frame and from the last to the end, the missing time is the larger of
 the excess over that allowance and the seek targets given up on inside it, never
-more than the gap. Each given-up target counts the spacing the keep rule would have
-stored there (`keptSpacing`: the mean stored spacing over the last 2 s of the frames
+more than the gap. The given-up targets share the loss (`gaveUpEach`): the clip span
+the seek targets cover, less what the frames they found cover at the spacing the keep
+rule stores (`keptSpacing`: the mean stored spacing over the last 2 s of the frames
 playback presented, so a clip past the frame cap, a 50 fps phone clip or one with
-jittered timestamps is not overcharged), or, when that is unknown, one fill period
-scaled by the share of tried seeks that found a new frame (`gaveUpEach`). Coverage is one minus the missing time over the duration. So
+jittered timestamps is not overcharged). When nothing came from playback the guide is
+instead one fill period scaled by the share of tried seeks that found a new frame.
+Either way a given-up target counts at most one target spacing, since a stretch with
+no frame at all is already a gap. Coverage is one minus the missing time over the
+duration. So
 50 fps phone clips, variable-frame-rate clips (iPhone low-light, 30/60 auto),
 timestamp jitter and clips over the frame cap read 100%, while a stretch the decoder
 never showed, a cut-off end, or a stalled playback whose capped seek fill could fetch
@@ -1436,7 +1442,7 @@ was, with `scanInProgress` left `true` and, on phones, the TF.js scope left open
 Before step 9 the scanning screen stays up with no message; during the card loop
 the review screen is already showing and the remaining cards stay at "pending".
 
-### 5.4 Card analysis (`analyzeCard`, `index.html:2343-2401`)
+### 5.4 Card analysis (`analyzeCard`, `index.html:2362-2431`)
 
 Runs once per detected phase, after the review screen is visible, one at a time in
 card order: `l_foot, r_foot, l_toe, r_toe, mid, mid_front_l, mid_front_r,
@@ -2050,7 +2056,7 @@ angles (7.8), and gates the rules (section 8). The reference-data page uses the 
 test, and there a frame that fails it blocks saving the session until it is re-picked
 (9.2).
 
-`checkLegSwap(key, metrics)` (`index.html:938-966`) compares raw left and right
+`checkLegSwap(key, metrics)` (`index.html:951-979`) compares raw left and right
 angles on the four foot-strike and toe-off phases:
 
 | Phase | Warns when | Message |
