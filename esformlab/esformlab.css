@@ -14,7 +14,11 @@ body{font-family:var(--ui);background:var(--bg);color:var(--text);min-height:100
 
 /* Anomaly banner -- locked users only, sits above the paywall card as an
    incentive. Tone shifts red/orange/green based on detected severity. */
-.anomaly-banner{display:none;align-items:center;gap:16px;padding:20px 24px;margin:0 0 18px;border-radius:12px;animation:ab-glow-pulse 2.4s ease-in-out infinite}
+/* Three pulses, then still: an endless box-shadow animation repaints the page on every
+   frame, which is slow under the blurred backdrop of an open dialog (paused there too). */
+.anomaly-banner{display:none;align-items:center;gap:16px;padding:20px 24px;margin:0 0 18px;border-radius:12px;animation:ab-glow-pulse 2.4s ease-in-out 3}
+body.compare-open .anomaly-banner,body.expand-open .anomaly-banner{animation-play-state:paused}
+body:has(.my-analyses-overlay.open) .anomaly-banner{animation-play-state:paused}
 .anomaly-banner.alert{background:linear-gradient(135deg,rgba(245,80,80,.22),rgba(245,166,35,.10));border:2px solid rgba(245,80,80,.5);border-left:6px solid var(--bad);box-shadow:0 0 0 1px rgba(245,80,80,.2),0 10px 32px rgba(245,80,80,.18)}
 .anomaly-banner.warn{background:linear-gradient(135deg,rgba(245,166,35,.20),rgba(245,166,35,.06));border:2px solid rgba(245,166,35,.55);border-left:6px solid var(--warn);box-shadow:0 0 0 1px rgba(245,166,35,.18),0 10px 32px rgba(245,166,35,.14)}
 .anomaly-banner.clear{background:linear-gradient(135deg,rgba(34,199,138,.16),rgba(0,229,200,.06));border:2px solid rgba(34,199,138,.45);border-left:6px solid var(--good);box-shadow:0 0 0 1px rgba(34,199,138,.18),0 10px 30px rgba(34,199,138,.12);animation:none}
