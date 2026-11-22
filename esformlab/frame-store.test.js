@@ -131,7 +131,10 @@ ok('kept spacing: under 8 intervals is unknown', C.keptSpacing(gapsOf(cfr(30, 0.
 console.log('gaveUpEach');
 // targets as far apart as the kept frames: each given-up one is one frame lost (the count rule)
 near('given up: targets at the kept spacing, each one counts a full target spacing', C.gaveUpEach({ ok: 150, dup: 0, gaveUp: 150 }, 1 / 30, 1 / 30), 1 / 30, 1e-9);
-near('given up: dups (no new frame) count toward the span', C.gaveUpEach({ ok: 100, dup: 50, gaveUp: 150 }, 1 / 30, 1 / 30), (50 + 150) / 30 / 150, 1e-9);
+// dups at the kept spacing mean no frame there, which the gap rule already counts: a given-up
+// target never counts more than one target spacing
+near('given up: dups never make a given-up target count more than one target spacing', C.gaveUpEach({ ok: 100, dup: 50, gaveUp: 150 }, 1 / 30, 1 / 30), 1 / 30, 1e-9);
+near('given up: dups toward a span closer than the kept frames still count', C.gaveUpEach({ ok: 100, dup: 50, gaveUp: 150 }, 1 / 45, 1 / 30), ((100 + 50 + 150) / 45 - 100 / 30) / 150, 1e-9);
 // desktop 60 fps, 20 s: 450 targets 1/45 s apart after a stall at 10 s, 300 sought, every one a
 // new frame: 300 frames 1/30 s apart is all the keep rule would store there, nothing is lost
 ok('given up: targets closer than the kept frames, found frames at the kept spacing: nothing lost', C.gaveUpEach({ ok: 300, dup: 0, gaveUp: 150 }, 1 / 45, 1 / 30) < 0.001 / 150);

@@ -94,7 +94,7 @@ There is no lint, typecheck or build. Page behaviour in a browser is not
 covered by any test: say what you checked and how, or that you could not.
 
 Baseline (2026-11-21, without `npm install` in functions/): all green. 267, 17, 40,
-56, 830, 140, 64, 533, 116, 61, 184, 777, 283, 186, 259, 116, 212, 112 and 170 checks,
+56, 830, 140, 64, 533, 116, 61, 184, 777, 283, 186, 259, 117, 212, 112 and 170 checks,
 in that order. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,

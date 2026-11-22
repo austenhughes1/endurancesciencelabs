@@ -266,7 +266,10 @@ var FrameStore = (function () {
   // closer than the frames show the same frame twice. Only when the kept spacing is unknown
   // (keptStep 0: nothing came from playback) is the tried seeks' hit rate (ok / (ok + dup)) the
   // guide, and each given-up target counts fillPeriod x hit (none when every tried one showed a
-  // stored frame). When unit = fillPeriod the two agree.
+  // stored frame). Either way a given-up target counts at most one target spacing: dups at or
+  // wider than the kept spacing mean the clip has no frame there (a video track that ends before
+  // the container, a frame rate that drops after a stall), and coverageOf's gap rule already
+  // counts that stretch.
   // seeks: {ok, dup, gaveUp} counts of real targets; fillPeriod: target spacing (s); keptStep: the
   // spacing the keep rule stores (s; 0 = unknown). -> s (0 when nothing was given up).
   function gaveUpEach(seeks, fillPeriod, keptStep) {
@@ -275,7 +278,7 @@ var FrameStore = (function () {
     if (!(keptStep > 0)) return fillPeriod * (ok + dup ? ok / (ok + dup) : 1);
     var unit = Math.max(keptStep, fillPeriod);
     var lost = (ok + dup + gu) * fillPeriod - ok * unit;
-    return lost > 0 ? lost / gu : 0;
+    return lost > 0 ? Math.min(fillPeriod, lost / gu) : 0;
   }
 
   // ── Extraction ────────────────────────────────────────────────────────
