@@ -145,7 +145,7 @@
           <div class="video-tip-item"><span class="vt-icon">&#127912;</span><span><strong>Use a uniform background that contrasts with your clothing.</strong> The pose model works by identifying your body against the background. If your clothes blend into the background (e.g., dark clothes on a dark track, or grey clothes against concrete), detection will suffer. A turf field, a plain wall, or any backdrop that is a clearly different color from what you are wearing will give much better results.</span></div>
           <div class="video-tip-item"><span class="vt-icon">&#9728;</span><span><strong>Avoid very bright or very dark lighting.</strong> Overexposed (washed out) or underexposed (too dark) video makes it harder for the model to distinguish your body from the background. Even, natural lighting works best. Avoid filming directly into the sun or in deep shadow.</span></div>
         </div>
-        <div class="video-tips-note">Your videos stay on your device: the scan runs in your browser. Saving a session stores its results (measurements and findings, no video) under your account. The PDF report sends the phase frames to our server to build it; they are not kept.</div>
+        <div class="video-tips-note">Your videos stay on your device: the scan runs in your browser. Saving a session stores its results (measurements and findings, no video) under your account. The PDF report sends the phase frames to our server to build it; our server does not keep them. If you go to checkout during an analysis, this browser keeps that session’s frames for its PDF for up to 30 days; signing out on this page removes them.</div>
       </div>
 
       <input type="file" id="file-input-side" accept="video/*" class="esl-sr-only" tabindex="-1" aria-hidden="true">
@@ -316,7 +316,7 @@
     <!-- Paywall card: shown while user has no active 90-day pass -->
     <div id="paywall-card" class="paywall-card" style="display:none">
       <div class="pw-title">Unlock your full report</div>
-      <div class="pw-sub">See every detected issue with coaching cues and download the PDF report, including your bell-curve placement against elite reference data. One pass covers as many videos as you want for 90 days — film, drill, refilm, iterate.</div>
+      <div class="pw-sub">See every detected issue with coaching cues and download the PDF report, including your bell-curve placement against the reference ranges. One pass covers as many videos as you want for 90 days — film, drill, refilm, iterate.</div>
       <div class="pw-price">$90</div>
       <div class="pw-price-sub">90-DAY PASS &middot; UNLIMITED ANALYSES</div>
       <div class="pw-value-note">
@@ -416,7 +416,7 @@
   <div class="summary" id="summary-section" style="display:none">
     <h2 class="summary-title" id="summary-title">Side view measurements</h2>
     <div class="ref-note">
-      <strong>A note about these reference ranges:</strong> The ranges below are based on data from elite-level marathoners. Very few recreational runners will match these ranges across every metric, and that is completely normal. A value outside the elite range does not mean something is wrong or needs to be changed. Running mechanics are highly individual, and what matters most is efficiency and comfort within your own body. This data is provided for informational context only — not as a target to chase or a diagnosis of a problem.
+      <strong>A note about these reference ranges:</strong> The ranges below come from elite-level marathoners where there is enough data, and from a default range where there is not. Very few recreational runners will match these ranges across every metric, and that is completely normal. A value outside the range does not mean something is wrong or needs to be changed. Running mechanics are highly individual, and what matters most is efficiency and comfort within your own body. This data is provided for informational context only — not as a target to chase or a diagnosis of a problem.
     </div>
 
     <div class="summary-sub">Angles are in degrees and are compared to elite reference ranges, or to a default range where there is not enough elite data yet. Only the angles relevant for each gait phase are shown — a dash indicates the metric is not applicable for that phase. <span id="summary-click-hint" class="screen-only">Click any column header to open and re-examine that phase.</span></div>
@@ -507,7 +507,7 @@
           <div class="ep-stale-note" id="ep-stale-note" role="status" hidden></div>
           <div class="scrub-actions-row">
             <button class="re-btn" id="ep-re-btn" onclick="epReanalyze()">&#8635; Analyze this frame</button>
-            <button class="swap-btn" id="ep-swap-btn" onclick="swapLegs()" aria-pressed="false" title="Left and right on the wrong legs? Swap them on every frame of this clip; the left and right cards trade frames.">&#8644; Swap L/R</button>
+            <button class="swap-btn" id="ep-swap-btn" onclick="swapLegs()" title="Left and right on the wrong legs on every card of this clip? Swap them on every frame of it; the left and right cards trade frames.">&#8644; Swap L/R</button>
             <button class="step-btn step-btn-clear" onclick="clearOverlay()" title="Clear skeleton overlay" style="margin-left:auto">✕ Clear overlay</button>
           </div>
           <div class="scrub-nav">
@@ -687,6 +687,15 @@
 // ==============================================================
 //  Universal nav + sign-in gate (shared/site.js)
 // ==============================================================
+// The phone menu's own extras (My Sessions, New analysis) close the menu before they act, or it
+// stays open on top of what they open. The same steps as site.js's setMenu(host, false).
+function eflCloseNavMenu(){
+  var nav = document.getElementById('esfl-nav');
+  if(!nav || !nav.classList.contains('menu-open')) return;
+  nav.classList.remove('menu-open');
+  var t = nav.querySelector('[data-eslabs-nav-toggle]');
+  if(t) t.setAttribute('aria-expanded', 'false');
+}
 esLabs.mountNav('#esfl-nav', {
   active: 'esformlab',
   extrasHtml: ''
@@ -695,8 +704,8 @@ esLabs.mountNav('#esfl-nav', {
     + '<button class="btn-ghost" id="btn-my-analyses" onclick="openMyAnalyses()" style="display:none">My Sessions</button>'
     + '<button class="btn-ghost" id="btn-new-analysis" onclick="startNewSession()">&#8617; New analysis</button>',
   mobileExtrasHtml: ''
-    + '<button class="nav-mobile-action" id="nav-mobile-my-analyses" onclick="openMyAnalyses()" style="display:none">My Sessions</button>'
-    + '<button class="nav-mobile-action" id="nav-mobile-new-analysis" onclick="startNewSession()">New analysis</button>',
+    + '<button class="nav-mobile-action" id="nav-mobile-my-analyses" onclick="eflCloseNavMenu();openMyAnalyses()" style="display:none">My Sessions</button>'
+    + '<button class="nav-mobile-action" id="nav-mobile-new-analysis" onclick="eflCloseNavMenu();startNewSession()">New analysis</button>',
   // Hamburger up to 1140px: the page extras don't fit beside the links below that.
   collapse: 'wide',
   onRender: function (nav, user) {
@@ -714,11 +723,11 @@ var esflGate = esLabs.mountAuthGate('#esfl-gate', {
     { strong: 'Upload & scan, free', span: '— pose detection runs on your videos at no cost, every gait phase scanned' },
     { strong: 'Gender-specific reference data', span: '— your angles are graded against runners of the same gender, so the ranges and severity scores are tailored to your body, not averaged across everyone' },
     { strong: 'Save your sessions', span: '— come back any time and pick up where you left off' },
-    { strong: 'Your videos stay on your device', span: '— pose detection runs in your browser. Only the PDF report sends the phase frames to our server, and they are not kept' }
+    { strong: 'Your videos stay on your device', span: '— pose detection runs in your browser. Only the PDF report sends the phase frames to our server, which does not keep them' }
   ],
   microcopy: '<strong>Free to try</strong> · No card to start · 1-tap signup',
   emailDefault: 'signup',
-  foot: 'The full running form report — every detected issue with coaching cues, plus the PDF with your bell-curve placement vs elite reference data — unlocks with a one-time 90-day pass. No subscription.'
+  foot: 'The full running form report — every detected issue with coaching cues, plus the PDF with your bell-curve placement against the reference ranges — unlocks with a one-time 90-day pass. No subscription.'
     + '<div style="border-top:none;padding-top:8px;margin-top:10px"><strong style="color:var(--warn-ink)">&#9888; Not medical advice.</strong> esFormLab is provided for educational and informational purposes only. Consult a qualified healthcare professional before changing your training based on these results.</div>'
 });
 
@@ -935,6 +944,10 @@ function renderSideViewWarning(key){
 // -- Leg swap detection --
 // For L/R phases, check if the angles suggest the wrong leg was captured.
 // Returns null if OK, or a warning string if swapped.
+// It compares this one frame's labelled legs with its card, so it fires on a wrong pick or a
+// one-frame label flip, never on a clip whose labels are reversed throughout (the picks follow
+// the labels there). The fix is another frame, not Swap L/R: Swap moves this frame to the twin
+// card, where the same check flags it again. So the messages never point at Swap.
 function checkLegSwap(key, m) {
   if(!m) return null;
 
@@ -943,23 +956,23 @@ function checkLegSwap(key, m) {
     // Proxy: left foot offset should be more positive/forward than right (or at least similar).
     // More reliable: left knee should be more extended (larger angle) than right at contact.
     if(m.lKnee != null && m.rKnee != null && m.rKnee > m.lKnee + 20) {
-      return 'This looks like a right foot strike, not left. The right knee is more extended than the left, which usually means the right foot is the one contacting the ground. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the left foot hits.';
+      return 'This looks like a right foot strike, not left. The right knee is more extended than the left, which usually means the right foot is the one contacting the ground. Step to the moment the left foot hits and press \u21bb Analyze this frame; if this is that moment, try a frame either side.';
     }
   }
   if(key === 'r_foot') {
     if(m.lKnee != null && m.rKnee != null && m.lKnee > m.rKnee + 20) {
-      return 'This looks like a left foot strike, not right. The left knee is more extended than the right. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the right foot hits.';
+      return 'This looks like a left foot strike, not right. The left knee is more extended than the right. Step to the moment the right foot hits and press \u21bb Analyze this frame; if this is that moment, try a frame either side.';
     }
   }
   if(key === 'l_toe') {
     // At L toe-off, left hip should be more extended (larger angle) than right.
     if(m.lHip != null && m.rHip != null && m.rHip > m.lHip + 15) {
-      return 'This looks like a right-side toe-off, not left. The right hip is more extended than the left, which means the right leg is pushing off. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the left foot leaves the ground.';
+      return 'This looks like a right-side toe-off, not left. The right hip is more extended than the left, which means the right leg is pushing off. Step to the moment the left foot leaves the ground and press \u21bb Analyze this frame; if this is that moment, try a frame either side.';
     }
   }
   if(key === 'r_toe') {
     if(m.lHip != null && m.rHip != null && m.lHip > m.rHip + 15) {
-      return 'This looks like a left-side toe-off, not right. The left hip is more extended than the right. If the overlay colours are on the wrong legs, press \u21c4 Swap L/R (it swaps left and right for the whole clip); otherwise step to the moment the right foot leaves the ground.';
+      return 'This looks like a left-side toe-off, not right. The left hip is more extended than the right. Step to the moment the right foot leaves the ground and press \u21bb Analyze this frame; if this is that moment, try a frame either side.';
     }
   }
   return null;
@@ -1076,18 +1089,24 @@ function eflMeasurePhase(key){
   }
 }
 
-// The Swap L/R button says whether the inspected clip is swapped.
+// The Swap L/R button says whether the inspected clip is swapped. Its label names what a press
+// does (Swap / Undo), so it is a plain button, not an aria-pressed toggle (whose label must not change).
 function eflSyncSwapBtn(key){
   var b = document.getElementById('ep-swap-btn'); if(!b) return;
   var on = !!eflClipSwapped[getVideoKeyForPhase(key)];
-  b.setAttribute('aria-pressed', String(on));
   b.innerHTML = on ? '&#8644; Undo L/R swap' : '&#8644; Swap L/R';
   b.title = on ? 'Left and right are swapped on every frame of this clip. Press to put them back.'
-    : 'Left and right on the wrong legs? Swap them on every frame of this clip; the left and right cards trade frames.';
+    : 'Left and right on the wrong legs on every card of this clip? Swap them on every frame of it; the left and right cards trade frames.';
 }
 
 function swapLegs(){
   if(epAnalyzing) return; // an Analyze in flight would land on a card whose frame moved
+  // The same holds for the scan's card pass (autoScanAll, v1 and v2, analyzes the cards one by
+  // one with scanInProgress still set): it would write one frame's pose under its twin's time.
+  if(scanInProgress){
+    if(window.esLabs && esLabs.toast) esLabs.toast('The cards are still being analyzed. Try again when they are done.');
+    return;
+  }
   var key = expandKey, ph = phases[key];
   if(!ph || !ph.kps || ph.noPose) return;
   var vKey = getVideoKeyForPhase(key);
@@ -2361,9 +2380,20 @@ async function analyzeCard(key){
     if(badge){badge.className='pc-badge manual';badge.textContent='no pose';}if(loading)loading.classList.remove('show');
     // UI-only flag (never saved): ph.detected / ph.kps stay as they were.
     ph.noPose = true;
+    // Readings this card held from an earlier pose (say an Analyze in the inspector while the
+    // scan's card pass ran) are not this frame's: drop them, so the summary, the front/back
+    // table, the analyzed count and the PDF leave the card out, as the checks do.
+    var npHad = !!(ph.metrics || ph.frontBackMetrics);
+    ph.metrics = null; ph.frontBackMetrics = null; ph.legSwapWarning = null;
     var npCard=document.getElementById('card-'+key);
     if(npCard){ npCard.classList.add('undetected'); var npHint=npCard.querySelector('.pc-expand-hint'); if(npHint){ npHint.textContent='Pose not found \u2014 open to pick another frame'; npHint.classList.add('pc-hint-warn'); } }
     eflCardLabel(key);
+    if(npHad){
+      var npMini=document.getElementById('metrics-mini-'+key); if(npMini) npMini.innerHTML='';
+      var npWarn=document.getElementById('leg-swap-'+key); if(npWarn) npWarn.style.display='none';
+      if(!isFrontBack) eflRefreshSummary();
+      checkAllAnalyzed();
+    }
     eflRefreshIssues(); // the checks skip a phase with no pose
     eflAnalysisChanged();
     return;
@@ -3424,7 +3454,7 @@ function renderExpandMetricsFrontBack(fbm) {
   html += '<div class="ep-metric-block">';
   html += '<div class="ep-ml" style="margin-bottom:6px"><div class="ep-dot" style="background:var(--purple)"></div><strong>Hip drop' + stanceLabel + '</strong></div>';
   var hipDropRefNote = fbm.hipDropRef === 'tilt-corrected' ? ' Measured against level, with the camera\u2019s tilt taken out.'
-    : fbm.hipDropRef === 'trunk' ? ' On this frame it is measured against the trunk (the camera\u2019s tilt could not be estimated), so a sideways lean adds to it.' : '';
+    : fbm.hipDropRef === 'trunk' ? ' On this frame it is measured against the trunk, so a sideways lean adds to it.' : '';
   html += '<div class="ep-metric-bio">How far the pelvis drops on the swing-leg side during single-leg stance, a sign of glute medius control.'+hipDropRefNote+(isFront?'':eflNoFront?' With no front clip, hip drop is measured from this back view.':' This back view is used to confirm hip drop findings from the front view.')+'</div>';
   html += '<div class="ep-metric-measured">Value: <span class="ep-mv">'+(fbm.hipDropDeg!==null?fbm.hipDropDeg.toFixed(1)+'\u00b0':'--')+'</span>';
   if(fbm.hipDrop!==null) html += ' — <span style="color:var(--muted2)">'+(fbm.hipDrop>0?'Left hip lower':'Right hip lower')+'</span>';
@@ -3507,7 +3537,8 @@ async function capturePhaseImages() {
       var cx = cv.getContext('2d');
       cx.scale(scale, scale);                            // draw in pose coords, downscale via transform
       if (!(await drawVideoFrame(vidEl, ph.t, cx, vw, vh))) continue;
-      drawPose(cx, ph.kps, vw, vh, {view: getVideoKeyForPhase(key)}); // skeleton (+ angles on a side view)
+      // skeleton (+ angles on a side view); none on a frame with no pose, as on its card
+      if (!ph.noPose) drawPose(cx, ph.kps, vw, vh, {view: getVideoKeyForPhase(key)});
       out[key] = cv.toDataURL('image/jpeg', JPEG_Q);
     } catch (e) { /* skip this phase's image on any capture/seek error */ }
   }
@@ -3516,13 +3547,15 @@ async function capturePhaseImages() {
 
 // The phases part of the PDF request: each phase's metrics (a saved session's front/back
 // readings live only in frontBackMetrics), and for a side phase whether its frame is a side
-// view (sideView false: the PDF does not grade or show its side metrics, as on screen).
+// view (sideView false: the PDF does not grade or show its side metrics, as on screen). A
+// phase whose frame has no pose (noPose) sends nothing, as the page's checks skip it.
 function eflPhasePayload(phs){
   var out = {};
   Object.keys(phs || {}).forEach(function(pk) {
     var p = phs[pk];
-    if (p && p.metrics) out[pk] = { metrics: p.metrics };
-    else if (p && p.frontBackMetrics) out[pk] = { frontBackMetrics: p.frontBackMetrics };
+    if (!p || p.noPose) return;
+    if (p.metrics) out[pk] = { metrics: p.metrics };
+    else if (p.frontBackMetrics) out[pk] = { frontBackMetrics: p.frontBackMetrics };
     else return;
     if (getVideoKeyForPhase(pk) === 'side' && typeof p.sideView === 'boolean') out[pk].sideView = p.sideView;
   });
@@ -3581,7 +3614,8 @@ async function downloadReport() {
       images: phaseImages,
       sessionName: athleteName,
       sessionDate: sessionDate,
-      noFront: eflNoFront === true   // no front clip: the PDF leaves out arms crossing and the front columns
+      noFront: eflNoFront === true,  // no front clip: the PDF leaves out arms crossing and the front columns
+      tzOffsetMin: new Date().getTimezoneOffset() // "Generated" on the cover is the user's local date
     });
 
     var data = res && res.data ? res.data : {};

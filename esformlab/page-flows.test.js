@@ -39,6 +39,7 @@ var els = {};
 function el(id) {
   if (!els[id]) els[id] = { id: id, textContent: '', innerHTML: '', style: {}, hidden: false, disabled: false, attrs: {},
     setAttribute: function (k, v) { this.attrs[k] = String(v); }, getAttribute: function (k) { return this.attrs[k]; },
+    querySelector: function () { return null; },
     classList: { _s: {}, add: function (c) { this._s[c] = 1; }, remove: function (c) { delete this._s[c]; },
       toggle: function (c, on) { if (on === undefined) on = !this._s[c]; if (on) this._s[c] = 1; else delete this._s[c]; return on; },
       contains: function (c) { return !!this._s[c]; } } };
@@ -236,7 +237,7 @@ function swapChecks() {
   ctx.phases.r_foot.kps = ctx.eflRelabelLR(strikePose(30)); ctx.phases.r_foot.detected = true; ctx.phases.r_foot.metrics = {}; ctx.phases.r_foot.t = 1.4;
   ctx.phases.mid_back_l.kps = frontPose(); ctx.phases.mid_back_l.detected = true; ctx.phases.mid_back_l.metrics = {}; ctx.phases.mid_back_l.t = 3;
   var backBefore = JSON.stringify(ctx.phases.mid_back_l);
-  run('expandKey = "l_foot"; epAnalyzing = false;');
+  run('expandKey = "l_foot"; epAnalyzing = false; scanInProgress = false;');
   ctx.swapLegs();
   eq('swap: the side clip is marked swapped', run('eflClipSwapped'), { side: true, front: false, back: false });
   eq('swap: the L card\'s frame moved to R foot strike', [ctx.phases.r_foot.t, ctx.phases.l_foot.t], [1.0, 1.4]);
@@ -259,6 +260,13 @@ function swapChecks() {
   ctx.swapLegs();
   eq('swap: ignored while Analyze runs', [log, run('eflClipSwapped.side')], [[], false]);
   run('epAnalyzing = false;');
+  // The scan's card pass (autoScanAll) analyzes the cards one by one after they are clickable;
+  // a Swap then would land one frame's pose under its twin's time.
+  log.length = 0; run('scanInProgress = true; expandKey = "l_foot";');
+  ctx.swapLegs();
+  eq('swap: ignored while the scan still analyzes the cards', [log, run('eflClipSwapped.side'), ctx.phases.l_foot.t, ctx.phases.r_foot.t], [[], false, 1.0, 1.4]);
+  ok('swap: ...and says why', /still being analyzed/.test(toasts[toasts.length - 1]), toasts[toasts.length - 1]);
+  run('scanInProgress = false;');
   ctx.phases.l_foot.noPose = true; log.length = 0;
   ctx.swapLegs();
   eq('swap: nothing to swap on a card with no pose', log, []);
@@ -271,8 +279,42 @@ function swapChecks() {
     ok('swap: ' + f + ' clears it', body(f).indexOf('eflResetClipSwap()') !== -1);
   });
   ok('swap: the inspector shows the clip\'s state', body('openExpand').indexOf('eflSyncSwapBtn(key)') !== -1);
-  ok('swap: the button explains what it does', /id="ep-swap-btn"[^>]*title="Left and right on the wrong legs\? Swap them on every frame of this clip/.test(SRC));
+  load(['eflSyncSwapBtn']);
+  ctx.eflResetClipSwap();
+  var sb = el('ep-swap-btn');
+  ctx.eflSyncSwapBtn('l_foot'); var offLabel = sb.innerHTML;
+  run('eflClipSwapped.side = true;'); ctx.eflSyncSwapBtn('l_foot');
+  eq('swap button: the label says what a press does', [offLabel, sb.innerHTML], ['&#8644; Swap L/R', '&#8644; Undo L/R swap']);
+  eq('swap button: a plain button, no aria-pressed beside its changing label', [sb.attrs['aria-pressed'], /id="ep-swap-btn"[^>]*aria-pressed/.test(SRC)], [undefined, false]);
+  ctx.eflResetClipSwap();
+  ok('swap: the button explains what it does', /id="ep-swap-btn"[^>]*title="Left and right on the wrong legs on every card of this clip\? Swap them on every frame of it/.test(SRC));
+  ok('swap: ...and says the same once the inspector syncs it', body('eflSyncSwapBtn').indexOf('Left and right on the wrong legs on every card of this clip? Swap them on every frame of it') !== -1);
   delete ctx.esLabs;
+}
+
+// ── 3b. the wrong-leg warning: a one-frame check, so it never sends people to Swap L/R ──
+function legSwapChecks() {
+  load(['checkLegSwap']);
+  var msgs = [ctx.checkLegSwap('l_foot', { lKnee: 120, rKnee: 170 }), ctx.checkLegSwap('r_foot', { lKnee: 170, rKnee: 120 }),
+    ctx.checkLegSwap('l_toe', { lHip: 140, rHip: 170 }), ctx.checkLegSwap('r_toe', { lHip: 170, rHip: 140 })];
+  ok('wrong leg: all four warnings fire (made-up angles)', msgs.every(function (m) { return typeof m === 'string' && m.length > 0; }), msgs);
+  eq('wrong leg: no warning points at Swap L/R', msgs.filter(function (m) { return /swap/i.test(m || ''); }), []);
+  ok('wrong leg: each says to step to the moment and Analyze', msgs.every(function (m) { return /Step to the moment/.test(m) && /Analyze this frame/.test(m); }), msgs);
+  eq('wrong leg: quiet when the angles agree, on other phases, and with no metrics',
+    [ctx.checkLegSwap('l_foot', { lKnee: 170, rKnee: 120 }), ctx.checkLegSwap('mid', { lKnee: 100, rKnee: 170 }), ctx.checkLegSwap('l_foot', null)], [null, null, null]);
+  // Why: Swap moves the frame to the twin card with its labels reversed, and the check gives the
+  // same answer there, so pressing it never clears a warning. Made-up poses, seeded.
+  var seed = 12345;
+  function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+  var pairs = [['l_foot', 'r_foot'], ['r_foot', 'l_foot'], ['l_toe', 'r_toe'], ['r_toe', 'l_toe']];
+  var fired = 0, same = 0, n = 0;
+  for (var i = 0; i < 300; i++) {
+    var p = strikePose().map(function (k) { return kp(k.x + (rnd() - 0.5) * 140, k.y + (rnd() - 0.5) * 140, k.name); });
+    var m = ctx.computeMetrics(p), mr = ctx.computeMetrics(ctx.eflRelabelLR(p));
+    pairs.forEach(function (pr) { n++; var a = !!ctx.checkLegSwap(pr[0], m), b = !!ctx.checkLegSwap(pr[1], mr); if (a) fired++; if (a === b) same++; });
+  }
+  ok('wrong leg: the made-up poses fire it sometimes', fired > 20, fired);
+  eq('wrong leg: a frame warned on one card is warned again on its twin after Swap', same, n);
 }
 
 // ── 4. v1 scan: the wrong-view warning from most poses, not the first ──
@@ -310,6 +352,14 @@ async function pdfChecks() {
     mid_back_r: { frontBackMetrics: { hipDropDeg: 2 } }
   });
   ok('payload: downloadReport sends it', /phasePayload = eflPhasePayload\(phases\)/.test(body('downloadReport')) && /phases: phasePayload/.test(body('downloadReport')));
+  eq('payload: a phase whose frame has no pose sends nothing, readings or not (the checks skip it)', ctx.eflPhasePayload({
+    r_foot: { metrics: { leadFoot: 0.6 }, sideView: true, noPose: true },
+    mid_back_l: { metrics: { hipDropDeg: 4 }, frontBackMetrics: { hipDropDeg: 4 }, noPose: true },
+    mid_back_r: { frontBackMetrics: { hipDropDeg: 2 }, noPose: true },
+    mid: { metrics: { trunk: 4 }, sideView: true, noPose: false }
+  }), { mid: { metrics: { trunk: 4 }, sideView: true } });
+  ok('payload: downloadReport sends the timezone offset (the cover\'s "Generated" is the local date)',
+    /tzOffsetMin: new Date\(\)\.getTimezoneOffset\(\)/.test(body('downloadReport')));
 
   var JPG = 'data:image/jpeg;base64,AAAA';
   var drawn = [];
@@ -332,6 +382,12 @@ async function pdfChecks() {
   eq('kept frames: a saved view never draws the live analysis\'s clips', [await ctx.capturePhaseImages(), drawn], [{ l_foot: JPG }, []]);
   run('isViewingSaved = false; currentSavedId = null; phases.l_foot.kps = [{x:1,y:1,score:1}];');
   eq('live: a loaded clip is drawn as before', [await ctx.capturePhaseImages(), drawn], [{ l_foot: 'data:image/jpeg;base64,LIVE' }, [1]]);
+  var skeletons = 0; ctx.drawPose = function () { skeletons++; };
+  drawn.length = 0;
+  await ctx.capturePhaseImages();
+  eq('live: a frame with a pose gets its skeleton', [drawn, skeletons], [[1], 1]);
+  run('phases.l_foot.noPose = true;'); drawn.length = 0; skeletons = 0;
+  eq('live: a frame with no pose is drawn without one, as on its card', [await ctx.capturePhaseImages(), drawn, skeletons], [{ l_foot: 'data:image/jpeg;base64,LIVE' }, [1], 0]);
   delete ctx.eflSavedFrameImages;
 }
 
@@ -340,13 +396,18 @@ function copyChecks() {
   var text = SRC.replace(/\s+/g, ' ');
   [/nothing is uploaded/i, /stored anywhere/i, /no data uploaded/i, /100% private/i, /randomness/i, /second (or third )?pass/i,
     /fixed number of samples/i, /Analyze<\/strong> again/, /re-analy[sz]e if not/i, /Side view required for angle analysis/,
-    /Contralateral pelvis drop/].forEach(function (re) {
+    /Contralateral pelvis drop/, /they are not kept/, /elite reference data/, /based on data from elite-level marathoners/,
+    /outside the elite range/, /tilt could not be estimated/].forEach(function (re) {
     ok('copy: no "' + re.source + '"', !re.test(text), (text.match(re) || [])[0]);
   });
   ['your videos stay on your device',
     'Saving a session stores its results (measurements and findings, no video) under your account.',
-    'The PDF report sends the phase frames to our server to build it; they are not kept.',
-    'Only the PDF report sends the phase frames to our server, and they are not kept',
+    'The PDF report sends the phase frames to our server to build it; our server does not keep them.',
+    'If you go to checkout during an analysis, this browser keeps that session\u2019s frames for its PDF for up to 30 days; signing out on this page removes them.',
+    'Only the PDF report sends the phase frames to our server, which does not keep them',
+    'The ranges below come from elite-level marathoners where there is enough data, and from a default range where there is not.',
+    'bell-curve placement against the reference ranges',
+    'On this frame it is measured against the trunk, so a sideways lean adds to it.',
     'Analyzing the same frame again gives the same result.',
     'the same frame always gives the same pose',
     'and the scan then poses every frame, so longer clips take longer to scan.',
@@ -356,6 +417,97 @@ function copyChecks() {
     ok('copy: says "' + s + '"', text.indexOf(s) !== -1);
   });
   ok('copy: never suggests slow motion', !/slow[- ]?mo(tion)?\b/i.test(text.replace(/<!--[\s\S]*?-->/g, '')));
+  // The kept-frames line matches the store's limits (saved-analyses.js).
+  var saved = fs.readFileSync(path.join(__dirname, 'saved-analyses.js'), 'utf8');
+  ok('copy: 30 days is the frame store\'s limit', /EFL_SNAP_MAX_AGE_MS = 30 \* 24 \* 3600 \* 1000/.test(saved));
+  ok('copy: a sign-out on this page clears the frames', /eflSnapClearAll\(\)/.test(fs.readFileSync(path.join(__dirname, 'auth-paywall.js'), 'utf8')));
+}
+
+// ── 6b. the phone menu closes before its extras act ──
+function navChecks() {
+  load(['eflCloseNavMenu']);
+  var nav = el('esfl-nav'), tog = { attrs: {}, setAttribute: function (k, v) { this.attrs[k] = String(v); } };
+  nav.querySelector = function (sel) { return sel === '[data-eslabs-nav-toggle]' ? tog : null; };
+  nav.classList.add('menu-open'); tog.attrs['aria-expanded'] = 'true';
+  ctx.eflCloseNavMenu();
+  eq('phone menu: closed, and the toggle says so', [nav.classList.contains('menu-open'), tog.attrs['aria-expanded']], [false, 'false']);
+  tog.attrs['aria-expanded'] = 'x';
+  ctx.eflCloseNavMenu();
+  eq('phone menu: a closed menu is left alone', tog.attrs['aria-expanded'], 'x');
+  ['nav-mobile-my-analyses', 'nav-mobile-new-analysis'].forEach(function (id) {
+    ok('phone menu: ' + id + ' closes the menu before it acts', new RegExp('id="' + id + '" onclick="eflCloseNavMenu\\(\\);').test(SRC));
+  });
+}
+
+// ── 8. a card whose frame has no pose: no readings anywhere ──
+async function noPoseChecks() {
+  load(['getVideoKeyForPhase', 'analyzeCard', 'eflPhasePayload']);
+  var calls = [];
+  ['eflCardLabel', 'eflRefreshIssues', 'eflAnalysisChanged', 'eflRefreshSummary', 'checkAllAnalyzed'].forEach(function (f) { ctx[f] = function () { calls.push(f); }; });
+  ctx.detector = { estimatePoses: function () { return Promise.resolve([]); } };
+  ctx.getVideoElForPhase = function () { return { videoWidth: 640, videoHeight: 360 }; };
+  ctx.getVideoFrame = function () { return Promise.resolve(null); };
+  ['l_foot', 'mid_back_r', 'mid'].forEach(function (k) { el('canvas-' + k).getContext = function () { return { drawImage: function () {} }; }; });
+  el('metrics-mini-l_foot').innerHTML = '<span>old</span>';
+  run('phases = {l_foot: {t: 1, detected: true, kps: [], metrics: {leadFoot: 0.6, lKnee: 120, rKnee: 170}, sideView: true, legSwapWarning: "x"},' +
+    ' mid_back_r: {t: 2, detected: true, kps: [], metrics: {hipDropDeg: 4}, frontBackMetrics: {hipDropDeg: 4}, sideView: false},' +
+    ' mid: {t: 3, detected: true, kps: [], metrics: null}};');
+  await ctx.analyzeCard('l_foot');
+  var ph = run('phases.l_foot');
+  eq('no pose: the card\'s old readings go', [ph.noPose, ph.metrics, ph.frontBackMetrics, ph.legSwapWarning], [true, null, null, null]);
+  eq('no pose: ...its frame stays', [ph.t, ph.detected], [1, true]);
+  eq('no pose: ...and its mini metrics', el('metrics-mini-l_foot').innerHTML, '');
+  eq('no pose: summary, Complete bar and report redone', calls, ['eflCardLabel', 'eflRefreshSummary', 'checkAllAnalyzed', 'eflRefreshIssues', 'eflAnalysisChanged']);
+  calls.length = 0;
+  await ctx.analyzeCard('mid_back_r');
+  eq('no pose: a back card drops its readings too (no side summary to redo)',
+    [run('phases.mid_back_r.metrics'), run('phases.mid_back_r.frontBackMetrics'), calls], [null, null, ['eflCardLabel', 'checkAllAnalyzed', 'eflRefreshIssues', 'eflAnalysisChanged']]);
+  calls.length = 0;
+  await ctx.analyzeCard('mid');
+  eq('no pose: a card with no readings yet: as before', [run('phases.mid.noPose'), calls], [true, ['eflCardLabel', 'eflRefreshIssues', 'eflAnalysisChanged']]);
+  eq('no pose: the PDF request leaves them all out', ctx.eflPhasePayload(run('phases')), {});
+  delete ctx.detector;
+
+  // The page and the PDF give a check the same side tag when a phase has no pose but still
+  // holds readings: the real detectIssues and report-render.js, the server's reportSummary.
+  var c2 = { console: console, document: { getElementById: function () { return null; } }, phases: {}, lastIssues: null,
+    eflNoFront: false, isViewingSaved: false };
+  c2.window = c2;
+  vm.createContext(c2);
+  ['gait-data.js', 'gait-engine.js', 'report-render.js'].forEach(function (f) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), c2, { filename: f });
+  });
+  ['getVideoKeyForPhase', 'eflPhasePayload'].forEach(function (n) { vm.runInContext(decl(n), c2, { filename: 'index.html#' + n }); });
+  var S = require(path.join(__dirname, '..', 'functions', 'esformlab-report-data.js'));
+  function tags(keys, noFront) {
+    c2.eflNoFront = noFront;
+    var issues = vm.runInContext('detectIssues()', c2);
+    var payload = JSON.parse(JSON.stringify(vm.runInContext('eflPhasePayload(phases)', c2)));
+    var rows = S.reportSummary(issues, payload, noFront).rows;
+    return keys.map(function (k) {
+      c2.__k = k;
+      var page = vm.runInContext('eflSideTagText(detectIssues()[__k], eflIssueSideMeasured(__k, detectIssues()[__k], phases))', c2);
+      var row = rows.filter(function (r) { return r.key === k; })[0];
+      return [k, page, row ? row.sideTag : '(no row)'];
+    });
+  }
+  // Made-up readings. Back mid-stance: L measured, R has no pose but kept old readings.
+  var fbL = { hipDropDeg: 13.5, hipDrop: 1, stanceSide: 'left', lKneeValgusDeg: 3, rKneeValgusDeg: 2, avgConfidence: 0.8 };
+  var fbR = { hipDropDeg: 4.0, hipDrop: -1, stanceSide: 'right', lKneeValgusDeg: 2, rKneeValgusDeg: 3, avgConfidence: 0.8 };
+  c2.phases = { mid_back_l: { detected: true, kps: [], metrics: fbL, frontBackMetrics: fbL },
+    mid_back_r: { detected: true, kps: [], noPose: true, metrics: fbR, frontBackMetrics: fbR } };
+  vm.runInContext('phases = this.phases;', c2);
+  var t1 = tags(['hipDrop', 'kneeValgus'], true);
+  eq('side tag: back clip, one card with no pose: page and PDF agree', t1.map(function (r) { return r[1] === r[2]; }), [true, true]);
+  ok('side tag: ...and the no-pose side reads not measured', /right not measured/.test(t1[0][1]), t1);
+  // Side clip: L foot strike measured (an overstride), R has no pose but kept old readings.
+  var mL = ctx.computeMetrics(strikePose()); ctx.addFunctionalMetrics(mL, 'l_foot', strikePose());
+  var mR = ctx.computeMetrics(ctx.eflRelabelLR(strikePose(30))); ctx.addFunctionalMetrics(mR, 'r_foot', ctx.eflRelabelLR(strikePose(30)));
+  c2.phases = { l_foot: { detected: true, kps: [], metrics: JSON.parse(JSON.stringify(mL)), sideView: true },
+    r_foot: { detected: true, kps: [], noPose: true, metrics: JSON.parse(JSON.stringify(mR)), sideView: true } };
+  vm.runInContext('phases = this.phases;', c2);
+  var t2 = tags(['overstriding'], false);
+  eq('side tag: side clip, one card with no pose: page and PDF agree', t2.map(function (r) { return r[1] === r[2]; }), [true]);
 }
 
 // ── 7. cache busting: browsers fetch this round's modules, not a cached copy ──
@@ -369,10 +521,12 @@ function cacheChecks() {
 hintChecks();
 refreshChecks();
 swapChecks();
+legSwapChecks();
 majorityChecks();
 copyChecks();
+navChecks();
 cacheChecks();
-pdfChecks().then(function () {
+pdfChecks().then(noPoseChecks).then(function () {
   console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);
 }, function (e) { console.log('page-flows: crashed: ' + (e && e.stack || e)); process.exit(1); });
