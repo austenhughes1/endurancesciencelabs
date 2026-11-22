@@ -8,9 +8,13 @@ is stored, and where phase detection goes wrong.
 
 **Phase detection now runs the v2 code in `esformlab/v2/`** (see
 `esformlab/v2/README.md`): it replaces the scan and per-frame pose functions at
-load time. Sections 5.2-5.4, 6, 13 and 14 describe the previous detection, which is
-still in `index.html` and runs when the page URL has `?detector=v1`. Everything else
-here (UI, metrics, rules, report, data) is unchanged. One definition differs: v2's
+load time. Sections 5.2, 5.3, 6, 13 and 14 describe the previous detection, which is
+still in `index.html` and runs when the page URL has `?detector=v1` (13 says what v2
+changes in the contract). Elsewhere the text describes v2 and says where
+`?detector=v1` differs: the scanning screen (4.3), the inspector's Analyze (4.6), the
+phone table (4.14), the pipeline (section 5) and card analysis (5.4).
+The UI, metrics, rules, report and data are the same under both, apart from the scan
+hints (7.2, 7.4), which only v2 provides. One definition differs: v2's
 foot strike is the frame where the foot first fully contacts the ground, about 35 ms
 after the first frame where the shoe appears to touch it (a thick-soled shoe looks
 grounded before it truly is). The detector places it 0.055 s after its own
@@ -27,13 +31,48 @@ and is saved with `noFront: true`. Both the v2 scan and the `?detector=v1` scan
 handle it. Section 5.7 has the mechanics; the sections below say where the two kinds
 of session differ. Those passages cite functions rather than line numbers.
 
-How this was produced: everything is read from the code
-at commit `01274f4`. Nothing here was run in a browser. esFormLab had no test suite
-then; `esformlab/detect-issues.test.js` now checks the optional front clip (the phase
-helpers, `detectIssues` and the on-screen report) in node, and the v2 suites cover the
-v2 scan. Behaviour of the pose library was checked against the un-minified source of
-the exact version the page loads (`@tensorflow-models/pose-detection@2.1.3`).
-Section 16 lists what the code cannot tell us.
+**The 2026-11-21 audit round** changed what is measured and how it is reported. In
+short, each with its section:
+
+- metrics: the side-view test compares shoulder and hip spread with torso length
+  (7.7); side angles take the runner's facing from the nose, else the eyes and ears,
+  else the scan (7.2); hip drop is measured against level ground with the camera's
+  tilt taken out when the scan knows it (7.4); the hip-angle text says what the
+  unsigned trunk-thigh angle means, and the hip bands stop at 180 (7.1-7.3, 9.1);
+- rules: only usable frames feed them, and every result says whether it was
+  measured (section 8); overstriding and the foot-strike lead-foot row share one
+  baseline, with a new default band (8, 9);
+- v2 detection: tracks and segments, per-segment facing, the upper-body relabel,
+  the hidden-leg flag and new scan warnings (4.3, 5); frame-store coverage counts
+  only real holes (5.1);
+- page flows: Analyze, Swap L/R and a sex change refresh a built report, and any
+  change clears "Saved" (4.6, 4.7); Swap L/R works on the whole clip (4.6); the
+  wrong-view warning goes by most poses (4.3); the privacy and Analyze copy (4.2,
+  4.5);
+- report, saved data and PDFs: "Not measured" from each check's own flag (10.1),
+  saved documents cleaned on load (4.10), Compare's "Not measured" and paywall
+  blur (4.10), side frames that are not side views carried into saved documents and
+  PDFs (10, 11.1), the server's tables in `functions/esformlab-report-data.js`
+  (10.3); checkout keeps the session's name and frames and never writes while
+  acting as an athlete (4.9); a change of user reloads the page (4.1).
+
+How this was produced: everything was first read from the code at commit `01274f4`,
+and passages changed since were re-read against the code they describe; for the
+2026-11-21 round that is commit `f70c178`. Line numbers cited in passages that round
+did not touch can be off, because `index.html` grew by about 350 lines; the function
+names they sit beside are the stable anchor. Nothing here was run in a browser.
+esFormLab had no test suite then. Now, in node: `esformlab/detect-issues.test.js`
+(the rules and the on-screen report, with and without a front clip),
+`esformlab/gait-metrics.test.js` (the metric code, range lookups, the side-view test
+and parity with the reference-data page's copies), `esformlab/frame-store.test.js`
+(coverage and frame rate), `esformlab/saved-analyses.test.js` (hostile saved
+documents, Compare, checkout autosave, local frame snapshots, the reload on a change
+of user), `esformlab/page-flows.test.js` (the page helpers from `index.html`),
+`functions/esformlab-report-data.test.js` (the server's tables and rules against the
+page's), and the v2 suites for the v2 scan. Behaviour of the pose library was checked
+against the un-minified source of the exact version the page loads
+(`@tensorflow-models/pose-detection@2.1.3`). Section 16 lists what the code cannot
+tell us.
 
 Citations: `index.html:1410` means `esformlab/index.html` line 1410. Other files in
 `esformlab/` are cited by bare name (`gait-engine.js:73`). Files elsewhere carry their
@@ -65,7 +104,8 @@ Contents
 A runner uploads short video clips of themselves running: one from the side, one
 from the back and, if they can film it, one from the front (optional; on a treadmill
 the console is in the way). The page decodes each clip into still frames
-in the browser, runs a pose model (MoveNet) over a sample of those frames, and picks
+in the browser, runs a pose model (MoveNet) over those frames (every stored frame
+under v2; an evenly spaced sample under `?detector=v1`), and picks
 one frame for each of nine gait phases (moments in the stride, listed in section 6),
 or seven without a front clip.
 On each picked frame it measures joint angles. The user reviews the frames,
@@ -83,6 +123,10 @@ The videos never leave the browser. What does leave it:
 - feedback messages typed into the feedback form;
 - admin frame labels (admin account only).
 
+The page's own copy says the same (section 4.2). The phase frames the pre-checkout
+autosave keeps so that the PDF after checkout has them stay in the browser
+(IndexedDB, section 11.2).
+
 ### Access
 
 The scan is free to try with an account. The report is paid.
@@ -90,7 +134,7 @@ The scan is free to try with an account. The report is paid.
 | Who | What they get |
 |---|---|
 | Signed out | The nav and a full-page sign-in gate. The gate covers the upload screen, so nothing can be uploaded (`index.html:698-713`, `shared/site.js:1175-1205`). |
-| Signed in, no pass | Upload, scan, the whole review screen and frame inspector, Complete analysis, saving sessions, My Sessions, viewing saved sessions, the on-screen comparison of two sessions. Of the report they see a one-line teaser of how many issues were found and a paywall card; the report body, the measurement tables and the coaching call-to-action are blurred. No PDF. |
+| Signed in, no pass | Upload, scan, the whole review screen and frame inspector, Complete analysis, saving sessions, My Sessions, viewing saved sessions, and Compare's angle table. Of the report they see a one-line teaser of how many issues were found and a paywall card; the report body, the measurement tables and the coaching call-to-action are blurred. Compare's issue-verdict grid is blurred behind an unlock prompt (4.10). No PDF. |
 | Pass holder | Everything above plus the full report on screen, the report PDF and the comparison PDF. |
 | Admin | A frame-labelling panel in the inspector (section 12) and the site-wide "act as" another user. For PDFs the server treats the admin uid as always holding a pass (`functions/index.js:1302`). The on-page blur follows the admin account's own pass state, also while acting as someone else, because the pass watchers follow the real signed-in uid (`shared/site.js:386`); the page has no admin bypass (`shared/site.js:417-429`). |
 
@@ -117,15 +161,16 @@ global scope.
 
 | File | Lines | Role |
 |---|---|---|
-| `esformlab/index.html` | 3461 | Markup for every screen and overlay (lines 1-650) and the main inline script (lines 674-3459): boot, global state, model loading, upload, scan orchestration, phase detection, review cards, frame inspector, admin labelling, examples, guided tour, PDF request, re-scan and reset, feedback. |
-| `esformlab/frame-store.js` | 477 | `FrameStore.prime` and `FrameStore.extract`: plays each clip once and caches its frames as JPEGs. Every frame the tool shows or poses comes from here. |
-| `esformlab/gait-data.js` | 246 | Data: `PHASE_DEFS` (the nine phases and their guide text), `PHASE_GROUPS`, `METRIC_ROWS`, `PHASE_METRICS`, `DEFAULTS` (reference ranges), `METRIC_BIO` (the inspector's one-sentence metric explanations), range lookups, `setSex`, `MIN_CONF`, and the keypoint side sets and `SKELETON` used for drawing. Also the optional-front-clip state `eflNoFront` and its helpers `eflActivePhaseDefs`, `eflPhaseNum`, `eflActivePhaseGroups`, `eflPhaseCopy` (section 5.7). |
-| `esformlab/gait-engine.js` | 751 | Maths and drawing: `isSideView`, `drawPose`, `calcAngle`, `computeMetrics`, `computeFrontBackMetrics`, `normalizeAndRetry`, `isWeakDetection`, `addFunctionalMetrics`, `REPORT_DATA` (report copy), `detectIssues` (the six rules; five without a front clip). |
-| `esformlab/report-render.js` | 406 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip). |
-| `esformlab/saved-analyses.js` | 653 | Save, My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, `startNewSession`. |
-| `esformlab/auth-paywall.js` | 290 | Paywall blur, pass chip, checkout with autosave and resume, sign-in UI toggles, fetch of the live reference ranges, profile gender preselect. |
-| `esformlab/esformlab.css` | 1256 | Page styles. Colours and shared components come from `shared/site.css`. |
-| `esformlab/detect-issues.test.js` | 428 | Node checks of the optional front clip, with and without one: the phase helpers, `detectIssues`, and the on-screen report and banner. The three scripts run in a node `vm` with a fake document; every measurement is made up. Part of `npm test`. |
+| `esformlab/index.html` | 3813 | Markup for every screen and overlay (lines 1-660) and the main inline script (lines 684-3805): boot, global state, model loading, upload, scan orchestration, phase detection, review cards, frame inspector (Analyze, the per-clip Swap L/R), admin labelling, examples, guided tour, the report refresh and saved-flag helpers (`eflRefreshIssues`, `eflAnalysisChanged`), the scan hints helper (`eflMetricHints`), PDF request, re-scan and reset, feedback. |
+| `esformlab/frame-store.js` | 567 | `FrameStore.prime` and `FrameStore.extract`: plays each clip once and caches its frames as JPEGs. Every frame the tool shows or poses comes from here. Its coverage maths is `FrameStore._core`; in node the file exports itself. |
+| `esformlab/gait-data.js` | 304 | Data: `PHASE_DEFS` (the nine phases and their guide text), `PHASE_GROUPS`, `METRIC_ROWS`, `PHASE_METRICS`, `DEFAULTS` (reference ranges), `METRIC_BIO` (the inspector's one-sentence metric explanations), range lookups, `setSex`, `MIN_CONF`, and the keypoint side sets and `SKELETON` used for drawing. Also the optional-front-clip state `eflNoFront` and its helpers `eflActivePhaseDefs`, `eflPhaseNum`, `eflActivePhaseGroups`, `eflPhaseCopy` (section 5.7). |
+| `esformlab/gait-engine.js` | 911 | Maths and drawing: `isSideView`, `drawPose`, `calcAngle`, `eflFacingDir`, `computeMetrics`, `eflBodyTilt`, `eflClipRoll`, `computeFrontBackMetrics`, `normalizeAndRetry`, `isWeakDetection`, `addFunctionalMetrics`, `REPORT_DATA` (report copy), `detectIssues` (the six rules; five without a front clip). |
+| `esformlab/report-render.js` | 524 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip), and the rule for which checks were measured (`eflIssueMeasured`, shared with Compare and the server). |
+| `esformlab/saved-analyses.js` | 1015 | Save and its document builder, the saved-document clean-up (`eflSanitizeSavedDoc`), My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, the local frame snapshots (IndexedDB), `startNewSession`. |
+| `esformlab/auth-paywall.js` | 328 | Paywall blur, pass chip, checkout with autosave and resume, the reload on a change of user and the snapshot clean-up at load, sign-in UI toggles, fetch of the live reference ranges, profile gender preselect. |
+| `esformlab/esformlab.css` | 1320 | Page styles. Colours and shared components come from `shared/site.css`. |
+| `esformlab/v2/` | | The v2 detection: `gait-events.js` (phase picking from tracked poses), `pose-v2.js` (runner tracking and stateless posing), `scan-v2.js` (replaces `autoScanAll`, proxies the detector, relabels poses, hands hints to the metrics), `build-page.js` (keeps the v2 script tags in `index.html` current and checks the page still fits v2), each with a node suite. See `esformlab/v2/README.md`. |
+| `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files). They run the page scripts in a node `vm` with a fake document. |
 
 Outside the folder:
 
@@ -133,12 +178,13 @@ Outside the folder:
 |---|---|
 | `shared/site.js`, `shared/site.css` | `window.esLabs`: nav, sign-in gate, auth and pass state, checkout, dialogs, toast, `ADMIN_UID`, act-as. |
 | `functions/index.js` | Callable Cloud Functions `generateFormReport` and `generateComparisonReport`, and `verifyActivePass`. |
-| `functions/report-renderer.js`, `functions/comparison-renderer.js` | Server-side PDF rendering. They hold their own copies of the phase and metric definitions, so phase keys and metric keys are shared vocabulary between page and server. |
-| `reference-data/index.html` | Admin page that builds the live reference ranges (`computed_ranges`) and reads the admin frame labels. It contains its own copies of `findPhases` (line 1663) and `refineLegPlateau` (line 1924). |
+| `functions/report-renderer.js`, `functions/comparison-renderer.js` | Server-side PDF rendering (jsPDF). |
+| `functions/esformlab-report-data.js` | The server's copies of the page's tables and rules, with no dependencies: `DEFAULTS`, `METRIC_BIO`, `PHASE_DEFS`, `METRIC_ROWS`, `PHASE_METRICS`, `MIN_N`, `REPORT_DATA`, the range helpers (`makeHelpers`), the measured rule, the side tag, the saved-document clean-up and the Compare verdicts. `functions/esformlab-report-data.test.js` loads the page's files in a node `vm` and checks that the copies agree, with plain node (it also renders both PDFs when jsPDF is installed). Phase keys and metric keys are shared vocabulary between page and server. |
+| `reference-data/index.html` | Admin page that builds the live reference ranges (`computed_ranges`) and reads the admin frame labels. It contains its own copies of `findPhases` (line 1678) and `refineLegPlateau` (line 1939), and of `computeMetrics` (with a `facingDir` that has the eye/ear rule but no hints) and `isSideView`, which `esformlab/gait-metrics.test.js` checks against esFormLab's. |
 | `firestore.rules.txt` | Rules for `users/{uid}/analyses`, `computed_ranges`, `phase_labels`, `notifications`. |
 | `images/gait-helpers/` | The 16 example photos used in the inspector's "correct vs wrong frame" helper. |
 
-### Load order (`index.html:653-674`)
+### Load order (`index.html:664-684`, `:3805-3811`)
 
 All scripts are classic blocking tags at the end of `<body>`:
 
@@ -147,16 +193,35 @@ All scripts are classic blocking tags at the end of `<body>`:
 3. TensorFlow.js 4.10.0 (`tf.min.js`) and pose-detection 2.1.3, both from jsDelivr.
    No separate WASM or WebGPU backend script is loaded.
 4. `frame-store.js`, `report-render.js`, `saved-analyses.js`, `auth-paywall.js`,
-   `gait-data.js`, `gait-engine.js`.
-5. The inline script, whose last statement is `initModel()` (`index.html:3458`).
+   `gait-data.js`, `gait-engine.js`, each with `?v=20261121` (and `esformlab.css` in
+   the head), so browsers fetch this round's copies instead of cached older ones. The
+   date is bumped whenever these files change.
+5. The inline script, which ends with the feedback form's key listener.
+6. The v2 block, between marker comments: `v2/gait-events.js`, `v2/pose-v2.js`,
+   `v2/scan-v2.js`, each with a `?v=` content hash that `esformlab/v2/build-page.js`
+   keeps current. `scan-v2.js` replaces `autoScanAll`, `analyzeCard`, `epReanalyze`,
+   `analyzePoseAtT`, `normalizeAndRetry` and `initModel` (all or none), so it must load
+   after the inline script that declares them.
+7. `<script>initModel();</script>`, a tag of its own after the v2 block, so the call
+   goes through scan-v2's wrapper (which installs the detector proxy once Thunder is
+   loaded). `esformlab/v2/scan-v2.test.js` fails if this order changes, and
+   `build-page.js --check` (in `npm test`) fails if the tags are stale.
+
+`build-page.js --check` also hashes the body of v1's `autoScanAll` in `index.html`
+(`AUTO_SCAN_ALL_SHA`, `946b9452cb821d79` since the v1 wrong-view warning moved to the
+majority rule): `scan-v2.js` holds a copy of that body, so any change to it fails the
+check until the copy is brought up to date and the new hash is set. It also checks
+that every page global the v2 scripts use (now including `eflClipRoll`) is still
+declared.
 
 The model weights are fetched at runtime by the pose library. There is no analytics
 script and no Stripe.js; checkout is a full-page redirect.
 
 `auth-paywall.js` registers its auth and pass listeners as it loads
-(`auth-paywall.js:73`, `:86`), before the inline script has declared its state. The
+(`auth-paywall.js:102-121`: the snapshot clean-up once auth has resolved, the auth
+listener, the pass listener), before the inline script has declared its state. The
 inline script re-seeds `currentUser` and re-runs the profile load to cover that
-(`index.html:766-773`).
+(`index.html:778-783`).
 
 ---
 
@@ -170,17 +235,20 @@ inline script re-seeds `currentUser` and re-runs the profile load to cover that
 | Frame store | The object `FrameStore.extract` returns for a clip: its frames as JPEG blobs keyed by presentation time. Held in `videoEls.side/front/back`. Despite the variable's name these are not `<video>` elements. |
 | Stored frame | A frame kept in the frame store. Smaller and possibly sparser than the source video: longest side capped at 1280 px (960 on phones), at most 60 frames per second (30 on phones). "One frame" in the UI means one stored frame. |
 | Keypoints (`kps`) | MoveNet's 17 body points, each `{x, y, score}`: 0 nose, 1/2 eyes, 3/4 ears, 5/6 shoulders, 7/8 elbows, 9/10 wrists, 11/12 hips, 13/14 knees, 15/16 ankles. Odd index is left, even is right. There are no heel or toe points; the ankle is the lowest point the code sees. `x`, `y` are pixels of whatever canvas was posed. |
-| `MIN_CONF` | 0.25. A keypoint scoring below this is treated as missing everywhere (`gait-data.js:192`). |
+| `MIN_CONF` | 0.25. A keypoint scoring below this is treated as missing everywhere (`gait-data.js:219`). |
 | Thunder, Lightning | The two MoveNet single-pose models. Thunder is larger and more accurate (256 px input); Lightning is faster (192 px input). |
-| Coarse scan | The first pass over a clip: a fixed number of evenly spaced samples posed on a small canvas. |
-| Dense refinement | A second pass around each leg's coarse foot strike and toe-off at 33 ms steps on full stored frames. |
+| Coarse scan | v1 only (`?detector=v1`): the first pass over a clip, a fixed number of evenly spaced samples posed on a small canvas. |
+| Dense refinement | v1 only: a second pass around each leg's coarse foot strike and toe-off at 33 ms steps on full stored frames. |
+| Track | v2: one person pose-v2 follows through a clip (`frames[].trk`). The runner is the track posed in the most frames; others are another person, the runner's second pass or another shot. A segment is a stretch of one track between scene cuts. |
+| Hints | v2: what the scan knows about a clip, handed to the metric code (`EslScanV2.hintsFor`): the runner's facing in a side clip, the camera's tilt in a front or back clip (sections 7.2, 7.4). |
 | Detected | `phases[key].detected === true`: the scan (or the user) assigned a frame to the phase. It does not mean the frame is right. |
 | Analyzed | The phase has `metrics`: a pose was found on its frame and measurements computed. |
 | Card | A phase's tile on the review screen. |
 | Inspector | The dialog that opens from a card to check and change the frame (`#expand-overlay`). |
-| Commit | Making a frame the phase's frame. Only a successful "Analyze this frame" in the inspector commits. |
+| Commit | Making a frame the phase's frame. Only a successful "Analyze this frame" in the inspector commits. Swap L/R also moves committed frames, between the left and right cards of one clip (4.6). |
+| Measured | `issue.measured === true`: the check had at least one usable input. `false` shows as "Not measured" (sections 8, 10.1). |
 | Detection quality | Strong, Fair or Weak: a grade of keypoint confidence on a frame. It says nothing about whether the frame is the right moment. |
-| Phone | `IS_MOBILE_RUNNER`: the user agent contains `Mobi`, `Android`, `iPhone`, `iPad` or `iPod` (`index.html:723`). Behaviour differences key off this. Layout differences key off viewport width instead, so the two can disagree (section 4.14). |
+| Phone | `IS_MOBILE_RUNNER`: the user agent contains `Mobi`, `Android`, `iPhone`, `iPad` or `iPod` (`index.html:733`). Behaviour differences key off this. Layout differences key off viewport width instead, so the two can disagree (section 4.14). |
 | Sex | The grading sex chosen on the upload screen: `'male'`, `'female'` or `null`. The UI calls it gender. |
 
 ---
@@ -207,9 +275,10 @@ siblings of `<main>` shown by adding class `open`.
    card when there is no user, and hides when there is one. Its copy: eyebrow
    "◉ Free to try", headline "Try esFormLab on your run", four bullets (upload and scan
    at no cost with every gait phase scanned; gender-specific reference data; save your
-   sessions; videos never leave your browser), and a footer saying the full report and
-   PDF unlock with a one-time 90-day pass, plus "Not medical advice"
-   (`index.html:698-713`).
+   sessions; "Your videos stay on your device — pose detection runs in your browser.
+   Only the PDF report sends the phase frames to our server, and they are not kept"),
+   and a footer saying the full report and PDF unlock with a one-time 90-day pass,
+   plus "Not medical advice" (`index.html:708-723`).
 4. The nav is the shared site nav with four esFormLab extras (`index.html:680-696`): a
    pass chip ("Pass active · Full Access", "Pass active · until <date>" or "Pass
    active"), "My Sessions" (signed in only), "↩ New analysis" (only while a session
@@ -220,7 +289,14 @@ siblings of `<main>` shown by adding class `open`.
 5. In the background the page fetches the live reference ranges (section 9) and, for
    a signed-in user, the saved sessions list and the profile gender. If the profile
    has `gender` of `male` or `female` and nothing is selected yet, that sex is
-   preselected (`auth-paywall.js:40-55`).
+   preselected (`auth-paywall.js:43-60`). Once auth has resolved, the local frame
+   snapshots of every other account are deleted (section 11.2).
+6. The page holds one person's analysis, so when the effective user changes from a
+   signed-in uid to nobody or to another uid (sign-out, another account, act-as
+   starting or stopping while the page is open), it clears `currentUser`, deletes the
+   local frame snapshots (waiting at most 1.5 s) and reloads
+   (`eflEffectiveUserChanged`, `eflLeaveForOtherUser`, `auth-paywall.js:74-91`). The
+   first sign-in from the initial null and a repeat of the same uid do nothing.
 
 A footer with "Contact Endurance Science Labs" and "Report a bug" buttons and
 Privacy and Terms links is present on every screen (`index.html:632-636`).
@@ -230,10 +306,13 @@ Privacy and Terms links is present on every screen (`index.html:632-636`).
 What the user sees, top to bottom:
 
 1. "Analyze your running form" and "Upload a side and a back clip, plus a front clip if
-   you can film one. The scan runs in your browser — nothing is uploaded."
+   you can film one. The scan runs in your browser, and your videos stay on your
+   device."
 2. On viewports 700 px wide or less, a notice: "Works on your phone — desktop is a
-   little more precise", explaining that phones check fewer frames and step 60 fps
-   clips two frames at a time.
+   little more precise": the scan runs on the phone and the videos stay on it; each
+   clip plays through once while its frames load, then the pose scan runs; phones keep
+   smaller frames and at most 30 a second (a 60 fps clip keeps every other frame); and
+   back-to-back scans can run slower on a warm phone.
 3. Step 1, "Select athlete gender for grading ranges": Male, Female, or "Skip — use
    general defaults". Optional; nothing checks it before a scan. A "Why pick your
    gender?" paragraph explains that angles are graded against runners of the same
@@ -257,9 +336,15 @@ What the user sees, top to bottom:
      follows the files (`checkAllUploaded`): "Analyze all three →" whenever a front clip
      is chosen, "Analyze side + back →" when side and back are chosen without one, and
      "Analyze videos →" otherwise. Under it: "Side and back required · front optional ·
-     MP4 / MOV / WebM · fully private · no data uploaded";
+     MP4 / MOV / WebM · your videos stay on your device";
    - seven recording tips (the treadmill ones say to skip the front clip there, which
-     leaves out the arms-crossing check) and a privacy note.
+     leaves out the arms-crossing check; the clip-length one says each clip plays
+     through once and the scan then poses every frame, so longer clips take longer to
+     scan) and a privacy note: "Your videos stay on your device: the scan runs in your
+     browser. Saving a session stores its results (measurements and findings, no video)
+     under your account. The PDF report sends the phase frames to our server to build
+     it; they are not kept." The scanning card's hint says the same ("It all runs on
+     your device; your videos are not uploaded").
 5. Below the upload card, a banner linking to the metabolic power profile tool
    (`/esmetaboliclab/power-profile/`, `index.html:158-168`).
 
@@ -281,65 +366,86 @@ is advice only. Side and back are required and the front clip is optional; there
 no single-view mode. Whether the session has a front clip is settled when Analyze is
 pressed, from whether the front zone holds a file (section 5.7).
 
-### 4.3 Scanning screen (`#screen-scanning`, `index.html:172-190`)
+### 4.3 Scanning screen (`#screen-scanning`, `index.html:176-196`)
 
-Pressing Analyze (`startAllVideos`, `index.html:1215-1229`) sets `eflNoFront` from
+Pressing Analyze (`startAllVideos`, `index.html:1388-1408`) sets `eflNoFront` from
 whether a front file was chosen, hides the upload screen,
 shows the scanning card, adds the "New analysis" nav button, primes the shared
-`<video>` element inside the click (needed on iOS), and starts loading then scanning.
+`<video>` element inside the click (needed on iOS), clears the saved flag
+(`eflAnalysisChanged`, section 4.7) and any Swap L/R from the last run, and starts
+loading then scanning.
 
 The card shows a title ("Scanning stride phases"), a stage line, a static hint, a
 16:9 preview box, a progress bar, a step line, a "Cancel scan" button, live warnings,
 a list of the session's phases (nine, or seven without a front clip) and a
 diagnostics line.
 
+The v2 scan (`autoScanAll` as replaced by `scan-v2.js`) keeps v1's stages, bar
+shares, stage lines, cool-downs and finish; the step line and preview follow its own
+work:
+
 | Stage | Stage line | Preview | Step line | Bar |
 |---|---|---|---|---|
 | Load frames | "Loading your videos frame by frame..." | each clip plays through once | "Side video: loading frames (1 of 3)..." | 0 to 30% (10% per clip) |
-| Side scan | "Scanning side view for 5 gait phases…" | sampled frames with a small skeleton drawn on each | "Side view: scanning frame 37 of 150 at 2.43s" | 30 to 75% |
-| Refinement | unchanged | last scanned frame | "Side view: refining foot-strike + toe-off edges..." | stays near 75% |
+| Side scan | "Scanning side view for 5 gait phases…" | a frame about once a second while posing, no skeleton; then one picked frame with its skeleton | "Side view: checking frames…", "finding the runner…", "following the runner…", then "Side view: posing frame 37 of 300 at 0.60s" (every stored frame), then "Side view: finding foot-strikes, toe-offs and mid-stance..." | 30 to 75% |
 | Phones only | "Brief cool-down between scans…" | | "Pausing briefly between scans…" | 1.5 s pause |
-| Front scan | "Scanning front view for L and R mid-stance frames..." | sampled frames with skeletons | "Front view: frame 12 of 50" | 75 to 87% |
+| Front scan | "Scanning front view for L and R mid-stance frames..." | as the side scan | the same stages for the front clip, ending "Front view: finding L and R mid-stance..." | 75 to 87% |
 | Phones only | cool-down again | | | 1.5 s pause |
-| Back scan | "Scanning back view for L and R mid-stance frames..." | sampled frames with skeletons | "Back view: frame 12 of 50" | 87 to 100% |
+| Back scan | "Scanning back view for L and R mid-stance frames..." | as the side scan | as the front scan | 87 to 100% |
 | Finish | "Scan complete" | | "Done — all 3 videos scanned" | 100% |
+
+If Analyze is pressed before Thunder has loaded, the step line reads "Loading the
+pose model…" and the scan waits for it. A re-scan of the same clips reuses the
+cached poses, so only the picking runs again.
+
+Under `?detector=v1` the side scan poses 150 evenly spaced samples (75 on phones) with
+a small skeleton on each ("Side view: scanning frame 37 of 150 at 2.43s"), adds a
+"Refinement" stage ("Side view: refining foot-strike + toe-off edges...", the bar
+near 75%), and the front and back scans pose 50 samples each (25 on phones; "Front
+view: frame 12 of 50").
 
 Without a front clip only the side and back clips are loaded ("(1 of 2)", 15% of the
 bar per clip); the front scan and the cool-down after it are skipped; the back scan
 fills 75 to 100%; the step line ends "Done — side and back videos scanned"; and the
 diagnostics line has no Front entry.
 
-The phase list starts with every row showing "--". After the side scan and
-refinement the five side rows update together: a detected phase turns green with its
-time ("3.47s"); an undetected one turns amber and reads "manual". The front and back
-rows update after their scans.
+The phase list starts with every row showing "--". After the side scan (and, under
+v1, refinement) the five side rows update together: a detected phase turns green
+with its time ("3.47s"); an undetected one turns amber and reads "manual". The front
+and back rows update after their scans.
 
 Warnings that can appear here, each repeated on the review screen under "Check these
-before you review":
+before you review" (v2: `viewWarnings` and `autoScanAll` in `scan-v2.js`):
 
 | Warning | Trigger |
 |---|---|
-| "<Views> video(s) couldn't be decoded by this browser (phone clips are often HEVC / H.265). Re-export as H.264 .mp4 or try Safari / Chrome — scanning continues with whatever loaded." | a frame store has no frames (`index.html:1359-1373`). No front clip is not a failure; a front clip that was chosen and failed to decode is. |
-| "The <view> clip is very short (N s) — a few seconds of steady running gives the scan full strides to work with." | fewer than 45 stored frames, or duration under 2 s (`:1382-1389`) |
-| "The side clip's first poses look front- or back-facing — side-view angles need a dead-on side view." | the first pose found in the side clip fails the side-view test (`:1437-1439`) |
-| "Only part of the <view> (N% of frames) video could be loaded — re-exporting as H.264 .mp4 usually fixes this." | a clip's frame coverage is under 90% (`:1541-1547`) |
+| "<Views> video(s) couldn't be decoded by this browser (phone clips are often HEVC / H.265). Re-export as H.264 .mp4 or try Safari / Chrome — scanning continues with whatever loaded." | a frame store has no frames. No front clip is not a failure; a front clip that was chosen and failed to decode is. |
+| "The <view> clip is very short (N s) — a few seconds of steady running gives the scan full strides to work with." | fewer than 45 stored frames, or duration under 2 s |
+| "Most of the side clip’s poses look front- or back-facing — side-view angles need a dead-on side view." | more than half of the side clip's posed frames on the runner's track (repeated pictures not counted) fail the side-view test (`wrongView`). Under v1, more than half of the coarse samples left after the body-scale filter (`eflMostNotSide`). Never the first poses alone: a side clip often opens with the runner walking in or turning, and on the lab's clips the old first-poses rule misjudged 6 of 40 side clips; the majority misjudges none and still catches 8 of 8 front and 6 of 7 back clips put in the side slot. |
+| "No runner could be found in the <view> clip — pick its frames by hand, or film with the runner larger in the frame." | v2 posed no frame of that clip |
+| "The pose model couldn’t load for the <view> clip — …" / "The <view> clip couldn’t be scanned — pick its frames by hand, or re-scan." | v2 tracking failed for that clip |
+| "The <view> clip also shows someone else or another pass, and the R foot strike, R toe-off frames come from that part — check that they show the right runner." | v2: the clip has a track other than the runner's (another person, a second pass, another shot) and some picks landed on it. With no pick on it: "The <view> clip also shows someone else or another pass — check that each <view> frame shows the right runner." |
+| "Someone else is moving in the <view> clip — check that each <view> frame shows the right runner." | v2: someone overlapped the runner (pose-v2's ambiguous flag) and no pick is on another track |
+| "The side clip shows only one full step the scan could follow — …" (or "no full step"; front/back: "The <view> clip shows only N steps the scan could follow — …") | v2: fewer than two full side contacts, or fewer than three front/back mid-stances |
+| "The scan placed the <phases> frames from the steps around them — check them before you review." | v2: a pick that no pose supported was placed from the surrounding steps |
+| "The scan could not tell the legs apart in the side clip (the far leg looks hidden), so the R foot strike, R toe-off frames may show the left leg — check them before you review." | v2: at least half the side clip's contacts have a twin on the other leg (section 5, "Hidden far leg"); names the flagged leg's foot-strike and toe-off picks made from twinned contacts |
+| "Only part of the <view> (N% of frames) video could be loaded — re-exporting as H.264 .mp4 usually fixes this." | a clip's frame coverage is under 90%. Coverage counts only real holes (section 5.1), so a 50 fps clip on a phone, a variable-frame-rate clip or a clip over the stored-frame cap no longer triggers it. |
 
 None of these stops the scan.
 
 After "Scan complete" there is a fixed 700 ms pause, then the review screen replaces
-the scanning card (`index.html:1549-1553`).
+the scanning card.
 
-Cancel: "Cancel scan" sets a flag that the scan checks between samples and between
-stages. The button is disabled and reads "Cancelling…", and the step line reads
-"Stopping the scan…", until the scan unwinds; then the page returns
-to the upload screen with the chosen files still selected (a front clip can still be
-added or removed), a toast "Scan cancelled —
-your videos are still selected.", and the decoded frames dropped
-(`index.html:1242-1277`). A clip that has started loading finishes loading first, and
-both leg refinements finish first; those are the longest waits. Pressing Analyze
-again decodes every clip from scratch.
+Cancel: "Cancel scan" sets a flag that the scan checks between units of work (v2:
+also while tracking and posing a clip). The button is disabled and reads
+"Cancelling…", and the step line reads "Stopping the scan…", until the scan unwinds;
+then the page returns to the upload screen with the chosen files still selected (a
+front clip can still be added or removed), a toast "Scan cancelled — your videos are
+still selected.", and the decoded frames dropped. A clip that has started loading
+finishes loading first; under v1 both leg refinements finish first too. Those are the
+longest waits. Pressing Analyze again decodes every clip from scratch.
 
-### 4.4 Review screen (`#screen-phases`, `index.html:193-276`)
+### 4.4 Review screen (`#screen-phases`, `index.html:197-282`)
 
 Top to bottom:
 
@@ -347,17 +453,22 @@ Top to bottom:
    check the frame matches its description and aim for Strong detection — then press
    Complete analysis.", a line announcing the walkthrough (first visit only), a "Show
    me how this works (guided tour)" button, a collapsed "How this works" with four
-   steps, and a colour legend (left side, right side, trunk lean, within / above /
-   below range).
+   steps, and a colour legend (left side, right side, trunk lean, inside / above /
+   below the reference band). The steps tell the user to step to a clearer frame with
+   the frame buttons and press Analyze, and that analysing the same frame again gives
+   the same result; nothing on the page suggests repeating Analyze on one frame.
 2. "Check these before you review": the scan warnings, if any.
 3. "⟳ Re-scan videos" (desktop only).
 4. A collapsed "Scan details · D of 9 auto-detected" line (D of 7 without a front
    clip) with each uploaded clip's source
-   size (or "failed"), the side clip's duration, "Side poses: found/N", the
-   auto-detected count and which ranges are in use. It opens by default, flagged
-   "check these", when a clip failed or fewer than 15 side poses were found; a failed
-   clip also adds a line repeating the HEVC / H.264 advice (`index.html:1559-1578`). D
-   is counted from `detected` before any card is analysed.
+   size (or "failed"), the side clip's duration, "Side poses: found/N" (v2: posed
+   stored frames of all stored frames), the auto-detected count and which ranges are
+   in use. It opens by default, flagged "check these", when a clip failed or fewer
+   than 15 side poses were found; a failed clip also adds a line repeating the HEVC /
+   H.264 advice (`scan-v2.js:757-775`; v1 `index.html:1755-1775`). D is counted from
+   `detected` before any card is analysed. The scanning card's diagnostics line also
+   gives each clip's frame rate, the store's `fps`: the source rate from the median
+   presented frame step, not the stored rate (section 5.1).
 5. The phase cards in three groups (`gait-data.js:207-211`). Without a front clip the
    two front cards are not built and the back cards are numbered 6 and 7
    (`eflActivePhaseGroups`, `eflPhaseNum`):
@@ -375,7 +486,8 @@ status badge, "Detects: …", then a frame or a placeholder, the frame time, a h
 up to three measurements. Without a front clip the back cards' "Detects" line reads
 "Hip drop (L), knee valgus (L)" (or R) instead of "Hip drop (L), confirms the front
 view" (`eflPhaseCopy`). A card is built in one of three forms
-(`buildPhaseGroups`, `index.html:2058-2104`):
+(`eflCardHTML`, used by `buildPhaseGroups` and by `eflRenderCard` after a swap,
+`index.html:2256-2300`):
 
 | Condition | Card body | Badge | Hint |
 |---|---|---|---|
@@ -390,7 +502,7 @@ of:
 | Badge | Meaning |
 |---|---|
 | Strong / Fair / Weak | Keypoint confidence on that frame (thresholds in section 7.5). |
-| Needs side view | A side-clip frame whose pose does not look side-on. No angle measurements; the card shows "⚠ Side view required for angle analysis". |
+| Needs side view | A side-clip frame whose pose does not look side-on (`ph.sideView === false`, section 7.7). No angle measurements; the card shows "⚠ Not a side view — left out of the report", its summary column reads "side view needed", and the rules, saves and PDFs use none of its angles. |
 | no pose | The full-size pose pass found nobody on the picked frame. The card turns amber and the hint reads "Pose not found — open to pick another frame". |
 
 An analysed side card can also carry a line "⚠ Possible wrong leg — open to check"
@@ -400,7 +512,7 @@ front or back card shows hip drop with the measured stance side, "Arm crossing:
 detected" (front cards only, so never without a front clip; when either wrist
 crosses by more than 5% of shoulder width),
 stance knee valgus when above 3°, or the average confidence if none of those apply
-(`index.html:2174-2199`).
+(`renderMiniMetricsFrontBack`, `index.html:2409-2432`).
 
 Clicking a card, or pressing Enter or Space on it, opens the inspector.
 
@@ -423,13 +535,16 @@ opened it, and hides the Complete analysis bar again if step 6 forced it into vi
 | 1 | Review every card before you finish | the first phase card |
 | 2 | Step to a better frame | the inspector's frame-step buttons (the tour opens the first detected phase, or phase 1 if none is detected) |
 | 3 | Compare to correct vs. wrong reference frames | the example photos in the inspector |
-| 4 | Click Analyze as many times as needed | "↻ Analyze this frame" |
+| 4 | Analyze the frame on screen | "↻ Analyze this frame" |
 | 5 | Jump between phases without closing the card | the "jump to" pills |
 | 6 | When every card looks right, complete the analysis | the Complete analysis button (the tour closes the inspector and shows the bar even if fewer than three phases are analysed) |
 
-Step 4 tells users: "Pose detection has some randomness, so a second or third pass on
-the same frame can sometimes bump detection quality from Fair to Strong."
-Section 14.1 explains where that variation comes from.
+Step 4 tells users: "Each click measures the frame on screen, and the same frame
+always gives the same pose. If detection stays Fair or Weak, use the frame step
+buttons or the examples helper to pick a clearer frame nearby, then click Analyze on
+that one." Under v2 that holds: a tracked frame's pose comes from the scan's cache
+(section 5). The quality-card tips say the same. Under `?detector=v1` a repeat can
+still differ, for the reason in section 14.1.
 
 While the tour runs, leaving the inspector on a moved frame does not ask whether to
 keep it; the moved position is dropped.
@@ -448,7 +563,8 @@ Left column:
   buttons around a time readout: `−1s  −5f  −1f  [0.00s]  +1f  +5f  +1s`. There is no
   slider and no keyboard shortcut for stepping; these buttons are the only way to
   move;
-- "↻ Analyze this frame", "⇄ Swap L/R", "✕ Clear overlay";
+- "↻ Analyze this frame", "⇄ Swap L/R" (reads "⇄ Undo L/R swap" while the clip is
+  swapped), "✕ Clear overlay";
 - "jump to:" one pill per phase of the session (nine, or seven without a front clip,
   numbered as the cards are), the open one highlighted and undetected ones in orange;
 - the admin label panel (admin only).
@@ -472,12 +588,19 @@ Right column:
 - the overlay colour key;
 - "Angle measurements" (open by default): on a side phase, each relevant metric with a
   one-sentence explanation (`METRIC_BIO`), the measured value and Within / Above /
-  Below range, or "⚠ Side view required for angle analysis" when the pose is not
-  side-on; on a front or back phase, hip drop with the stance side and which hip is
-  lower, L and R wrist crossing as a percentage of shoulder width (front only),
-  stance-knee valgus (FPPA) and the average keypoint confidence, with no range grading
-  (`renderExpandMetricsFrontBack`, `index.html:3109-3148`). On a back phase the hip
-  drop note reads "This back view is used to confirm hip drop findings from the front
+  Below range, or "⚠ This frame looks front- or back-facing, so its side-view angles
+  are left out of the report. Step to a frame where the runner is side-on and click
+  ↻ Analyze." when the pose is not side-on; on a front or back phase, hip drop with the
+  stance side and which hip is lower, L and R wrist crossing as a percentage of
+  shoulder width (front only), stance-knee valgus (FPPA) and the average keypoint
+  confidence, with no range grading (`renderExpandMetricsFrontBack`,
+  `index.html:3409-3460`). Hip drop is explained as "How far the pelvis drops on the
+  swing-leg side during single-leg stance, a sign of glute medius control.", followed
+  by what this frame's value is measured against (`hipDropRef`, section 7.4):
+  "Measured against level, with the camera’s tilt taken out." or "On this frame it is
+  measured against the trunk (the camera’s tilt could not be estimated), so a
+  sideways lean adds to it." On a back phase the hip
+  drop note adds "This back view is used to confirm hip drop findings from the front
   view.", or "With no front clip, hip drop is measured from this back view."; the
   valgus note says which value grades that leg: "The back view offers a second look
   at the same anatomy; detection uses the front-view value." when the leg's front
@@ -485,7 +608,7 @@ Right column:
   leg, so detection uses this back-view value." when it has none, and "With no front
   clip, detection uses this back-view value." without a front clip.
 
-Opening (`openExpand`, `index.html:2215-2293`) shows the phase's committed frame at
+Opening (`openExpand`, `index.html:2451-2533`) shows the phase's committed frame at
 `ph.t` with its stored keypoints; it does nothing for a phase the session doesn't
 have (a front phase without a front clip). No pose estimation runs on open. For a phase that
 was not detected, the inspector opens at a placeholder time (mid-clip for side
@@ -495,9 +618,10 @@ right moment with the frame buttons, then press ↻ Analyze this frame." For a "
 pose" card the notice is "No pose found on this frame". For a clip that failed to
 decode, the frame-step, Analyze and Swap L/R buttons are disabled (the jump pills and
 Clear overlay stay active) and the notice explains the HEVC problem
-(`index.html:2242-2248`).
+(`index.html:2481-2486`). Opening also sets the Swap L/R button to the clip's state
+(`eflSyncSwapBtn`).
 
-Stepping (`epStep`, `epStepSeconds`, `epScrub`, `index.html:2974-3008`):
+Stepping (`epStep`, `epStepSeconds`, `epScrub`, `index.html:3224-3263`):
 
 - `±1f` and `±5f` move by stored frames and clamp at the clip ends. `±1s` moves by a
   second and snaps to a stored frame.
@@ -509,20 +633,27 @@ Stepping (`epStep`, `epStepSeconds`, `epScrub`, `index.html:2974-3008`):
   ↻ Analyze this frame to use it. Until then the card keeps the X.XX s frame, and the
   angles and quality below are from that frame."
 
-Analyze (`epReanalyze`, which runs `eflReanalyzeOnce`) is the only way a user corrects a
-phase:
+Analyze (`epReanalyze`, which runs `eflReanalyzeOnce`) is how a user picks a phase's
+frame (Swap L/R, below, also moves frames between a clip's left and right cards):
 
-1. The displayed frame is posed with Thunder at full stored size. If the result is
-   weak, one retry runs on a contrast-stretched copy and is used only if it is not
-   weak (section 7.6).
+1. The displayed frame is drawn at full stored size and posed. Under v2 the detector
+   proxy answers with the scan's tracked pose of that frame (scaled to the canvas), or,
+   for a frame the tracker did not follow, a cached single-frame search; the weak-pose
+   retry is a no-op there. Under `?detector=v1` it is posed with Thunder, and a weak
+   result gets one retry on a contrast-stretched copy, used only if it is not weak
+   (section 7.6). When the clip is swapped (Swap L/R, below) the pose is relabelled
+   before anything reads it (`eflClipPose`).
 2. No pose: the measurements panel shows "No pose detected — try a different frame"
    and nothing is committed.
 3. A pose, even a weak one: the frame is committed. `ph.t`, `ph.kps`, `ph.metrics`
-   and the other fields are overwritten; there is no undo. The card gets the new
-   thumbnail, time, badge and measurements; an undetected card is rebuilt into a normal
-   one; the side-view summary column updates (side-on side phases only); the Complete
-   analysis bar is re-evaluated. A report already on screen is not touched
-   (section 4.7).
+   and the other fields are overwritten; there is no undo. The metrics get the scan's
+   hints for the clip at that frame's time (`eflMetricHints(key, runT)`, sections 7.2
+   and 7.4). The card gets the new thumbnail, time, badge and measurements; an
+   undetected card is rebuilt into a normal one; the side-view summary column updates
+   (side-on side phases only); the Complete analysis bar is re-evaluated. If Complete
+   analysis has built the report, the rules re-run and the report is redrawn
+   (`eflRefreshIssues`), and the run no longer counts as saved (`eflAnalysisChanged`,
+   section 4.7).
 4. One run at a time, and a run is labelled with the frame it posed (`runT`), even if
    the user steps on while it runs: the card then keeps that frame, and the inspector
    shows the frame now selected as not yet analysed. A call while a run is going waits
@@ -539,12 +670,37 @@ jump pill, or the phone Complete analysis button) opens a prompt, "Use this new
 frame?", with "↻ Analyze this frame" (commits if a pose is found, then leaves) and
 "Keep the previous frame".
 
-Swap L/R (`swapLegs`, `index.html:984-1030`) exchanges every left/right keypoint pair
-in the committed pose (not only the legs), recomputes the measurements and redraws. It
-runs no pose estimation and is undone by pressing it again or by the next Analyze. It
-is disabled while the phase has no pose. It redraws the committed pose over whatever
-frame is displayed, so after stepping away the skeleton sits on a different frame from
-the one it was measured on.
+Swap L/R (`swapLegs`, `index.html:1000-1112`) means "left and right are the wrong way
+round in this clip". The page keeps one flag per clip (`eflClipSwapped`, `{side, front,
+back}`), and pressing the button toggles the flag of the clip the open phase belongs
+to:
+
+1. Each left/right pair of that clip's phases trades frames (`eflSwapClipFrames`):
+   `l_foot`/`r_foot`, `l_toe`/`r_toe`, `mid_front_l`/`mid_front_r`,
+   `mid_back_l`/`mid_back_r`. The fields traded are `t`, `detected`, `kps`, `noPose`,
+   `analyzedT`, `metrics`, `frontBackMetrics`, `sideView` and `legSwapWarning`, and
+   both poses get all eight left/right keypoint pairs exchanged (eyes, ears,
+   shoulders, elbows, wrists, hips, knees, ankles). So a foot strike of the leg
+   MoveNet called left, which is really the right leg, moves to the R card, and its
+   lead and trail angles come from the leg doing it (the old relabel-only Swap left
+   the frame on the L card and put the swing leg in lead). Mid-stance has no twin: its
+   pose is only relabelled.
+2. Each changed phase is measured again from its stored pose with the clip's hints
+   (`eflMeasurePhase`; no pose estimation), its card is redrawn (`eflRenderCard`), the
+   side summary is rebuilt, the report is refreshed if built (`eflRefreshIssues`),
+   the saved flag is cleared and the Complete bar re-evaluated.
+3. The inspector follows the frame on screen to the card it now belongs to, and a
+   toast says so: "Left and right swapped on every frame of the side clip. This frame
+   is now R foot strike, and the left and right cards traded frames." ("Swap undone
+   on every frame of the … clip" when it is pressed again).
+4. Every later pose from that clip is relabelled the same way (`eflClipPose`): card
+   analysis, inspector Analyze and the admin label tools. A re-Analyze therefore keeps
+   the swap.
+
+The button shows the clip's state (`aria-pressed`, "⇄ Undo L/R swap"), is ignored
+while Analyze runs and does nothing on a phase with no pose. A new scan, Re-scan, New
+analysis and a cancelled scan clear every flag (`eflResetClipSwap`). The PDF draws the
+stored, already relabelled poses.
 
 Clear overlay redraws the frame without the skeleton and changes nothing else.
 
@@ -571,7 +727,7 @@ is open), except while the tour runs. Focus returns to the card on close.
 ### 4.7 Complete analysis
 
 The fixed bar at the bottom (`#complete-analysis-bar`) appears as soon as three of
-the session's phases are analysed (`checkAllAnalyzed`, `index.html:1037-1057`). Its
+the session's phases are analysed (`checkAllAnalyzed`, `index.html:1146-1170`). Its
 text, with T the session's phase count (9, or 7 without a front clip):
 
 - "All T phases analyzed — ready to build your report", or "D of T phases analyzed —
@@ -582,7 +738,8 @@ Its title in the markup, before `checkAllAnalyzed` first fills it, is "Review yo
 frames".
 
 Nothing requires every phase or any quality level. A side phase showing "Needs
-side view" and a phase with a weak pose both count as analysed. The bar is hidden by
+side view" and a phase with a weak pose both count as analysed for the bar, although
+the rules and the report leave the first out (sections 8, 10.1). The bar is hidden by
 CSS while the inspector is open.
 
 On phones (up to 700 px wide, or landscape up to 500 px tall) the inspector carries
@@ -599,14 +756,30 @@ and the frame-step buttons still fit together. The panel ends above the act-as b
 for real, the walkthrough's "forced" flag on the bar is cleared, so ending the tour
 does not hide it.
 
-"◉ Complete analysis →" (`completeAnalysis`, `index.html:1059-1097`) ends the tour if
+"◉ Complete analysis →" (`completeAnalysis`, `index.html:1192-1234`) ends the tour if
 it is running, closes the inspector, runs the issue rules (six, or five without a
-front clip), renders the report, moves focus to the report heading (not back to the
-phase card), shows the save form, the
+front clip), clears the saved flag, renders the report, moves focus to the report
+heading (not back to the phase card), shows the save form, the
 report, the measurement tables, the coaching call-to-action and the footnotes below
 the cards, applies the paywall, scrolls to the report, and hides the bar. The cards
-stay on the page above; the user can scroll up and change a frame. Doing so brings
-the bar back, and the report is rebuilt only when it is pressed again (section 15).
+stay on the page above; the user can scroll up and change a frame.
+
+After that, every change to a phase rebuilds the findings at once: card analysis,
+inspector Analyze, Swap L/R, a frame set by the admin label tools, and a change of
+grading sex (including the profile's gender arriving after sign-in) all call
+`eflRefreshIssues()` (`index.html:1175-1180`), which re-runs `detectIssues()` and
+`renderReport()` whenever `lastIssues` is not null and no saved session is on screen.
+So the report, Save, the pre-checkout autosave and the PDF never pair new
+measurements with old findings. Swap L/R also re-evaluates the Complete bar.
+
+The saved flag: `saveAnalysis` sets `window.__eflSavedThisRun` to the new document's
+id; `eflAnalysisChanged()` (`index.html:1186-1190`) sets it back to `false` and clears
+the "Saved successfully!" status. It runs on every change to the analysis: card and
+inspector Analyze, Swap L/R, the start of a scan or Re-scan, Complete analysis, a
+label-tool frame and a sex change under a live analysis. Opening a saved session
+asks before replacing live work unless the flag is set (4.10), and the pre-checkout
+autosave reuses the saved document only while it is set (4.9). Pressing Complete
+again after a save therefore makes opening another session ask first.
 
 ### 4.8 The report on screen
 
@@ -620,9 +793,11 @@ In page order:
    full deep dive →", sits in the principles card (item 8).
 5. Six issue cards, one per rule, in this order: Overstriding, Hip drop, Arms
    crossing midline, Torso position, Arm angle too open, Knee valgus. Each has a chip:
-   Notable, Mild, ✓ Clear, or Not measured (the rule had no input at all). Detected
-   issues can carry a tag "Left side only", "Right side only" or "Both sides" ("arm" /
-   "arms" for arms crossing) and a link to their breakdown. Without a front clip there
+   Notable, Mild, ✓ Clear, or Not measured (the rule had no usable input, section
+   10.1). Detected issues can carry a tag "Left side only", "Right side only" or "Both
+   sides" ("arm" / "arms" for arms crossing) and a link to their breakdown. "only" is
+   used only when the other side was measured; otherwise the tag reads, for example,
+   "Left arm · right not measured" (`eflSideTagText`). Without a front clip there
    are five: the arms-crossing card is left out, not shown as Not measured. A front
    clip that was chosen but failed to decode keeps the card, as Not measured.
 6. "Detailed breakdowns": one collapsible block per detected issue with What this
@@ -635,8 +810,11 @@ In page order:
 8. "Four universal principles": a static card with an expandable deep dive.
 9. "Side view measurements": a table with one column per side phase and one row per
    metric, each cell showing the value, a range symbol and Within / Above / Below
-   range. Column headers open that phase in the inspector (plain text in a saved
-   session); an undetected phase's header carries ⚠.
+   range, or "side view needed" (warn style) for a phase whose frame is not a side
+   view. Column headers open that phase in the inspector (plain text in a saved
+   session); an undetected phase's header carries ⚠. The subtitle says angles are
+   compared to elite reference ranges, or to a default range where there is not
+   enough elite data yet.
 10. "Front/back view measurements", inside the same section as item 9 and shown only
     when at least one front or back phase has measurements: stance side, hip drop,
     stance-knee FPPA and left/right wrist crossing for the four front and back phases
@@ -655,7 +833,7 @@ In page order:
 Browser print gives a compact light version of the report; blurred sections are
 removed from print.
 
-### 4.9 Paywall and checkout (`auth-paywall.js:150-263`)
+### 4.9 Paywall and checkout (`auth-paywall.js:185-302`)
 
 `applyPaywallState()` runs when a report is shown and on every pass-state change.
 
@@ -668,40 +846,61 @@ Locked:
 - the report's intro line becomes "Unlock your full report to see what each finding
   means, why it might matter, and the form cues to work on.";
 - a teaser banner shows how many issues were found without naming them ("N issues
-  detected in your form"), or "Clean run — but there's more behind that result", or
-  "Your scan is incomplete — N of 9 phases have no usable frame" ("of 7" without a
-  front clip) with a link back to the cards (`report-render.js:96-146`);
+  detected in your form"), or "Clean run — but there's more behind that result", or,
+  when nothing was found but something could not run, "Your scan is incomplete — N of
+  9 phases have no usable frame" ("of 7" without a front clip) or, with every phase
+  usable but a check unmeasured, "Your scan is incomplete — N of 6 checks couldn't be
+  run" ("of 5"), with a link back to the cards (`renderAnomalyBanner`,
+  `report-render.js:197-254`). It counts findings and unmeasured checks with the
+  report grid's own rule (`eflReportChecks`, `eflIssueFound`, `eflUnmeasuredChecks`),
+  so it never says "Clean run" while the grid shows "Not measured";
 - the paywall card shows "Unlock your full report", $90, "90-DAY PASS · UNLIMITED
   ANALYSES" and an "Unlock pass" button.
 
 "Unlock pass" (`startPassCheckout`):
 
-1. The button reads "Saving and opening checkout...". The current analysis is saved to
-   the user's sessions as "Pre-checkout autosave" (`autosave: true`, dated today) and
-   its id stored in `localStorage['esformlab_resume_id']`. When a saved session is
-   already open, nothing is saved and that session's id is stored instead. Nothing is
-   saved, and no id stored, when no phase has measurements or the autosave write
+1. While the admin is acting as an athlete the purchase is refused first, with the
+   shared act-as toast (`esLabs.requireNotActing`), before anything is written: no
+   autosave, no frames, no resume id, no checkout. Purchases always go to the real
+   account.
+2. The button pressed (the report's, or Compare's) reads "Saving and opening
+   checkout...". `autosaveAnalysisForResume` picks the session to reopen after
+   checkout, stored in `localStorage['esformlab_resume_id']`:
+   - a saved session on screen: that session, nothing written;
+   - a live analysis saved during this run and unchanged since
+     (`window.__eflSavedThisRun` holds its id, section 4.7): that document, reused;
+   - otherwise a new document (`autosave: true`) built by the same builder as Save
+     (`eflBuildAnalysisDoc`), named with the name and date typed on the save form, else
+     "Session <YYYY-MM-DD>" with the local date; it then counts as saved for this run.
+   Nothing is saved, and no id stored, when no phase has measurements or the write
    fails; checkout goes ahead anyway. The autosave exists because checkout is a
    full-page redirect that discards the videos and all in-memory state.
-2. Redirects to Stripe with success URL `/esformlab/?paid=1` and cancel URL the
+3. After the write or the reuse of a live analysis (not for a saved session on
+   screen), the phase frames (`capturePhaseImages`, with their overlays) are kept in
+   this browser only, keyed by the document's id
+   (`eflStoreFrameSnapshot`, section 11.2), so the PDF after checkout still has them.
+   The capture may take up to 12 s and the local write up to 3 s more; a failure only
+   means no snapshot.
+4. Redirects to Stripe with success URL `/esformlab/?paid=1` and cancel URL the
    current page. If starting checkout fails, an alert "Could not start checkout: …"
-   shows and the button resets.
-3. On return to `?paid=1`, a toast reads "Pass unlocked — finishing setup…" until the
+   shows (not for a refusal the shared module has already shown) and the button
+   resets.
+5. On return to `?paid=1`, a toast reads "Pass unlocked — finishing setup…" until the
    pass state arrives, then "Pass unlocked — your full report is ready." and `paid` is
    removed from the URL.
-4. On any page load where the stored id is present, whether or not payment went
+6. On any page load where the stored id is present, whether or not payment went
    through (a cancelled checkout returns to a fresh page too), the session with that
    id opens in saved view once the sessions list has loaded, and the localStorage key
-   is removed (`maybeResumeAfterCheckout`, `auth-paywall.js:252-263`). The live cards
-   and videos are gone at that point.
+   is removed (`maybeResumeAfterCheckout`, `auth-paywall.js:290-302`). The live cards
+   and videos are gone at that point; the kept frames are offered to its PDF (4.11).
 
 ### 4.10 Save, My Sessions, saved view, Compare (`saved-analyses.js`)
 
 Save form: session name, date (defaults to today), "Save analysis". Both fields are
 required. The save writes one document (schema in section 11, including `noFront`),
-shows "Saved
-successfully!", and re-enables the button after 3 s; each further press writes
-another document, so the same analysis can be saved more than once. A note "No pass
+marks the run saved with the new document's id (`window.__eflSavedThisRun`, 4.7),
+shows "Saved successfully!", and re-enables the button after 3 s; each further press
+writes another document, so the same analysis can be saved more than once. A note "No pass
 yet? Save it anyway." shows for unpaid users. Under the form, "Start a new analysis"
 does the same as the nav's New analysis (section 4.12).
 
@@ -710,15 +909,31 @@ sex, "N issues detected" (or "No issues detected"), View and Delete (Delete asks
 "Delete this analysis? This cannot be undone."), and a checkbox for comparing. The
 compare bar appears only when there are two or more sessions; ticking a third box
 unticks the earliest-ticked one. Pre-checkout autosaves appear here as ordinary
-sessions; nothing filters or removes them.
+sessions; nothing filters or removes them, but an analysis already saved and
+unchanged is reused rather than saved again (4.9). Delete also deletes the session's
+local frame snapshot and, if it was this run's saved document, clears the saved flag.
 
-Viewing a saved session (`viewSavedAnalysis`, `saved-analyses.js:299-387`):
+Every saved document is cleaned when it is listed, opened or compared
+(`eflSanitizeSavedDoc`, `saved-analyses.js:44-151`). The rules let a user write
+anything into their own documents, and the admin opens them while acting as that
+user with the admin's own sign-in in the tab, so only known keys pass: the sex, the
+severities, the side-tag noun (`side` / `arm`), the torso cue, the views
+(`front` / `back`), the stance side, `hipDropRef` and the quality are whitelisted;
+`detected`, `measured`, `sideMeasured.L/R`, `sideView` and `noFront` must be
+booleans; every number must be a finite number; a detected issue needs a known
+severity, and `measured: false` clears a finding; name, date and details stay text and
+are escaped wherever they reach `innerHTML`. The report's sinks whitelist the same
+values again (`report-render.js`). `esformlab/saved-analyses.test.js` runs hostile
+documents (script tags, attribute breakouts, objects for strings, NaN and strings for
+numbers) through the list, the saved view, the tables and Compare.
+
+Viewing a saved session (`viewSavedAnalysis`, `saved-analyses.js:591-697`):
 
 - does nothing while a scan is running, apart from the toast "Wait for the scan to
   finish, or cancel it, before opening a saved session." (the scan writes into
   `phases` and reads `eflNoFront`, both of which opening a session replaces);
 - asks first if live work (a report or analysed phases) would be replaced, unless it
-  was saved during this run;
+  was saved during this run and has not changed since (the saved flag, 4.7);
 - shows a sticky "Saved session" banner with the name and date and buttons "All
   sessions" and "New analysis";
 - shows the report, the measurement tables, the coaching call-to-action and the
@@ -727,32 +942,48 @@ Viewing a saved session (`viewSavedAnalysis`, `saved-analyses.js:299-387`):
 - sets `eflNoFront` from the document's `noFront` before anything is built; a
   document saved before the front clip was optional has no `noFront` and opens as a
   three-clip session;
-- rebuilds `phases` from the saved numbers with no keypoints, for the session's phases
-  only (front phases left over from the session shown before are dropped). The cards
-  are hidden and the column headers are plain text, so there is no way into the
-  inspector. The live session's decoded frames are not released;
+- rebuilds `phases` from the cleaned numbers with no keypoints, for the session's
+  phases only (front phases left over from the session shown before are dropped). A
+  side phase gets the saved `sideView` (documents saved before it was stored read as
+  side views). The cards are hidden and the column headers are plain text, so there
+  is no way into the inspector. The live session's decoded frames are not released;
+- looks up the session's local frame snapshot and, when this browser kept one, offers
+  it to the PDF as `window.eflSavedFrameImages = {docId, images}` (else `null`);
 - switches the grading sex to the saved session's sex (the live choice is restored
   when the user leaves through New analysis);
-- renders the report from the saved `issues` object as stored; the rules are not
-  re-run.
+- renders the report from the saved (cleaned) `issues` object; the rules are not
+  re-run. Whether each check was measured comes from its stored `measured` flag, or,
+  for documents saved before the flag existed, from the saved phases (10.1).
 
 Compare: tick two sessions, press "Compare selected sessions". The overlay puts the
 earlier session (by entered date, then save time) as Session A. Two pickers, "Session
 A (earlier)" and "Session B (later)", let the user choose any two saved sessions; a
 pair picked the wrong way round is swapped with the note "Swapped so Session A is the
-earlier one". It shows a six-row "Issue changes" grid (severity in A and in B, and
-Improved / Same / Worsened, from the saved `issues`; five rows when either session has
-`noFront: true`, because its missing arms-crossing issue would read Clear and could
-show a false Improved), and a collapsed "Angle
-measurements detail" table of side-view measurements with the change coloured green
-when B moved closer to the middle of the reference range, amber when further, grey
-when the change is under 0.5. The range used is the one for the sex currently
-selected on the page, not either session's saved sex (`saved-analyses.js:582`). The
-on-screen comparison is not blurred for unpaid users; its PDF button shows "Requires
-an active 90-day pass" under it for them and is server-gated. Printing with Compare
-open prints the comparison instead of the report.
+earlier one". It shows a six-row "Issue changes" grid (`eflCompareIssueRows`: Notable,
+Mild, Clear or Not measured in A and in B, and Improved / Same / Worsened between them,
+from the saved `issues`; five rows when either session has `noFront: true`). A check
+missing from a session, or not measured in it by the rule in section 10.1, reads "Not
+measured" and gets "Not compared" instead of a direction. Torso position flagged in
+both sessions but the other way (upright, then lean) reads "↔ Changed", as in the
+comparison PDF. Then a collapsed "Angle measurements detail" table of side-view
+measurements with the change coloured green when B moved closer to the middle of the
+reference range, amber when further, grey when the change is under 0.5; a side phase
+saved as not a side view shows no values. The range used is the one for the sex
+currently selected on the page, not either session's saved sex (`runCompare`,
+`saved-analyses.js:878-962`); for the foot-strike lead-foot offset it is
+overstriding's pooled baseline (9.3).
 
-### 4.11 PDF (`downloadReport`, `index.html:3190-3275`)
+Without a pass the verdicts are the paid part, as in the report: an unlock card
+("Unlock your comparison", "See which issues improved or worsened between these two
+sessions, and download the comparison PDF. One pass covers as many videos as you want
+for 90 days.", "Unlock pass", "$90 · 90-day pass · secure checkout via Stripe") sits
+above a blurred stand-in grid that holds no verdicts at all (`eflCompareLockedHtml`).
+The angle table stays visible. The PDF button shows "Requires an active 90-day pass"
+under it and is server-gated. When the pass arrives, an open Compare redraws
+(`applyPaywallState`). Printing with Compare open prints the comparison instead of
+the report.
+
+### 4.11 PDF (`downloadReport`, `index.html:3536-3620`)
 
 Requires a completed analysis and a signed-in user. For an unpaid user the buttons
 sit inside the blurred block and cannot be clicked; if the call is made anyway the
@@ -760,11 +991,13 @@ server returns `permission-denied`.
 
 The PDF buttons read "Generating PDF…" while the request runs. The page captures one
 JPEG per detected phase that has keypoints (at most 640 px wide, quality 0.62, the
-committed frame with its overlay), then calls `generateFormReport` with the save
-form's session name (sent as both `athleteName` and `sessionName`, empty if the field
-is empty) and date (today if empty), the selected sex, `{metrics}` for each phase that
-has `metrics` (or `{frontBackMetrics}` for a phase that has only those, as a saved
-front or back phase does), the current issues object, the images and `noFront` (`eflNoFront ===
+committed frame with its overlay, drawn with the clip's view so a front or back frame
+gets no angle arcs), then calls `generateFormReport` with the save form's session
+name (sent as both `athleteName` and `sessionName`, empty if the field is empty) and
+date (today if empty), the selected sex, the phases (`eflPhasePayload`: `{metrics}`
+for each phase that has `metrics`, or `{frontBackMetrics}` for a phase that has only
+those, as a saved front or back phase does, plus `sideView: true|false` on side
+phases), the current issues object, the images and `noFront` (`eflNoFront ===
 true`). It sends no `tzOffsetMin`.
 In a saved session the name and date come from the saved document instead. The PDF
 comes back base64-encoded and is downloaded. Failures show an alert: a pass message
@@ -776,27 +1009,37 @@ arm crossover" in the all-clear sentence), shows only the two back columns of th
 measurements table, titled "Back-view measurements" with no wrist-crossing rows, and
 draws no front frames.
 
-From a saved session the PDF has no frame images, because no keypoints were saved.
-Its front/back measurements table is filled from the saved phases' `frontBackMetrics`,
-which `frontBackMetricsOf` in `functions/report-renderer.js` reads when `metrics` is
-absent. The PDF downloaded right after checkout comes from the autosaved session, so
-the same applies to it.
+A side phase sent with `sideView: false` gives the PDF no side angles, as on screen:
+not graded, no bell curves, "not side view" in its column header and "Not a side
+view: angles not used" under its captured frame (section 10.3).
 
-The comparison PDF (`downloadComparisonPDF`, `saved-analyses.js:606-653`) sends only
+From a saved session no keypoints were saved, so the frames cannot be drawn again.
+The page uses the frames kept in this browser for that session instead
+(`eflSavedFrameImage`: only while `window.eflSavedFrameImages.docId` is the session on
+screen, and only JPEG data URLs), and in a saved session's view it never draws from
+clips still loaded for a live analysis. The frames are kept only by the pre-checkout
+autosave (4.9), so the PDF downloaded right after checkout, on the same browser, has
+them; a session saved with Save, opened on another device, older than 30 days or
+pushed out by five newer snapshots has none. The front/back measurements table is
+filled from the saved phases' `frontBackMetrics`, which `frontBackMetricsOf` in
+`functions/report-renderer.js` reads when `metrics` is absent.
+
+The comparison PDF (`downloadComparisonPDF`, `saved-analyses.js:968-1015`) sends only
 the two session ids (plus the athlete's uid as `ownerUid` when the admin is acting as
 them); the server reads both documents itself, and leaves the arms-crossing row out
 when either has `noFront: true`.
 
 ### 4.12 Re-scan, New analysis
 
-Re-scan (desktop only, `rescan`, `index.html:3280-3321`): confirms if there is work
+Re-scan (desktop only, `rescan`, `index.html:3623-3666`): confirms if there is work
 to lose ("Re-scan the videos? This replaces every frame you picked and your
-report."), clears all phases and the report, and runs the scan again on the frames
-already in memory. Clips are not decoded again, so a clip that decoded with holes
-keeps them.
+report."), clears all phases, the report, the saved flag and every Swap L/R, and
+runs the scan again on the frames already in memory. Clips are not decoded again, so
+a clip that decoded with holes keeps them. Under v2 the cached poses are reused, so
+only the picking runs again.
 
-New analysis (`startNewSession`, `saved-analyses.js:113-165`; `resetApp`,
-`index.html:3324-3381`):
+New analysis (`startNewSession`, `saved-analyses.js:402-454`; `resetApp`,
+`index.html:3669-3730`):
 
 - during a scan, which for this purpose lasts until the cards have finished analysing
   on the review screen: confirms ("Stop the scan and start over? …"), then reloads the
@@ -804,8 +1047,9 @@ New analysis (`startNewSession`, `saved-analyses.js:113-165`; `resetApp`,
 - on phones: confirms if there is analysed work, then always reloads the page;
 - on desktop: confirms if there is analysed work, then resets in place: frames
   released, files cleared, drop zones reset (the "Remove front clip" button hidden),
-  `eflNoFront` back to false, the Analyze button disabled with its label reset, save
-  form cleared, back to the upload screen. The selected sex is kept.
+  `eflNoFront` back to false, every Swap L/R cleared, the Analyze button disabled with
+  its label reset, save form cleared, back to the upload screen. The selected sex is
+  kept.
 - from a saved session there is no confirmation; leaving restores the sex that was
   selected before the saved session opened.
 
@@ -830,15 +1074,14 @@ Behaviour that follows the user-agent test (`IS_MOBILE_RUNNER`):
 | Area | Desktop | Phone |
 |---|---|---|
 | Stored frames | longest side 1280 px, up to 60 fps, up to 900 frames per clip, JPEG quality 0.82 | 960 px, 30 fps, 600 frames, quality 0.8 |
-| Frame store limits | up to 300 seek-filled frames, 24 decoded frames cached for scrubbing | 150, 10 (`index.html:728-730`) |
+| Frame store limits | up to 300 seek-filled frames, 24 decoded frames cached for scrubbing | 150, 10 (`FRAME_STORE_OPTS`, `index.html:738-740`) |
 | Frame capture speed | up to 2x playback | 1x |
 | TF.js backend | automatic choice | WebGL forced, automatic if that fails (`index.html:1107-1115`) |
-| Coarse scan model | Thunder | Lightning (Thunder if Lightning failed to load) |
-| Side coarse samples | 150 | 75 |
-| Front and back samples | 50 each | 25 each (back only without a front clip) |
-| Pauses | none | 60 ms every 10 samples; 1.5 s between views (once, before the back scan, without a front clip) |
-| TF.js memory | no scope | one engine scope opened before the scan and closed after the card analysis, releasing the tensors made in between (`index.html:1340-1351`, `:1588-1596`) |
-| Refinement, cards, inspector | Thunder | Thunder |
+| Scan (v2) | Lightning tracks the runner, Thunder poses every stored frame | the same models and every stored frame (fewer, smaller frames: the row above) |
+| Scan (`?detector=v1`) | coarse scans with Thunder: 150 side samples, 50 front and 50 back | Lightning (Thunder if Lightning failed to load): 75 side samples, 25 front and 25 back (back only without a front clip) |
+| Pauses | none | 60 ms every 10 model calls (v1: every 10 samples); 1.5 s between views (once, before the back scan, without a front clip) |
+| TF.js memory | no scope | one engine scope opened before the scan and closed after the card analysis, releasing the tensors made in between |
+| Refinement (v1), cards, inspector | Thunder (v2: the cached tracked poses) | the same |
 | Re-scan button | shown | hidden |
 | New analysis | resets in place | reloads the page |
 
@@ -849,8 +1092,9 @@ one card per row, and a sticky Analyze button once the side and back files are c
 at 600 px; stacked controls at 480 px.
 
 Because one is a user-agent test and the other a width test, a tablet in landscape
-gets phone sampling with the desktop layout and without the upload-screen notice,
-and a narrow desktop window gets the notice with desktop sampling.
+gets the phone frame limits and pacing with the desktop layout and without the
+upload-screen notice, and a narrow desktop window gets the notice with desktop
+limits.
 
 ---
 
@@ -861,32 +1105,93 @@ two or three files (uploadedFiles.side / back, and front when one was chosen)
   │  FrameStore.extract, one clip at a time on one <video>
   ▼
 a frame store per file (videoEls.side / front / back; front stays null without a front clip)
-  │  side coarse scan: 150 samples (75 on phones), canvas at most 400 px wide
-  │  body-scale filter, then findPhases
+  │  v2, per clip: EslPoseV2.trackClip finds and follows every person (tracks), poses
+  │  every stored frame on a runner-centred square with Thunder (stateless), and caches
+  │  the poses; EslGaitEvents.detect picks the phase frames from them
   ▼
-l_foot, r_foot, l_toe, r_toe, mid: time + detected flag
-  │  refineLegPlateau('left'), then ('right'): 33 ms steps, full stored frame, Thunder
+side: l_foot, r_foot, l_toe, r_toe, mid; front (front clip only) and back: mid_*_l / mid_*_r
+  each a time, detected flag and the scan's (relabelled) pose; plus the clip's hints
+  │  review screen built; analyzeCard per detected phase
+  │  (the detector proxy answers with the cached pose of that frame)
   ▼
-l_foot / l_toe and r_foot / r_toe overwritten with refined times
-  │  front scan (skipped without a front clip), then back scan: 50 samples each
-  │  (25 on phones), same small canvas
-  ▼
-mid_front_l, mid_front_r (front clip only), mid_back_l, mid_back_r: time + detected flag
-  │  review screen built; analyzeCard per detected phase (Thunder, full stored frame)
-  ▼
-per phase: keypoints, metrics, sideView, frontBackMetrics, quality badge
-  │  user review in the inspector: Analyze this frame / Swap L/R
+per phase: keypoints, metrics (with the scan's hints), sideView, frontBackMetrics, quality badge
+  │  user review in the inspector: Analyze this frame / Swap L/R (whole clip)
   ▼
 per phase: user-committed time, keypoints, metrics
-  │  Complete analysis: detectIssues() then renderReport()
+  │  Complete analysis: detectIssues() then renderReport();
+  │  every later change re-runs both (section 4.7)
   ▼
 lastIssues (six findings, five without a front clip)  ──►  on-screen report, save, PDF
 ```
 
+Under `?detector=v1` the middle is the previous detection: a side coarse scan of 150
+samples (75 on phones) on a canvas at most 400 px wide, the body-scale filter and
+`findPhases`; `refineLegPlateau('left')`, then `('right')` at 33 ms steps on full
+stored frames; then front and back scans of 50 samples each (25 on phones). Sections
+5.2, 5.3 and 6 describe it.
+
 Two separate questions are answered at different points. *Which frame* belongs to a
-phase is decided by the scan (sections 6.2 to 6.6) or by the user. *What the body is
-doing* in that frame is measured afterwards by `analyzeCard` or `epReanalyze` from a
-fresh pose of that one frame. The scan's own poses are not used for measurements.
+phase is decided by the scan (v2: `esformlab/v2/README.md`; v1: sections 6.2 to 6.6) or
+by the user. *What the body is doing* in that frame is measured afterwards by
+`analyzeCard` or `epReanalyze`. Under v2 the pose they measure is the scan's own: the
+detector proxy (`makeProxy`, `scan-v2.js:434-457`) answers their `estimatePoses` call
+with the tracked pose of the frame the canvas shows (`EslPoseV2.poseAt`), and poses
+afresh only a frame the tracker did not follow (a single-frame search). Under v1 the
+measurement comes from a fresh Thunder pose of that one frame, and the scan's own
+poses are not used for measurements.
+
+v2 detection in brief (the README has the detail and the lab numbers):
+
+- **Tracks and segments.** pose-v2 follows each person it finds as a track
+  (`frames[].trk`), and scan-v2 hands the tracks and scene cuts to gait-events. A
+  clip is split into segments (one track, no scene cut), and each is analysed on its
+  own: facing direction, leg-continuity repair, contact extrema, stride period,
+  scale smoothing, front/back detrending, mid-stance maxima, left/right alternation.
+- **The runner** is the track posed in the most frames (`diag.tracks.main`), not
+  pose-v2's track 0, which is the best-ranked by confidence, size and length and can
+  be a large passer-by near the camera. Strides and mid-stances on other tracks still
+  compete at half their quality (`C.OTHER_TRACK`), and the body-size term is measured
+  against each track's own frames, so a bigger person no longer wins on size while
+  the runner's second pass can still supply a phase the main pass lacks. A pick on
+  another track gets the "also shows someone else or another pass" warning (4.3).
+- **Facing per segment.** Each segment's facing comes from its own vote; a segment
+  whose vote is under 3 (`C.FACING_SURE`) takes the clip's. So an out-and-back clip's
+  second pass is not read backwards. `diag.dir` is the runner's track's facing and
+  `diag.facingAt` the facing per frame. A runner who turns inside one continuous
+  track is not handled.
+- **Leg identity** on side views is MoveNet's majority labels with continuity repair
+  (`diag.legSwap`); the facing only says which way is forward. A clip MoveNet labels
+  the wrong way round throughout stays that way, which is what Swap L/R is for (4.6).
+- **Upper-body relabel on front and back views.** The legs are put in anatomical
+  order from the hips and, separately, the eyes, ears, shoulders, elbows and wrists
+  from the shoulders (`diag.armSwap`, per frame); when the shoulders cannot tell (one
+  under a 0.2 score, or the two within 0.1 trunk lengths) the upper body follows the
+  legs. Without this, a frame where MoveNet mirrors the whole body would come out with
+  the hips corrected and the arms still mirrored, and read as both arms crossing the
+  midline. scan-v2 applies both relabels to every pose it hands the page (picks,
+  cards, inspector). Side views keep MoveNet's arm labels.
+- **Hidden far leg.** A contact has a twin when the other leg has a contact in the
+  same segment less than 0.15 stride (at most 0.1 s) away; real legs alternate half
+  a stride apart. When at least half the clip's contacts have a twin
+  (`C.COINCIDE_SHARE`), MoveNet has likely put both legs' labels on the near leg: the
+  foot-strike and toe-off picks made from twinned contacts, on one leg only (the
+  weaker by summed pick confidence when both legs have such picks), get their
+  confidence multiplied by 0.25 and are named in the scan warning
+  (`twinPicks`, `diag.legsCoincide = {leg, keys}`; `diag.coincide` is the share). On
+  the lab's 45 side clip views no labelled clip is flagged. Below that share the
+  twins are lone label swaps: no warning, and twinned contacts count half as
+  candidates so each leg's pick takes a clean stride when it has one.
+- **Hints.** `EslScanV2.hintsFor(videoKey, t)` gives the page's metric code
+  `{facing: 1 | -1 | null, roll: degrees | null}` for the clip in that slot: `facing`
+  for side clips (with `t`, that of the track or pass shown at `t`; +1 = moving toward
+  image +x), `roll` for front and back clips (the page's `eflClipRoll` over the
+  runner's posed frames, section 7.4). A clip's hints are stored as soon as it is
+  scanned, so the cards analysed at the end of the scan get them. It returns `{}`
+  under `?detector=v1`, when v2 is not active, for a slot v2 has not scanned, and once
+  the clip is replaced by a new upload. The page asks through `eflMetricHints(key, t)`
+  (`index.html:809-812`), which returns `{}` when scan-v2 is missing or throws, and
+  passes the result to every `computeMetrics` and `computeFrontBackMetrics` call (card
+  analysis, inspector Analyze, the label tools, re-measuring after Swap L/R).
 
 ### 5.1 Frame cache (`frame-store.js`)
 
@@ -897,7 +1202,7 @@ Every frame the tool shows or poses is read from a frame store; no code seeks a 
 time. Frames that playback missed are filled by seeking. The decoder is then
 released, so only one decoder is ever live.
 
-Options the page passes (`FRAME_STORE_OPTS`, `index.html:728-730`):
+Options the page passes (`FRAME_STORE_OPTS`, `index.html:738-740`):
 
 | Option | Desktop | Phone | Effect |
 |---|---|---|---|
@@ -910,8 +1215,8 @@ Options the page passes (`FRAME_STORE_OPTS`, `index.html:728-730`):
 | `cacheMax` | 24 | 10 | Decoded frames kept in memory at once. |
 
 The minimum gap between stored frames is `max(1/maxFps, duration/maxFrames)`
-(`frame-store.js:208`, `:410`), and a frame is kept when it is at least 0.9 of that gap
-after the last kept one (`:285`). The resulting ceiling on the stored rate:
+(`frame-store.js:264`, `:492`), and a frame is kept when it is at least 0.9 of that gap
+after the last kept one (`:345`). The resulting ceiling on the stored rate:
 
 | Clip length | Desktop | Phone |
 |---|---|---|
@@ -921,14 +1226,26 @@ after the last kept one (`:285`). The resulting ceiling on the stored rate:
 | 60 s | 15 fps | 10 fps |
 
 These are ceilings, not the rates stored. Only whole source frames are kept, so the
-stored rate is the source rate divided by a whole number: a 60 fps clip of 20 s on
-desktop keeps every second frame (30 fps, not 45), and a 30 fps clip of 30 s on a
-phone keeps every second frame (15 fps, not 20). The hole filler (step 4 below) does
-not add the skipped frames back, because those gaps are under 1.6 periods. A 60 fps
-clip on a phone keeps every second frame up to 20 s, and fewer beyond. At the advised 8
-seconds the `maxFrames` cap binds on neither; only `maxFps` limits the rate.
+playback capture keeps the source rate divided by a whole number: a 60 fps clip of
+20 s on desktop keeps every second frame (30 fps, not 45), and a 30 fps clip of 30 s
+on a phone keeps every second frame (15 fps, not 20). A 60 fps clip on a phone keeps
+every second frame up to 20 s, and fewer beyond. Because of the 0.9, a clip just over
+the cap can keep every frame (a 60 fps clip of 16 s on desktop stores 960, not 900).
+At the advised 8 seconds the `maxFrames` cap binds on neither; only `maxFps` limits
+the rate.
 
-Capture, in order (`frame-store.js:392-448`):
+The hole filler (step 4 below) usually leaves the skipped frames alone, because
+those gaps are under 1.6 periods. Not always: when the minimum gap is between about
+1.11 and 1.25 source frame steps, the keep rule leaves every gap two steps wide,
+which is over 1.6 of the minimum gap, so step 4 seeks the skipped frames back, up to
+`maxSeeks` and spread evenly. That is a 60 fps clip of about 16.7 to 18.7 s or a
+30 fps clip of 33 to 37.5 s on desktop, and a 30 fps clip of about 22 to 25 s on a
+phone. Such a clip ends up with an uneven mix of one- and two-step gaps (with the
+fake video of `frame-store.test.js`: a 17.5 s 60 fps desktop clip stores 825 of its
+1,050 frames, 300 of them seek-filled; a 23 s 30 fps phone clip 495 of 690). Those
+seeks are not real holes, so they never count against coverage.
+
+Capture, in order (`extract`, `frame-store.js:248-563`):
 
 1. Load the file into the `<video>`; wait for metadata (6 s, then a play attempt and
    8 s more), then up to 6 s more for the first frame's data. A decode error gives
@@ -938,13 +1255,18 @@ Capture, in order (`frame-store.js:392-448`):
    in flight; frames arriving past that are skipped. Every 0.5 s of media, if fewer
    than 85% of due frames were stored the playback rate halves (floor 0.5x) and the
    halved rate becomes the new ceiling; if more than 97% were, it doubles up to the
-   ceiling (`maxRate` until a halving lowers it) (`:290-310`). So once a rate has
+   ceiling (`maxRate` until a halving lowers it) (`:355-366`). So once a rate has
    dropped frames, capture never speeds back up. A watchdog checks every second,
    resumes playback if it paused, ends capture after 6 s without a frame, and waits
    while the tab is hidden.
-4. Find holes (gaps larger than 1.6 frame periods, including at the start and end)
-   and fill them by seeking, up to `maxSeeks`, thinned evenly if there are more
-   (`:350-390`). Seek-filling stops early after four failed seeks in a row.
+4. Find gaps larger than 1.6 frame periods (the period being the larger of the
+   source step and the minimum gap), including at the start and end, and fill them by
+   seeking, up to `maxSeeks`, thinned evenly if there are more (`missingTargets`,
+   `seekFill`, `:410-472`). Seek-filling stops early after four failed seeks in a row.
+   Each target is marked real when its gap is a real hole (longer than the keep rule's
+   allowance, below); real targets that end without a frame (thinned away by the cap,
+   failed, or abandoned after the four failures) are recorded for coverage
+   (`stats.seeks.gaveUp`).
 5. If playback gave nothing, or the browser lacks `requestVideoFrameCallback`, fill
    the whole clip by seeking on a grid of at most 30 fps. This needs a known
    duration; without one the store is empty.
@@ -953,7 +1275,7 @@ Capture, in order (`frame-store.js:392-448`):
 `extract` resolves with a store in every case; a clip that could not be decoded
 yields a store with `ok: false` and no frames.
 
-What a store exposes (`frame-store.js:110-179`):
+What a store exposes (`frame-store.js:116-178`):
 
 | Member | Meaning |
 |---|---|
@@ -961,8 +1283,9 @@ What a store exposes (`frame-store.js:110-179`):
 | `videoWidth`, `videoHeight` | stored frame size in px (0 when not ok) |
 | `nativeWidth`, `nativeHeight` | the source clip's size |
 | `duration` | seconds, or `NaN` |
-| `fps` | estimated source frame rate (from the smallest gap between presented frames), or `null`. Not the stored rate. |
-| `coverage` | stored frames divided by expected frames, 0 to 1 |
+| `fps` | the source frame rate: `round(1 / step)`, where `step` is the median gap between presented frames (gaps under 2 ms ignored; `stats.step`), or `null`. Not the stored rate: a 60 fps clip on a phone reads 60. The smallest gap is not used, because jitter or a variable frame rate makes it shorter than almost every real step (a jittery 30 fps clip used to read 35-42). |
+| `coverage` | the share of the clip's timeline without real holes, 0 to 1 (below), 1 when the duration is unknown |
+| `indexAt(t)` | index of the stored frame shown at `t` (v2's hints use it) |
 | `times[]`, `blobs[]` | sorted presentation times and their JPEGs |
 | `frameCount()` | number of stored frames |
 | `image(t)` | the decoded frame shown at `t`: the last stored frame at or before `t + 0.5 ms`; the first frame if `t` is earlier than it |
@@ -974,6 +1297,23 @@ What a store exposes (`frame-store.js:110-179`):
 `image(t)` keeps the last `cacheMax` decoded frames (least recently used first out)
 and closes an evicted frame 1.5 s later, so callers draw it at once.
 
+Coverage (`coverageOf`, `holeAllowance`, `typicalStep` in `FrameStore._core`,
+`frame-store.js:180-236`) counts only real holes, stretches where the clip has frames
+but none was stored. A gap between stored frames is allowed up to
+`0.9 × minInterval + 1.5 × step`: what the keep rule leaves on purpose (a 50 fps clip on
+a phone keeps every other frame; a clip over the frame cap keeps every Nth), plus half
+a step for variable frame rates and timestamp jitter. For each gap, including from 0
+to the first frame and from the last to the end, the missing time is the larger of
+the excess over that allowance and the seek targets given up on inside it (each
+counting one fill period, scaled by the share of tried seeks that found a new frame),
+never more than the gap. Coverage is one minus the missing time over the duration. So
+50 fps phone clips, variable-frame-rate clips (iPhone low-light, 30/60 auto),
+timestamp jitter and clips over the frame cap read 100%, while a stretch the decoder
+never showed, a cut-off end, or a stalled playback whose capped seek fill could fetch
+only some of the rest read under 90% and get the "Only part of the video" warning
+(4.3). `esformlab/frame-store.test.js` checks these cases with the real `extract` and a
+fake video.
+
 Things that follow from this and matter downstream:
 
 - Stored frame spacing is not guaranteed uniform. Times are real presentation
@@ -984,10 +1324,11 @@ Things that follow from this and matter downstream:
 - All frames of every loaded clip stay in memory as JPEG blobs until a reset or
   cancel.
 
-Two helpers are the only readers (`index.html:739-748`): `getVideoFrame(store, t)`
-and `drawVideoFrame(store, t, ctx, w, h)`.
+Two helpers are the only page readers (`index.html:749-760`): `getVideoFrame(store, t)`
+and `drawVideoFrame(store, t, ctx, w, h)`. pose-v2 reads the stores directly to track
+and pose every frame.
 
-### 5.2 Pose models (`initModel`, `index.html:1099-1146`)
+### 5.2 Pose models (`initModel`, `index.html:1236-1290`)
 
 | Variable | Model | Loaded | Used for |
 |---|---|---|---|
@@ -1032,7 +1373,7 @@ Every pose-estimation call site:
 | Admin labelling | `:2332` | Thunder | offscreen, full stored frame |
 | Inspector Analyze, pass 1 and retry | `:3022`, `:3029` | Thunder | `#ep-canvas`, full stored frame; retry as above |
 
-### 5.3 Scan orchestration (`autoScanAll`, `index.html:1325-1604`)
+### 5.3 Scan orchestration (`autoScanAll`, `index.html:1512-1800`)
 
 1. Clear warnings and set `eflNoFront = !uploadedFiles.front` (a re-scan comes here
    directly, so it is set again). On phones, wait for Lightning if it is still loading
@@ -1072,30 +1413,36 @@ was, with `scanInProgress` left `true` and, on phones, the TF.js scope left open
 Before step 9 the scanning screen stays up with no message; during the card loop
 the review screen is already showing and the remaining cards stay at "pending".
 
-### 5.4 Card analysis (`analyzeCard`, `index.html:2106-2166`)
+### 5.4 Card analysis (`analyzeCard`, `index.html:2343-2401`)
 
 Runs once per detected phase, after the review screen is visible, one at a time in
 card order: `l_foot, r_foot, l_toe, r_toe, mid, mid_front_l, mid_front_r,
 mid_back_l, mid_back_r` (without the two front phases when there is no front clip).
-It is called from nowhere else.
+It is called from nowhere else. Its body runs under both detectors; v2 wraps it only
+to record which phase and time the canvas shows, so the detector proxy can answer
+with the cached pose.
 
 1. Draw the stored frame at `ph.t` on the card canvas at full stored size. If no frame
    comes back the canvas is left blank and still posed.
-2. Pose it with Thunder.
+2. Pose it (v1: Thunder; v2: the proxy's cached pose, section 5).
 3. No pose: badge "no pose", `ph.noPose = true`, card marked undetected. `ph.detected`
-   and `ph.kps` are left as the scan set them. Stop.
+   and `ph.kps` are left as the scan set them. The report is refreshed if built and
+   the saved flag cleared (section 4.7). Stop.
 4. Weak pose (section 7.6): pose a contrast-stretched copy once; use that result only
    if it is not weak.
-5. `ph.kps = kps`, `ph.analyzedT = ph.t`.
-6. Front or back phase: `ph.frontBackMetrics = computeFrontBackMetrics(kps)`,
-   `ph.metrics` set to the same object, `ph.sideView = false`. Draw the pose.
-7. Side phase: `ph.metrics = computeMetrics(kps)`, `ph.sideView = isSideView(kps)`.
-   If side view, `addFunctionalMetrics` adds the lead / trail / stance values, the mini
-   metrics and summary column are filled, and the wrong-leg check runs. If not side
-   view, the card shows the side-view warning and no angles.
+5. Relabel the pose when its clip is swapped (`eflClipPose`), then `ph.kps = kps`,
+   `ph.analyzedT = ph.t`.
+6. Front or back phase: `ph.frontBackMetrics = computeFrontBackMetrics(kps,
+   eflMetricHints(key, ph.t))`, `ph.metrics` set to the same object, `ph.sideView =
+   false`. Draw the pose with `{view: 'front' | 'back'}` (overlay only, section 7.8).
+7. Side phase: `ph.metrics = computeMetrics(kps, eflMetricHints(key, ph.t))`,
+   `ph.sideView = isSideView(kps)`. If side view, `addFunctionalMetrics` adds the
+   lead / trail / stance values, the mini metrics and summary column are filled, and
+   the wrong-leg check runs. If not side view, the card shows "⚠ Not a side view — left
+   out of the report" and no angles. Draw the pose with `{view: 'side'}`.
 8. Set the quality badge ("Needs side view" for a side phase that failed the
-   side-view test). If `lastIssues` is not null, re-run `detectIssues()` and
-   `renderReport` (section 15). Re-evaluate the Complete analysis bar.
+   side-view test). Refresh the report if built (`eflRefreshIssues`), clear the saved
+   flag, re-evaluate the Complete analysis bar.
 
 `analyzeCard` never changes `ph.t` or `ph.detected`, and it does not judge whether
 the frame is the right gait moment. The only frame-correctness signals anywhere in
@@ -1108,26 +1455,28 @@ The fields of `phases[key]` over its life:
 
 | Field | Set by | Meaning |
 |---|---|---|
-| `t` | `initPhases` (placeholder), the scan, `epReanalyze`, admin labelling | committed frame time, seconds on that phase's clip |
-| `detected` | the scan (`true`), `epReanalyze` (`true`) | a frame has been assigned |
-| `kps` | the scan (scan poses), `analyzeCard`, `epReanalyze`, `swapLegs` (in place), admin labelling | pose of the committed frame |
-| `metrics` | `analyzeCard`, `epReanalyze`, `swapLegs`, admin labelling | side: the side metrics object; front/back: the same object as `frontBackMetrics` |
-| `frontBackMetrics` | `analyzeCard`, `epReanalyze`, `swapLegs` | front and back phases only |
-| `sideView` | `analyzeCard`, `epReanalyze` | side phases: result of `isSideView`; front/back: `false` |
-| `analyzedT` | `analyzeCard`, `epReanalyze`, admin labelling | time the current pose and metrics belong to (UI only) |
-| `noPose` | `analyzeCard` (`true`), `epReanalyze` (`false`) | the card pass found no pose (UI only) |
-| `legSwapWarning` | `renderLegSwapWarning` | wrong-leg warning text or `null` (UI only) |
+| `t` | `initPhases` (placeholder), the scan, `epReanalyze`, `swapLegs` (traded with the twin), admin labelling | committed frame time, seconds on that phase's clip |
+| `detected` | the scan (`true`), `epReanalyze` (`true`), `swapLegs` (traded), admin labelling of a freshly posed frame (`true`) | a frame has been assigned |
+| `kps` | the scan (scan poses), `analyzeCard`, `epReanalyze`, `swapLegs` (traded and relabelled), admin labelling | pose of the committed frame |
+| `metrics` | `analyzeCard`, `epReanalyze`, `eflMeasurePhase` (after a swap or a label), admin labelling | side: the side metrics object; front/back: the same object as `frontBackMetrics` |
+| `frontBackMetrics` | `analyzeCard`, `epReanalyze`, `eflMeasurePhase` | front and back phases only |
+| `sideView` | `analyzeCard`, `epReanalyze`, `eflMeasurePhase` | side phases: result of `isSideView`; front/back: `false` |
+| `analyzedT` | `analyzeCard`, `epReanalyze`, `swapLegs` (traded), admin labelling | time the current pose and metrics belong to (UI only) |
+| `noPose` | `analyzeCard` (`true`), `epReanalyze` (`false`), `swapLegs` (traded), admin labelling of a fresh pose (`false`) | the card pass found no pose (UI only; never saved, but a saved `noPose` phase keeps no readings, 11.1) |
+| `legSwapWarning` | `renderLegSwapWarning`, `swapLegs` (traded) | wrong-leg warning text or `null` (UI only) |
 
 The scan also leaves stray fields on side phases: `findPhases` merges the whole
 coarse sample into the phase (`lAnkleY`, `rAnkleY`, `lAnkleX`, `rAnkleX`, `hipMidX`,
 `lHipExt`, `rHipExt`, `lKnAngle`, `rKnAngle`, `conf`, `scale`). Nothing reads them
 afterwards.
 
-Admin labelling sets `t`, `kps`, `metrics` and `analyzedT` but leaves `detected`,
-`noPose`, `sideView` and `frontBackMetrics` as they were (`index.html:2429-2434`).
-On a front or back phase `metrics` and `frontBackMetrics` are then different
-objects, and on a phase the scan left undetected the labelled frame is committed
-while `detected` stays `false`.
+Admin labelling sets `t`, `kps`, `metrics` and `analyzedT` (`index.html:2669-2683`).
+When the labelled frame was posed fresh, it also sets `detected: true` and
+`noPose: false`, measures the phase again as Analyze would (`eflMeasurePhase`:
+side-view test, functional metrics, front/back readings, the clip's hints), redraws
+its card, refreshes the report if built and clears the saved flag. When the phase's
+own pose was reused (the displayed frame is the one last posed), nothing else
+changes.
 
 How the rest of the page tests a phase:
 
@@ -1140,19 +1489,18 @@ How the rest of the page tests a phase:
 | Is the shown frame committed? | `abs(epCurrentT − t) ≤ 0.001` |
 
 The rule for corrections: a phase's frame changes only when "Analyze this frame"
-finds a pose on the displayed frame (section 4.6). Stepping, Swap L/R and Clear
-overlay never change `t`.
+finds a pose on the displayed frame (section 4.6), when Swap L/R moves the frame to
+the twin card of the same clip, or when an admin label commits a frame. Stepping and
+Clear overlay never change `t`.
 
 ### 5.6 From measurements to report
 
-`detectIssues()` (`gait-engine.js:502-751`) reads `phases`, `selectedSex` and
+`detectIssues()` (`gait-engine.js:600-911`) reads `phases`, `selectedSex` and
 `eflNoFront` and returns an object with six keys, or five without a front clip (no
-`armsCrossing`). It runs when Complete analysis is pressed
-(`completeAnalysis`, `index.html:1066`). Its result is kept in `lastIssues` and is
-what the on-screen report, the save and the PDF all use. Two other call sites exist
-and rarely fire (section 15). Changing the selected sex re-grades the
-summary table's range symbols but does not re-run the rules. Sections 8 and 10 cover
-the rules and the outputs.
+`armsCrossing`). It runs when Complete analysis is pressed (`completeAnalysis`), and
+again after every later change to a phase or to the grading sex (`eflRefreshIssues`,
+section 4.7). Its result is kept in `lastIssues` and is what the on-screen report,
+the save and the PDF all use. Sections 8 and 10 cover the rules and the outputs.
 
 ### 5.7 Sessions without a front clip (`gait-data.js`)
 
@@ -1476,31 +1824,47 @@ All measurements are 2-D, in the image plane, from the 17 keypoints of one frame
 keypoint scoring under 0.25 is treated as missing, and a metric whose inputs are
 missing is simply absent.
 
-### 7.1 `calcAngle(a, b, c)` (`gait-engine.js:70`)
+### 7.1 `calcAngle(a, b, c)` (`gait-engine.js:88`)
 
 The interior angle at `b` between the segments to `a` and to `c`, in degrees, 0 to
 180, unsigned. Because it is unsigned it cannot tell flexion from extension: a hip
 angle of 170° reads the same whether the thigh is 10° in front of or behind the
-trunk line.
+trunk line. The owner kept it unsigned (the existing elite ranges are in it); the
+hip descriptions say what it measures instead (below), and no hip band goes past
+180 (9.1).
 
-### 7.2 Side-view metrics, `computeMetrics(kps)` (`gait-engine.js:73-81`)
+### 7.2 Side-view metrics, `computeMetrics(kps, hints)` (`gait-engine.js:89-117`)
 
-`shM` and `hiM` are the shoulder and hip midpoints. `dir` is +1 when the nose is
-present and to the right of `hiM`, otherwise −1 (so a low-confidence nose means
-"facing left" is assumed). `th = |hiM.y − shM.y|` is the vertical torso height.
+`shM` and `hiM` are the shoulder and hip midpoints. `dir` is the runner's facing,
++1 toward image +x (right) and −1 toward −x, from `eflFacingDir(kps, hiM, hints)`, in
+order:
+
+1. the nose, when it scores at least 0.25: +1 when it is right of `hiM`, else −1;
+2. else the eyes against the same-side ears: for each pair (left eye 1 with left ear
+   3, right eye 2 with right ear 4) where both score at least 0.25, add `eye.x −
+   ear.x`, and take the sign of the sum;
+3. else `hints.facing` when it is exactly 1 or −1 (v2's facing for the track or pass
+   at that frame, section 5);
+4. else −1, the old default.
+
+So a runner facing right under a cap brim no longer reads as leaning backward with
+the feet behind the hips. `hints` is optional and anything else in it is ignored;
+under `?detector=v1` it is `{}`, and only the eye/ear rule is new. The reference-data
+page's copy (`facingDir`) has the same rule without hints. `th = |hiM.y − shM.y|` is
+the vertical torso height.
 
 | Metric | Needs | Formula | Reading |
 |---|---|---|---|
 | `trunk` | both shoulders, both hips | `dir · atan2(shM.x − hiM.x, hiM.y − shM.y)` in degrees | lean of the hip-to-shoulder line from image vertical; positive = leaning the way the runner faces |
 | `lFoot`, `rFoot` | the four torso points and that ankle | `dir · (ankle.x − hiM.x) / th` | horizontal ankle offset from the hip midpoint in torso heights; positive = ankle ahead of the hips |
 | `lKnee`, `rKnee` | hip, knee, ankle | `calcAngle(hip, knee, ankle)` | 180 = straight leg |
-| `lHip`, `rHip` | shoulder, hip, knee | `calcAngle(shoulder, hip, knee)` | 180 = trunk and thigh in line |
+| `lHip`, `rHip` | shoulder, hip, knee | `calcAngle(shoulder, hip, knee)` | the trunk-thigh angle: 180 = thigh in line with the trunk, smaller = thigh further in front of or behind that line (unsigned, never above 180) |
 | `lElbow`, `rElbow` | shoulder, elbow, wrist | `calcAngle(shoulder, elbow, wrist)` | 180 = straight arm |
 
 `trunk`, `lFoot` and `rFoot` all need the four torso keypoints, so one
 low-confidence far-side shoulder or hip removes all three.
 
-### 7.3 Functional metrics, `addFunctionalMetrics` (`gait-engine.js:258-308`)
+### 7.3 Functional metrics, `addFunctionalMetrics` (`gait-engine.js:356-406`)
 
 Added only for side-clip phases whose frame passed the side-view test. These are
 the metrics the UI and the rules actually use.
@@ -1532,37 +1896,70 @@ Which metrics each phase shows and saves, by their on-screen labels (`PHASE_METR
 | `mid` | Trunk lean, Stance knee, Stance hip, Elbow |
 
 Trunk lean shows one decimal with a sign; foot offset two decimals with a sign;
-angles whole degrees (`METRIC_ROWS`, `gait-data.js:216-233`). The raw `lKnee`,
+angles whole degrees (`METRIC_ROWS`). The inspector's hip explanations (`METRIC_BIO`,
+`gait-data.js:97-114`) describe the unsigned angle: the hip angle is "the angle
+between the trunk and the … thigh. 180° means the thigh is in line with the trunk; a
+smaller angle means the thigh is further in front of or behind that line"; the lead
+hip's smaller angle means the thigh is further in front (more flexion); the trail
+hip's, at toe-off, where the thigh is normally behind the trunk, means more hip
+extension; the stance hip close to 180° means the thigh is nearly in line with the
+trunk. The server's PDF uses the same strings (10.3). The raw `lKnee`,
 `rHip` and so on are computed but never displayed or saved. They are still read: by
 the wrong-leg check (7.7), as the fallbacks in the overstriding and arm-angle rules
 (section 8), in a live session's PDF request (10.3) and in admin labels (12.1).
 
 A side phase whose frame fails the side-view test keeps the raw metrics from
 `computeMetrics` (including `trunk`, `lFoot`, `rFoot` and the elbows) but gets no
-functional ones. The rules read those raw values: such a frame still feeds
-overstriding, torso position and arm angle, while the card shows "Needs side view"
-and the report counts the phase as unusable (10.1).
+functional ones, and `sideView: false`. Nothing grades those raw values: the rules
+skip the phase (section 8), the summary column reads "side view needed", the report
+counts the phase as unusable (10.1), saves record `sideView: false` (11.1), and the
+PDF and Compare show and grade none of its angles (4.10, 10.3).
 
-### 7.4 Front and back metrics, `computeFrontBackMetrics(kps)` (`gait-engine.js:87-216`)
+### 7.4 Front and back metrics, `computeFrontBackMetrics(kps, hints)` (`gait-engine.js:118-318`)
 
-The same function serves front and back clips. It measures relative to the runner's
-trunk, not to the image, so camera roll does not change the values. With both
-shoulders and both hips present and the torso longer than 10 px: `bodyUp` is the
-unit vector from hip midpoint to shoulder midpoint, and `bodyLat` is its
-perpendicular, oriented so the keypoint labelled right hip is on the positive side.
-Left and right come entirely from the model's labels. The wrist values also need the
-shoulder width along `bodyLat` above 10 px, and the valgus values the hip width along
-`bodyLat` above 10 px; otherwise they stay `null`.
+The same function serves front and back clips. Every value except hip drop is
+measured relative to the runner's trunk, not to the image, so camera roll does not
+change it. With both shoulders and both hips present and the torso longer than
+10 px: `bodyUp` is the unit vector from hip midpoint to shoulder midpoint, and
+`bodyLat` is its perpendicular, oriented so the keypoint labelled right hip is on the
+positive side. Left and right come entirely from the labels (under v2, after the
+scan's leg and upper-body relabel, section 5; after Swap L/R, reversed). The wrist
+values also need the shoulder width along `bodyLat` above 10 px, and the valgus
+values the hip width along `bodyLat` above 10 px; otherwise they stay `null`.
 
-In a live session `analyzeCard`, `epReanalyze` and `swapLegs` also set a front or
-back phase's `metrics` to this same object (as the "analysed" mark), so the live PDF
-request carries it under `metrics` (10.3). Saves store it only as
+Hip drop is measured against level ground when the camera's tilt is known. `hints`
+is optional: `{roll: degrees}`, the clip's camera tilt, used only when it is a finite
+number. Under v2 it comes from the scan (`hintsFor`): `eflClipRoll(kpsList)` over the
+runner's posed frames of that clip, which is the median body tilt
+(`eflBodyTilt`: `atan2(shM.x − hiM.x, hiM.y − shM.y)` in degrees, image y down,
+positive = body axis leaning toward image +x) over the poses whose shoulders and hips
+all score at least 0.3. It is `null`, so the trunk is used, with fewer than 10 such
+poses, and when the camera rolls during the clip: when the 90th percentile of the
+tilts' distance from the median is over 10° (`EFL_ROLL_MAX_SPREAD`). On the lab's 15
+front/back clips that spread is at most about 5° on the static-camera clips and
+18-19° on the two filmed while moving, where one clip-wide roll would be 10-18° wrong
+for many frames. With a roll, the hip-to-hip vector is split along the clip's own
+up and horizontal (`up = (sin r, −cos r)`, `lat = (cos r, sin r)`): camera tilt
+cancels, and the runner's sideways trunk lean, toward or away from the stance leg, no
+longer adds to or hides the reading, as the thresholds (pelvic obliquity against
+horizontal) assume. A frame whose own body tilt is more than 10° from the roll
+(`EFL_ROLL_FRAME_MAX_DEV`; no static-camera lab frame reached it) keeps the trunk
+reference. Without a roll (v1, before a scan, too few poses, a moving camera) the
+value is trunk-relative as before: tilt cancels, but sideways lean folds in. The
+result's `hipDropRef` says which: `'tilt-corrected'`, `'trunk'`, or `null` when hip
+drop was not measured. The same frames are measured either way, because the
+shoulders are still required. Saved sessions keep the values they were saved with.
+
+In a live session `analyzeCard`, `epReanalyze` and `eflMeasurePhase` also set a front
+or back phase's `metrics` to this same object (as the "analysed" mark), so the live
+PDF request carries it under `metrics` (10.3). Saves store it only as
 `frontBackMetrics`.
 
 | Output | Formula | Reading |
 |---|---|---|
-| `hipDropDeg` | `atan2(abs(hhVert), abs(hhLat))` in degrees, where `hhVert` and `hhLat` are the hip-to-hip vector's components along `bodyUp` and `bodyLat`; needs `abs(hhLat) > 10` px | pelvic tilt relative to the trunk; unsigned, 0 = level. It does not say which hip is lower. |
-| `hipDrop` | `hhVert / torsoLength` | signed ratio; positive = left hip lower. Shown only as "Left hip lower" / "Right hip lower". |
+| `hipDropDeg` | `atan2(abs(hhVert), abs(hhLat))` in degrees, where `hhVert` and `hhLat` are the hip-to-hip vector's components along the clip's up and horizontal (with a roll) or along `bodyUp` and `bodyLat` (without); needs `abs(hhLat) > 10` px | pelvic tilt against level (`'tilt-corrected'`) or against the trunk (`'trunk'`); unsigned, 0 = level. It does not say which hip is lower. |
+| `hipDropRef` | `'tilt-corrected'`, `'trunk'` or `null` | what `hipDropDeg` was measured against; the inspector says so in its hip-drop note (4.6) |
+| `hipDrop` | `hhVert / torsoLength`, in the same reference | signed ratio; positive = left hip lower. Shown only as "Left hip lower" / "Right hip lower". |
 | `hipDropAbs` | `abs(hipDrop)` | not read by the rules |
 | `lWristCross` | `max(0, ((lWrist − shMid) · bodyLat) / shoulderWidth)` | how far the left wrist is on the right side of the trunk midline, as a fraction of shoulder width; 0 = not crossed |
 | `rWristCross` | `max(0, −((rWrist − shMid) · bodyLat) / shoulderWidth)` | same for the right wrist |
@@ -1571,7 +1968,7 @@ request carries it under `metrics` (10.3). Saves store it only as
 | `lKneeValgus`, `rKneeValgus` | knee's distance from the hip-to-ankle line over hip width, floored at 0 | not read by the rules |
 | `avgConfidence` | mean score of all 17 keypoints | used to decide whether the back view is blended into hip drop |
 
-### 7.5 Detection quality, `getDetectionQuality(kps)` (`index.html:809-818`)
+### 7.5 Detection quality, `getDetectionQuality(kps)` (`index.html:833-842`)
 
 Uses the scores of ten keypoints: shoulders, elbows, hips, knees, ankles (5 to 8 and
 11 to 16). Wrists and face are ignored. A missing score counts as 0.
@@ -1583,9 +1980,10 @@ Uses the scores of ten keypoints: shoulders, elbows, hips, knees, ankles (5 to 8
 | Weak | anything else |
 
 Used for the card badge, the inspector's pill and quality card, the "S of 9 have
-strong detection" count (of 7 without a front clip) and the saved `quality` field.
+strong detection" count (of 7 without a front clip) and the saved `quality` field
+(`null` for a phase with no pose).
 
-### 7.6 Weak-pose retry (`gait-engine.js:218-256`)
+### 7.6 Weak-pose retry (`gait-engine.js:320-354`)
 
 `isWeakDetection` is exactly the Weak condition above. When the first pose of a
 frame is weak, `normalizeAndRetry` copies the canvas, samples luminance at every
@@ -1595,17 +1993,37 @@ replaces the first only if it is not weak. When the range is 230 or more (or 5 o
 less) the copy is unchanged, so the second pass sees identical pixels.
 
 Used in `analyzeCard` and `epReanalyze` only. The coarse scans, refinement and admin
-labelling do not retry.
+labelling do not retry. Under v2 `scan-v2.js` wraps `normalizeAndRetry` so that the
+retry asks the proxy for the same cached pose; a tracked frame's pose does not change
+with contrast.
 
 ### 7.7 Side-view test and wrong-leg check
 
-`isSideView(kps)` (`gait-engine.js:17-30`): with both hips at 0.25 or more, the frame
-is side-on when `|lHip.x − rHip.x| / torsoHeight < 0.7`. `torsoHeight` is the
-vertical distance between the shoulder and hip midpoints, or, when a shoulder is
-missing, twice the vertical gap between the hips (100 px if that is 0). If either hip
-is missing it returns true.
+`isSideView(kps)` (`gait-engine.js:17-40`): from the side the two shoulders sit close
+together in the image and so do the two hips; facing toward or away from the camera
+they spread apart. With both shoulders and both hips at 0.25 or more, the frame is
+side-on when
 
-`checkLegSwap(key, metrics)` (`index.html:917-945`) compares raw left and right
+`(|lShoulder − rShoulder| + 1.5 × |lHip − rHip|) / torsoLength < 1.15`
+
+(`SIDE_VIEW_HIP_WEIGHT`, `SIDE_VIEW_MAX_SPREAD`), where the distances are 2-D (so
+camera roll does not matter) and `torsoLength` is the distance from the shoulder
+midpoint to the hip midpoint. When a shoulder or hip is missing, or the torso length
+is 0, it cannot tell and returns true, so it never blocks. It accepts pose-v2's
+keypoints (`{x, y, score, name}`) as well as MoveNet's.
+
+Calibrated on the lab's real MoveNet poses (2026-11), on the runner's track inside
+each clip's running window: it keeps 99.7% of side-view frames (99.1% of those near a
+foot contact) and rejects 78% of front-view and 91% of back-view frames; the old test
+(hip x-spread over torso height under 0.7) rejected none. Over whole side clips,
+which include the runner walking in, turning or far away, it keeps 97.8%, so a clip's
+view is judged by the majority of its poses, never its first few (the scan warning in
+4.3). The same test sets `ph.sideView` (cards, inspector), decides the overlay's
+angles (7.8), and gates the rules (section 8). The reference-data page uses the same
+test, and there a frame that fails it blocks saving the session until it is re-picked
+(9.2).
+
+`checkLegSwap(key, metrics)` (`index.html:938-966`) compares raw left and right
 angles on the four foot-strike and toe-off phases:
 
 | Phase | Warns when | Message |
@@ -1615,29 +2033,47 @@ angles on the four foot-strike and toe-off phases:
 | `l_toe` | `rHip > lHip + 15` | "This looks like a right-side toe-off, not left…" |
 | `r_toe` | `lHip > rHip + 15` | "This looks like a left-side toe-off, not right…" |
 
-It produces a warning on the card and in the inspector and nothing else. There is no
-such check for `mid` or the front and back phases.
+It produces a warning on the card and in the inspector and nothing else; the text
+ends by pointing to Swap L/R ("it swaps left and right for the whole clip") or a
+nearby frame. There is no such check for `mid` or the front and back phases.
 
-### 7.8 Pose overlay (`drawPose`, `gait-engine.js:32-67`)
+### 7.8 Pose overlay (`drawPose(ctx, kps, W, H, opts)`, `gait-engine.js:42-74`)
 
 Bones and joints where both ends score at least 0.25: teal for left, orange for
-right, purple for cross-body, white for face points. On a frame that passes the
-side-view test it adds a dashed gold trunk line and arcs with angle labels at knees,
-hips and elbows; otherwise a caption "Front/back view -- pose overlay only". The
-trunk label on the overlay is the raw lean without the facing-direction sign, so it
-can show the opposite sign to the `trunk` metric when the runner faces left.
+right, purple for cross-body, white for face points. `opts.view` (`'side'`, `'front'`
+or `'back'`) is the clip the pose came from; the page passes it at every call (cards,
+inspector, swap redraws, PDF capture). The dashed gold trunk line and the arcs with
+angle labels at knees, hips and elbows are drawn only when the view is side (or not
+given) and the pose passes the side-view test, the same test that sets the card's
+"Needs side view", so a frame the page calls unusable never shows angles. Otherwise a
+caption: "Not a side view -- pose overlay only" on a side-clip frame that fails the
+test, "Front/back view -- pose overlay only" on a front or back clip (and, with no
+view given, on any pose that fails the test). The trunk label on the overlay is the
+raw lean without the facing-direction sign, so it can show the opposite sign to the
+`trunk` metric when the runner faces left.
 
 ---
 
-## 8. The six issue rules (`detectIssues`, `gait-engine.js:502-751`)
+## 8. The six issue rules (`detectIssues`, `gait-engine.js:600-911`)
 
-Each rule returns `{detected, severity, details}` with `severity` `'mild'`,
-`'notable'` or `null`. Detected issues may add `sideSev: {L, R}` (per-side severity),
-`sideTagLabel: 'arm'`, or `cueKey`. All comparisons are strict "greater than" unless
-stated. "No input" and "measured and clear" both give `detected: false`; the report
-separates them (section 10.1). `details` is the rule's clear sentence when nothing
-flags, otherwise a text line of the per-side values, z-scores or degrees and the
-baseline; it is saved, but nothing on the page or in either PDF displays it.
+Each rule returns `{detected, severity, details, measured}` with `severity` `'mild'`,
+`'notable'` or `null`. `measured` is `true` when the rule had at least one usable
+input and `false` when it had none; then `detected` is `false` and `severity` `null`,
+and the report, Compare and both PDFs show "Not measured" instead of a clear result
+(section 10.1). Detected issues may add `sideSev: {L, R}` (per-side severity),
+`sideTagLabel: 'arm'`, or `cueKey`; arms crossing always adds `sideMeasured: {L, R}`
+and knee valgus `views`. All comparisons are strict "greater than" unless stated.
+`details` is the rule's clear sentence when nothing flags, otherwise a text line of
+the per-side values, z-scores or degrees and the baseline; it is saved, but nothing
+on the page or in either PDF displays it.
+
+Inputs follow the same rule as the report's usable-phase count (`eflPhaseUsable`): a
+phase with no pose (`noPose`) gives nothing, and a side phase marked "Needs side
+view" (`sideView === false`) gives no side metrics (`sideMetricsOf`,
+`frontBackOf`), so a frame the page calls unusable never drives a finding. A side
+phase without the flag (`undefined`) still counts. Every value must be a finite
+number: a missing or non-number trunk, foot offset or elbow is skipped, never read as
+0.
 
 Without a front clip five rules run: rule 3 is skipped and `issues` has no
 `armsCrossing` key. Hip drop and knee valgus then come from the back frames alone
@@ -1654,14 +2090,19 @@ Without a front clip five rules run: rule 3 is skipped and `issues` has no
 
 Details per rule:
 
-**1. Overstriding** (`:505-554`). Per side, the value is `leadFoot`, falling back to
-the raw `lFoot` / `rFoot` (the case for a frame that failed the side-view test, 7.3).
-The baseline is `getPooledStats('leadFoot')` (section 9).
+**1. Overstriding** (`:622-675`). Per side, the value is `leadFoot`, falling back to
+the raw `lFoot` / `rFoot` when `leadFoot` is absent. The baseline is
+`getPooledStats('leadFoot')` (9.3): this sex's pooled entry, else both sexes' pooled
+entry, else this sex's per-phase foot-strike entries, else the default band.
 One-directional: only a foot too far ahead flags. Top severity is the worse side.
-With the default baseline (0 ± 0.1) mild starts above 0.10 torso heights and notable
-above 0.20.
+With the default baseline (mean 0.05, SD 0.15) mild starts above +0.20 torso heights
+and notable above +0.35, the owner's original thresholds. `details` names the
+baseline: "elite pooled", "elite pooled, both sexes" or "default baseline", never
+"elite" for the defaults. Measured when either side has a value. The foot-strike
+lead-foot row on screen and in the PDF uses this same baseline (9.3), so "Above
+range" there means exactly a mild or worse grade.
 
-**2. Hip drop** (`:556-618`). Per stance side, `blendCPD(front, back)`: only one
+**2. Hip drop** (`:677-740`). Per stance side, `blendCPD(front, back)`: only one
 view present gives that view's value; both present gives `(2 · front + back) / 3` if
 the back frame's `avgConfidence` is at least 0.4, otherwise the front value alone.
 Without a front clip every value is the back view's.
@@ -1669,29 +2110,38 @@ Asymmetry: when both sides exist and differ by 3° or more, the higher side is r
 one level (mild to notable; clear to mild only if its value is above 4°). The
 thresholds with no sex selected are the 8° / 12° pair. Because `hipDropDeg` is
 unsigned, the rule grades the size of pelvic tilt in that frame whichever way it
-tilts.
+tilts. Each frame's value is against level ground or against the trunk, as its
+`hipDropRef` says (7.4). Measured when either side has a value.
 
-**3. Arms crossing** (`:620-639`). Front clip only. Graded only when at least one
-front phase has `frontBackMetrics`; a missing wrist counts as 0. Without a front clip
-(`eflNoFront`) the rule does not run and `issues` gets no `armsCrossing` key, so the
-report, the PDF and Compare leave it out rather than call it Not measured. A front
-clip that was chosen but failed to decode still gets `{detected: false}`, shown as
-Not measured.
+**3. Arms crossing** (`:742-777`). Front clip only. Per arm, the larger of the two
+front frames' readings for that wrist. A wrist the model did not see (score under
+0.25) gives `null`, which means that arm is not measured, never 0:
+`sideMeasured = {L, R}` says which arms had a reading, `measured` is either, and
+`sideSev` and `details` cover the measured arms only (an unmeasured arm has `sideSev`
+`null` and reads "L arm: not measured"). Without a front clip (`eflNoFront`) the rule
+does not run and `issues` gets no `armsCrossing` key, so the report, the PDF and
+Compare leave it out rather than call it Not measured. A front clip that was chosen
+but failed to decode still gets `{detected: false, measured: false, sideMeasured: {L:
+false, R: false}}`, shown as Not measured.
 
-**4. Torso position** (`:641-671`). For each side phase with a `trunk` value,
-`z = (trunk − mean) / sd` against that phase's own stats (section 9). The mean z
-decides: below −1 is "too upright" (`cueKey: 'torsoUpright'`), above +1 is
+**4. Torso position** (`:779-813`). For each usable side phase with a finite
+`trunk` value, `z = (trunk − mean) / sd` against that phase's own stats (section 9).
+The mean z decides: below −1 is "too upright" (`cueKey: 'torsoUpright'`), above +1 is
 "excessive lean" (`'torsoLean'`). With the default stats (12.5 ± 5): mild upright
 below 7.5° mean lean, notable below 2.5°; mild lean above 17.5°, notable above
-22.5°.
+22.5°. `details` names the baseline: "elite" when every phase had live ranges,
+"default baseline" when none did, "elite + default baseline" for a mix. Measured
+when at least one phase gave a z-score.
 
-**5. Arm angle** (`:673-705`). Per toe-off frame the value is `nearElbow`, falling
-back to the mean of whichever raw elbows exist; the two frames are averaged, or the
-one that has a value is used alone. The
-baseline is the sex-combined `arm_drive` stats (section 9). One-directional. With
-the default stats (80 ± 20): mild above 120°, notable above 160°.
+**5. Arm angle** (`:815-853`). Per usable toe-off frame the value is `nearElbow`,
+falling back to the mean of whichever raw elbows exist; the two frames are averaged,
+or the one that has a value is used alone. The baseline is the sex-combined
+`arm_drive` stats (section 9). One-directional. With the default stats (80 ± 20):
+mild above 120°, notable above 160°. `details` names the baseline: "elite X ± Y,
+pooled sexes" (the combined document), "elite X ± Y" (the selected sex only) or
+"default baseline X ± Y". Measured when either toe-off frame gave a value.
 
-**6. Knee valgus** (`:707-748`). Per leg, from that leg's front frame, or from its
+**6. Knee valgus** (`:855-908`). Per leg, from that leg's front frame, or from its
 back frame when the front frame has no reading (always the case without a front
 clip). The left value is `mid_front_l`'s `lKneeValgusDeg`, else `mid_back_l`'s; the
 right value is `mid_front_r`'s `rKneeValgusDeg`, else `mid_back_r`'s. A value exists
@@ -1701,12 +2151,13 @@ camera being in front or behind, so a back-view value reads the same way. `detai
 names the view each side's value came from, and `views` (`{L, R}`: `'front'`,
 `'back'` or null) records it for the report (section 10.1). Varus never
 flags. Asymmetry works as in hip drop (3° gap, 4° floor) on the signed values.
+Measured when either leg has a value (the same as `views.L || views.R`).
 
 ---
 
 ## 9. Reference ranges
 
-### 9.1 Defaults (`DEFAULTS`, `gait-data.js:26-43`)
+### 9.1 Defaults (`DEFAULTS`, `gait-data.js:26-51`)
 
 The same for every phase:
 
@@ -1714,19 +2165,26 @@ The same for every phase:
 |---|---|---|
 | `trunk` | 5 to 20 | −10 to 30 |
 | knee angles | 120 to 175 | 90 to 185 |
-| hip angles | 140 to 185 | 110 to 200 |
+| hip angles (`lHip`, `rHip`, `plantHip`, `leadHip`, `trailHip`) | 140 to 180 | 110 to 180 |
 | elbow angles | 50 to 110 | 20 to 130 |
-| foot offsets | −0.15 to 0.15 | −0.3 to 0.3 |
+| foot offsets (`lFoot`, `rFoot`, `leadFoot`) | −0.175 to 0.275 | −0.4 to 0.5 |
+
+The hip bands stop at 180 because the unsigned trunk-thigh angle cannot exceed it
+(7.1); the reference-data page's plausibility limits for the five hip metrics stop
+there too. The foot band is centred on 0.05 with SD 0.15 (mean = green midpoint, SD =
+green width / 3), so overstriding graded on it flags a lead foot above +0.20 torso
+heights as mild and above +0.35 as notable (section 8); the reference-data page's
+thresholds table uses the same default (`THR_FALLBACK.leadFoot`). The server's copy
+in `functions/esformlab-report-data.js` is the same, checked by its parity suite.
 
 Only the green band is used on the page: Within, Above or Below range
-(`positionLabel`, `gait-data.js:57-64`, inclusive ends), and in Compare, where a
-change is coloured by whether session B is closer than session A to the middle of
-the green band (`saved-analyses.js:582-588`). The warn band is returned but never
-read.
+(`positionLabel`, inclusive ends), and in Compare, where a change is coloured by
+whether session B is closer than session A to the middle of the green band
+(`runCompare`). The warn band is returned but never read.
 
 ### 9.2 Live ranges
 
-`loadLiveRanges()` (`auth-paywall.js:19-37`) reads three public Firestore documents
+`loadLiveRanges()` (`auth-paywall.js:22-40`) reads three public Firestore documents
 at page load, `computed_ranges/male`, `/female` and `/combined`, and keeps each
 document's `phases` map. A document that fails to load or does not exist is skipped
 without a message; only an unexpected exception logs a warning. Defaults stay in
@@ -1745,19 +2203,33 @@ of the two toe-off elbows, or the one present).
 The documents are built on the admin reference-data page from frames chosen there.
 Its phase list is the five side phases plus a `peak_kf` phase that esFormLab does not
 have and never reads. Nothing front or back is in them; front and back are graded
-with the constants in section 8.
+with the constants in section 8. That page uses esFormLab's side-view test, and a
+phase whose frame fails it is listed as an error ("doesn't look like a side view …
+Pick another frame") so the session cannot be saved until it is re-picked: such a
+frame has no lead, trail, stance or near-arm values, and its raw trunk and foot
+values would otherwise reach `computed_ranges`. Its scan warns "Front or back view
+detected" only when most scanned poses fail the test, not from the first pose. Its
+foot-strike description is esFormLab's ("first fully contacts ground"); its
+automatic picker is still the v1 one.
 
-### 9.3 Lookups (`gait-data.js:45-158`)
+### 9.3 Lookups (`gait-data.js:53-191`)
+
+A live entry counts when it is reliable with n ≥ 5 (`eflLiveStats`: robust `center`
+/ `spread` first, else `mean` / `sd`).
 
 | Function | Returns | Live when |
 |---|---|---|
-| `getRange(phase, metric)` | green and warn bands | a sex is selected and that sex's entry is reliable with n ≥ 5 |
-| `getRangeStats(phase, metric)` | mean and SD for z-scores | same; prefers `center` / `spread`, else `mean` / `sd`. Default: mean = middle of the green band, SD = a third of its width (trunk 12.5 ± 5, knees 147.5 ± 18.3, hips 162.5 ± 15, elbows 80 ± 20, foot offsets 0 ± 0.1) |
-| `getPooledStats('leadFoot')` | pooled baseline for overstriding | the selected sex's `pooled.leadFoot` is reliable; else the average of the left and right foot-strike stats |
-| `getCombinedStats('arm_drive', 'nearElbow')` | baseline for arm angle | the `combined` document's entry is reliable (no sex needed); else falls back to `getRangeStats` |
+| `getRange(phase, metric)` | green and warn bands | a sex is selected and that sex's entry is live. Exception: `leadFoot` at `l_foot` / `r_foot` returns overstriding's pooled baseline as bands (green = mean ± SD, warn = mean ± 2 SD, as `computed_ranges` builds them; `eflGradedBaseline`) |
+| `getRangeStats(phase, metric)` | mean and SD for z-scores | same, with the same `leadFoot` exception. Default: mean = middle of the green band, SD = a third of its width (trunk 12.5 ± 5, knees 147.5 ± 18.3, hips 160 ± 13.3, elbows 80 ± 20, foot offsets 0.05 ± 0.15) |
+| `getPooledStats('leadFoot')` | pooled baseline for overstriding, `{mean, sd, source, scope, n}` | in order: the selected sex's `pooled.leadFoot`; the `combined` document's `pooled.leadFoot` (so a user who skips the sex step still gets the reference data); the selected sex's live `l_foot` / `r_foot` entries, averaged (documents from before the pooled section); else the default. `scope` is `'male'`, `'female'`, `'combined'` or `'default'` |
+| `getCombinedStats('arm_drive', 'nearElbow')` | baseline for arm angle, with `scope` | the `combined` document's entry is live (no sex needed); else falls back to `getRangeStats` (scope the selected sex, or `'default'`) |
 
-With no sex selected, everything except the arm-angle baseline uses defaults, and
-hip drop and knee valgus use the lower (non-female) thresholds.
+So the foot-strike lead-foot row's label, symbol and (in the PDF) bell curve use the
+baseline overstriding is graded on, and "Above range" there is exactly a mild or
+worse grade; every other row keeps its own range. With no sex selected, overstriding,
+that row and the arm-angle baseline use the combined data when it is live, everything
+else uses defaults, and hip drop and knee valgus use the lower (non-female)
+thresholds. The server's `makeHelpers` follows the same order (10.3).
 
 ---
 
@@ -1767,32 +2239,58 @@ hip drop and knee valgus use the lower (non-female) thresholds.
 
 `renderReport(issues)` draws the six cards from the issues object and the copy in
 `REPORT_DATA`; without a front clip it leaves the arms-crossing card out and draws
-five. Two display-only helpers decide wording:
+five. Only the known severities count as a finding (`eflIssueFound`); saved documents
+are user-written. Display-only helpers decide wording:
 
-- `eflCheckMeasured(key, issue)` (`:67-86`): whether the rule had at least one input. A rule
-  with no input shows "Not measured" and "This check couldn't run — <its frames> had
-  no usable measurement." instead of "Clear". Knee valgus reads the stored result:
-  `detectIssues` records which view graded each leg in `kneeValgus.views`
-  (`{L, R}`, each `'front'`, `'back'` or null), and the check counts as measured when
-  either leg has a view. A result with no `views` (saved before the back-view
-  fallback) was graded from the front frames only, so only front readings count for
-  it, and the front/back table's subtitle leaves out the back-view clause. `eflCheckInputs(key)` names
-  the frames: knee valgus reads "the front and back mid-stance frames", and without a
-  front clip hip drop and knee valgus read "the back mid-stance frames".
-- `eflPhaseUsable(def)` (`:57-62`): a phase is usable when it is not `noPose` and has
-  metrics (and, for side phases, passed the side-view test). The count of unusable
+- Which checks were measured (`eflIssueMeasured(key, issue, phases)`,
+  `report-render.js:68-147`), one rule shared by the screen, Compare and both server
+  PDFs (`issueMeasured` in `functions/esformlab-report-data.js`, pinned on 2,500
+  random cases by its suite):
+  1. a result whose `measured` is a boolean is believed (every result from
+     `detectIssues` since this round has one);
+  2. a detected result was measured;
+  3. an older result without the flag is inferred from the phases, read the way
+     `detectIssues` reads them (`eflInferMeasured`: no side metrics from a phase with
+     `sideView === false` or `noPose`; arms crossing needs a finite wrist reading per
+     arm; overstriding a foot value per side; torso a finite trunk; arm angle an
+     elbow at a toe-off; knee valgus the legs named in `views`, else, for results
+     saved before the back-view fallback, the front frames only);
+  4. with no phases map at all the stored result stands (measured).
+  A check that was not measured shows "Not measured" and "This check couldn't run —
+  <its frames> had no usable measurement." instead of "Clear". `eflCheckMeasured(key,
+  issue)` applies it to the page's `phases`. Per side, `eflIssueSideMeasured` reads
+  the result's `sideMeasured` (arms crossing) or infers it the same way.
+  `eflCheckInputs(key)` names the frames: knee valgus reads "the front and back
+  mid-stance frames", and without a front clip hip drop and knee valgus read "the
+  back mid-stance frames". A knee-valgus result with no `views` (saved before the
+  back-view fallback) also makes the front/back table's subtitle leave out the
+  back-view clause. So an older saved session can now show "Not measured" where it
+  showed Clear, mainly arms crossing on front frames with no wrist reading.
+- The side tag (`eflSideTagText(issue, sideMeasured)`): "Both sides" / "Both arms";
+  "Left side only" / "Right arm only" only when the other side was measured; else
+  "Left side · right not measured", "Right arm · left not measured" and so on. Fixed
+  words only, never stored text.
+- `eflPhaseUsable(def)` (`:58-63`): a phase is usable when it is not `noPose` and has
+  metrics (and, for side phases, `sideView !== false`). The count of unusable
   phases among the session's phases feeds the anomaly banner, which only a user
-  without a pass sees: with
-  nothing flagged it reads "Your scan is incomplete — N of 9 phases have no usable
-  frame"; with findings it appends "Note: N of 9 phases have no usable frame". Both
-  say "of 7" without a front clip.
+  without a pass sees (4.9): with nothing flagged it reads "Your scan is incomplete —
+  N of 9 phases have no usable frame", or, with every phase usable but a check
+  unmeasured, "… N of 6 checks couldn't be run"; with findings it appends "Note: N of
+  9 phases have no usable frame" or "Note: N of 6 checks couldn't be run". Both say
+  "of 7" / "of 5" without a front clip.
 
 When nothing is flagged and at least one rule is "Not measured", the cards are
 headed "N of 6 checks couldn't be run" ("N of 5" without a front clip) instead of
-"No major gait-pattern flags detected" (`report-render.js:299-311`).
+"No major gait-pattern flags detected".
 
-`buildSummaryTable()` and `updateSummaryCol(key)` (`:378-406`) fill the side-view
-table from each phase's `metrics`. `renderFrontBackTable()` (`:319-351`) fills the
+Stored values never reach the HTML as text: the side-tag noun, the stance side, the
+torso cue key and the severity are whitelisted at the sinks, and numbers must be
+finite numbers (`eflNum` is strict: `typeof number` and finite). Saved documents are
+also cleaned when they are loaded (4.10).
+
+`buildSummaryTable()` and `updateSummaryCol(key)` (`:493-524`) fill the side-view
+table from each phase's `metrics`; a phase with `sideView === false` reads "side view
+needed" in every relevant row. `renderFrontBackTable()` (`:419-466`) fills the
 front/back table from `frontBackMetrics`. The stance-side row shows the side measured
 from the frame when there is one, else the side in the phase's name. Without a front
 clip the table has only the two back columns, no wrist-crossing rows, and the title
@@ -1800,19 +2298,25 @@ clip the table has only the two back columns, no wrist-crossing rows, and the ti
 
 ### 10.2 Save
 
-`saveAnalysis()` (`saved-analyses.js:55-111`) writes the document described in
-section 11.1. It stores `lastIssues` as they stand, or a fresh `detectIssues()` when
-no report has been built. Keypoints, frames and scan
-internals are not saved, which is why a saved session cannot be re-inspected.
+`saveAnalysis()` (`saved-analyses.js:225-260`) writes the document described in
+section 11.1, built by `eflBuildAnalysisDoc` (`:153-192`), the same builder the
+pre-checkout autosave uses. It stores `lastIssues` as they stand (kept current by
+`eflRefreshIssues`, 4.7), or a fresh `detectIssues()` when no report has been built.
+Side phases record `sideView`; a phase with no pose keeps its time but no readings and
+a `null` quality. Keypoints, frames and scan internals are not saved, which is why a
+saved session cannot be re-inspected. The pre-checkout autosave additionally keeps
+the phase frames in this browser only (11.2).
 
 ### 10.3 Report PDF
 
-Client (`downloadReport`, `index.html:3190-3275`) sends to the callable
+Client (`downloadReport`, `index.html:3536-3620`) sends to the callable
 `generateFormReport` in `us-central1`:
 
 ```
 { athleteName, sessionName, sessionDate, selectedSex,
-  phases: { [phaseKey]: { metrics } },      every phase with truthy metrics
+  phases: { [phaseKey]: { metrics, sideView? } },  every phase with truthy metrics
+        or { frontBackMetrics }                    a phase that has only those (saved front/back)
+                                                   sideView: side phases, when it is a boolean
   lastIssues,
   images: { [phaseKey]: 'data:image/jpeg;base64,…' },
   noFront }                                 true when the session has no front clip
@@ -1823,10 +2327,13 @@ a saved session is on screen, otherwise the save form's name field (possibly emp
 `sessionDate` is the saved session's `date`, otherwise the save form's date, otherwise
 today's local date. In a live session the front and back phases' `metrics` is their
 `frontBackMetrics` object (7.4), so they are in `phases`; side phases send their full
-`metrics`, raw keys included. Images come from `capturePhaseImages()`
-(`:3159-3184`): for each phase with `detected` and `kps` whose clip has a frame
-size, the committed frame with the pose drawn over it, scaled to at most 640 px
-wide, JPEG quality 0.62. The page sends no `tzOffsetMin`.
+`metrics`, raw keys included, and `sideView` (`eflPhasePayload`, `index.html:3520-3531`).
+Images come from `capturePhaseImages()` (`:3484-3515`): for each phase with
+`detected` and `kps` whose clip has a frame size, the committed frame with the pose
+drawn over it (`drawPose` with the clip's view), scaled to at most 640 px wide, JPEG
+quality 0.62; for a phase whose clip is not loaded, and always in a saved session's
+view, the frame kept in this browser for that session, if any (4.11). The page sends
+no `tzOffsetMin`.
 
 Server (`functions/index.js:1360-1447`): rejects unauthenticated callers; requires
 `verifyActivePass` (`:1301-1349`: an esFormLab pass payment in
@@ -1848,9 +2355,45 @@ three-clip PDF. With it the renderer leaves out arms crossing (the row and its w
 in the all-clear sentence), shows only the back columns of the front/back table under
 the title "Back-view measurements" with no wrist rows, and skips front frames.
 
+The renderer's tables and rules live in `functions/esformlab-report-data.js`, which
+has no dependencies: `DEFAULTS` (hip bands to 180, the foot band centred on 0.05 with
+SD 0.15), `METRIC_BIO` (the page's hip descriptions word for word), `PHASE_DEFS`
+(foot strike "Left foot first fully contacts ground"), `METRIC_ROWS`,
+`PHASE_METRICS`, `MIN_N`, `REPORT_DATA`, `makeHelpers(liveRanges, sex)` (the range
+lookups in the page's order, including overstriding's pooled baseline for the
+foot-strike lead-foot row and its bell curve, 9.3), the measured rule
+(`issueMeasured`, 10.1), `sideTagText`, the issue and phase clean-up (`cleanIssues`,
+`cleanSavedPhases`, the same rules as the page's `eflSanitizeSavedDoc`), and
+`reportSummary`. `functions/esformlab-report-data.test.js` loads the page's
+`gait-data.js`, `gait-engine.js`, `report-render.js` and `saved-analyses.js` in a node
+`vm` and checks that the server's copies agree: the tables, the range helpers per
+baseline with label and grade parity, the measured rule, the side tag, the clean-up
+and the Compare verdicts; with jsPDF installed it also renders both PDFs. Change the
+page and this module together. `report-renderer.js` requires the module, so it must
+ship with `functions/`.
+
+What the form PDF does with them (`renderReport`, `functions/report-renderer.js`):
+
+- every check is classified by `reportSummary`: Notable, Mild, Clear, or NOT
+  MEASURED (a grey badge) with "This check couldn't run: <inputs> had no usable
+  measurement.", the inputs worded as on the page ("the back mid-stance frames"
+  with no front clip);
+- the all-clear headline only when nothing was found and every check ran; when
+  nothing was found but some could not run, the headline is "N of M checks couldn't
+  be run", saying the checks that ran found no clear issues but this is not a clean
+  result yet;
+- the side tag says "only" only when the other side was measured (`sideTagText`);
+- a side phase with `sideView === false` gives no side metrics (`sideMetricsIn`):
+  not graded, no bell curves, "not side view" in its column header (the table's
+  intro explains the mark), and "Not a side view: angles not used" under its
+  captured frame.
+
+`functions/index.js` itself is unchanged by this: the payload's `phases` pass
+through to the renderer.
+
 ### 10.4 Comparison PDF
 
-Client (`downloadComparisonPDF`, `saved-analyses.js:606-653`) sends `{idA, idB}`
+Client (`downloadComparisonPDF`, `saved-analyses.js:968-1015`) sends `{idA, idB}`
 (plus `ownerUid` when an admin is acting as another user) to
 `generateComparisonReport`. The server checks the pass, rejects a missing or equal
 pair, uses `ownerUid` only when the caller is the admin (anyone else gets their own
@@ -1858,7 +2401,12 @@ uid), reads both documents from `users/{ownerUid}/analyses` (not-found if either
 missing), reads the `computed_ranges` documents, and renders with
 `functions/comparison-renderer.js` (`functions/index.js:1457-1516`). The filename is
 `esformlab-comparison-<dateA>-vs-<dateB>.pdf`. It writes nothing. The renderer leaves
-the arms-crossing row out when either document has `noFront: true`.
+the arms-crossing row out when either document has `noFront: true`. Its verdicts come
+from `compareRows` in `functions/esformlab-report-data.js`, the same rule as the
+page's Compare (4.10): a check missing from or not measured in either session reads
+"Not measured" with no Improved / Worsened, and torso flagged both times the other way
+reads "Changed". A side phase saved with `sideView: false` shows no values
+(`savedSideMetrics`).
 
 ---
 
@@ -1870,7 +2418,7 @@ the arms-crossing row out when either document has `noFront: true`.
 |---|---|---|---|
 | `computed_ranges/{male,female,combined}` | read | every visitor (public read) | `auth-paywall.js:19-37` |
 | `users/{uid}` | read `gender` | signed-in user | `auth-paywall.js:40-55` |
-| `users/{uid}/analyses/{autoId}` | add, list by `createdAt desc`, delete | the user; the admin on the user's behalf | `saved-analyses.js:97`, `:194`, `:292`; `auth-paywall.js:244` |
+| `users/{uid}/analyses/{autoId}` | add, list by `createdAt desc`, delete | the user; the admin on the user's behalf (never the pre-checkout autosave, which refuses while acting) | `saveAnalysis`, `loadAnalysesList`, `deleteAnalysis` (`saved-analyses.js`); `autosaveAnalysisForResume` (`auth-paywall.js`) |
 | `phase_labels/{autoId}` | add | admin only | `index.html:2347-2367` |
 | `notifications/{autoId}` | add | signed-in user | `index.html:3431-3438` |
 
@@ -1881,30 +2429,46 @@ Pass state is read by `shared/site.js` from `users/{uid}` and
 Saved session, `users/{uid}/analyses/{autoId}`:
 
 ```
-name        string, the session name ('Pre-checkout autosave' for autosaves)
-date        'YYYY-MM-DD', user-entered (autosaves: the local date at checkout)
+name        string, the session name (autosaves: the name typed on the save form,
+            else 'Session YYYY-MM-DD'; older autosaves 'Pre-checkout autosave')
+date        'YYYY-MM-DD', user-entered (autosaves: the save form's date, else the
+            local date at checkout)
 createdAt   server timestamp
 sex         'male' | 'female' | null
 noFront     true | false          true when the session had no front clip; absent on
                                   documents saved before the front clip was optional,
                                   which are three-clip sessions
 issues      { overstriding, hipDrop, armsCrossing, torsoPosition, armAngle, kneeValgus }
-            each { detected, severity, details, sideSev?, sideTagLabel?, cueKey? }
-            (no armsCrossing when noFront is true;
-            autosaves: {} when no report had been built)
+            each { detected, severity, details, measured, sideSev?, sideTagLabel?,
+                   cueKey?, sideMeasured?, views? }
+              measured      true | false; absent on documents saved before 2026-11-21
+                            (then inferred from phases, section 10.1)
+              sideMeasured  armsCrossing: { L: bool, R: bool }
+              views         kneeValgus: { L, R }, each 'front' | 'back' | null; absent
+                            on results saved before the back-view fallback, which
+                            report-render.js reads as front-only
+            (no armsCrossing when noFront is true)
 phases      { [phaseKey]: {
                 t                 seconds
                 detected          true
+                sideView          side phases: true | false (false = the frame failed
+                                  the side-view test; readers use none of its angles);
+                                  absent on older documents, read as true
                 metrics           side phases only: that phase's relevant metric keys
-                frontBackMetrics  front/back phases: the full object from section 7.4
+                frontBackMetrics  front/back phases: the full object from section 7.4,
+                                  including hipDropRef on documents saved since
+                                  2026-11-21
                 quality           'strong' | 'fair' | 'weak' | null
             } }                   phases with detected false are omitted, and the
-                                  front phases when noFront is true
+                                  front phases when noFront is true; a phase with no
+                                  pose keeps t and detected, no readings, quality null
 autosave    true                  pre-checkout autosaves only
 ```
 
-`saveAnalysis` strips `undefined` values before writing; the autosave path does not.
-Both write `noFront` as `eflNoFront === true`, so it is always a boolean.
+Save and the autosave build the document with one builder (`eflBuildAnalysisDoc`),
+which strips `undefined` values and writes `noFront` as `eflNoFront === true`, so it is
+always a boolean. Readers clean every document before use (4.10), so a field of the
+wrong type reads as missing.
 Rules: the owner can read and write; the admin uid can read and write
 (`firestore.rules.txt:99-106`).
 
@@ -1946,7 +2510,10 @@ Try again."
 | `esfl-tour-done` | localStorage | `'1'` once the tour has ended in any way; per browser, not per account |
 | `esformlab_resume_id` | localStorage | id of the session to reopen after returning from checkout |
 | `eslActAs` | sessionStorage | the athlete the admin is acting as, per tab (written by `shared/site.js`; honoured only for the admin) |
-| `window.__eflSavedThisRun` | global | set after a successful save, cleared by `resetApp`; suppresses the "hasn't been saved" confirm when opening a saved session (the New analysis confirm ignores it) |
+| `window.__eflSavedThisRun` | global | the id of the document holding this run, set by Save and by the pre-checkout autosave; `false` after any change to the analysis (`eflAnalysisChanged`, 4.7), after `resetApp`, and when that document is deleted. Suppresses the "hasn't been saved" confirm when opening a saved session (the New analysis confirm ignores it) and lets the autosave reuse the document |
+| `window.eflSavedFrameImages` | global | `{docId, images: {phaseKey: dataURL}}` for the saved session on screen when this browser kept its frames, else `null`; read by `capturePhaseImages` only while `docId` is `currentSavedId` |
+| `eflClipSwapped` | global | `{side, front, back}`: which clips' left/right labels are reversed (Swap L/R, 4.6); cleared by a new scan, Re-scan, New analysis and a cancelled scan |
+| `esformlab-local` / `frameSnapshots` | IndexedDB | the phase frames the pre-checkout autosave kept, so the PDF after checkout has them. Key `uid + '/' + docId`, value `{images, savedAt}`; only phase keys with JPEG or PNG data URLs. Never uploaded. At most 5 kept (the oldest beyond 5 are pruned on each write) and none older than 30 days (an older one is deleted when read). Deleted with its session; all cleared on a change of user while the page is open (4.1); and once auth resolves on each page load, every other account's are deleted (all of them when signed out; while acting as an athlete, the admin's own are kept), so a sign-out on another page or an expired session does not leave them. Any IndexedDB failure only means no snapshot, never a blocked checkout or session (`saved-analyses.js:256-400`, `auth-paywall.js:92-104`) |
 | `window.__eflLiveSex` | global | the live sex choice while a saved session is on screen |
 | `currentSavedId` | global | id of the saved session on screen, else `null`; picks the PDF's name and date and is the session resumed after checkout |
 | `eflNoFront` | global (`gait-data.js`) | `true` when the session on screen has no front clip; set at Analyze and at the start of every scan from the upload, from `noFront` when a saved session opens, `false` after `resetApp` (section 5.7) |
@@ -1972,14 +2539,16 @@ The inspector shows an "Admin label" panel with one button, "✓ Correct frame
 (auto-saves 6 neighbors as bad)", and a count "N good · M bad"
 (`index.html:513-519`, `:2295-2305`).
 
-One click (`labelCorrectFrame`, `index.html:2374-2448`) writes up to seven documents
+One click (`labelCorrectFrame`, `index.html:2615-2695`) writes up to seven documents
 to `phase_labels` in the production database:
 
 1. The displayed frame as `isCorrect: true`. Its pose and metrics are reused from the
    phase when the displayed time is within 5 ms of the last time posed in the
    inspector (`epPoseFreshAt`: the phase's time at open, or the last Analyze) and the
-   phase has both `kps` and `metrics`; otherwise the frame is posed fresh with
-   Thunder (no weak retry). If no pose is found the click aborts and writes nothing.
+   phase has both `kps` and `metrics`; otherwise the frame is posed fresh
+   (`analyzePoseAtT`: Thunder under v1, the scan's cached pose under v2; no weak
+   retry; relabelled when the clip is swapped; metrics with the clip's hints). If no
+   pose is found the click aborts and writes nothing.
 2. The frames 3, 2 and 1 stored frames before and after it, each posed fresh and
    written as `isCorrect: false`. A neighbour with no pose, or later than 10 ms
    before the clip's end, is skipped; the status line reports "Saved S/7 frames",
@@ -1990,13 +2559,15 @@ opened on it. That is the scan's pick only if the frame has not been corrected a
 the inspector reopened since.
 
 Side effects of a click: the displayed frame is committed to the phase (`t`,
-`analyzedT`, `kps`, `metrics`) and the card's time label changes, but the card
-thumbnail, badge, mini metrics, summary column, `frontBackMetrics`, `sideView`,
-`detected` and the Complete bar are not updated. So a label on an undetected phase
-leaves it undetected (and left out of a save), and on a front or back phase the
-rules keep reading the old `frontBackMetrics`. Near a clip's ends the neighbour
-offsets clamp, so a neighbour can be the same frame as the correct one and is still
-written as incorrect. The card gets a small chip, `Ng/Mb` shown in capitals.
+`analyzedT`, `kps`, `metrics`) and the card's time label changes. When that frame was
+posed fresh, the phase is also marked `detected` (no longer `noPose`), measured again
+as Analyze would (`eflMeasurePhase`: side-view test, functional metrics,
+`frontBackMetrics`), and its card, the side summary, the report (if built), the saved
+flag and the Complete bar are updated. When the phase's own pose was reused, nothing
+else changes, because the phase already held that frame. Near a clip's ends the
+neighbour offsets clamp, so a neighbour can be the same frame as the correct one and
+is still written as incorrect. The card gets a small chip, `Ng/Mb` shown in
+capitals.
 
 The admin reference-data page writes to the same collection with
 `source: 'reference-data'` and reads it for a frame-selection diagnostic that
@@ -2005,12 +2576,18 @@ compares `autoPickedT` with the correct `t` per session and phase
 
 ### 12.2 Acting as another user
 
-When the admin acts as an athlete, `currentUser` is the athlete (`index.html:766-768`),
-so My Sessions, saves, deletes and the pre-checkout autosave use the athlete's
-`analyses` collection, the profile read takes the athlete's `gender`, admin labels
-and feedback carry the athlete's uid (11.1), and the comparison PDF request adds
-`ownerUid`. The act-as choice is kept per tab in sessionStorage (`eslActAs`).
-`isAdmin()` and the pass state still follow the real account.
+When the admin acts as an athlete, `currentUser` is the athlete (`index.html:778`),
+so My Sessions, saves and deletes use the athlete's `analyses` collection, the
+profile read takes the athlete's `gender`, admin labels and feedback carry the
+athlete's uid (11.1), and the comparison PDF request adds `ownerUid`. "Unlock pass"
+is refused before anything is written (4.9), so no autosave, frame snapshot or
+checkout happens in the athlete's name. The athlete's documents are cleaned before
+the admin's tab renders them (4.10), so a document the athlete wrote cannot run
+script with the admin's sign-in. Starting or stopping act-as changes the effective
+user, so an open esFormLab page reloads (4.1); a page loaded while acting keeps only
+the athlete's and the admin's own frame snapshots (11.2). The act-as choice is kept per tab in
+sessionStorage (`eslActAs`). `isAdmin()` and the pass state still follow the real
+account.
 
 ### 12.3 PDFs
 
@@ -2030,9 +2607,17 @@ buttons; the comparison PDF button is outside it and the server accepts the call
 front clip) into a time and a
 `detected` flag per phase: the scan part of `autoScanAll`, `findPhases`,
 `refineLegPlateau`, `scanBestStanceFrames` and `applyStanceFrame`
-(`index.html:1325-2023`). Nothing in that range reads sign-in, pass or admin state.
+(`index.html:1512-2230`). Nothing in that range reads sign-in, pass or admin state.
 Its only environment branches are `IS_MOBILE_RUNNER` and one `isViewingSaved` check
 before the tour.
+
+This section describes the v1 code. v2 (`scan-v2.js`'s `autoScanAll`) keeps the same
+contract with the page: it is given the same inputs (plus `eflClipRoll` and
+`uploadedFiles`), writes the same fields and DOM, and hands off in the same order. The
+differences: every detected phase's `kps` is the tracked pose of its frame in
+stored-frame pixels, already relabelled (legs and, on front/back views, the upper
+body; section 5); each clip's hints are kept for `EslScanV2.hintsFor`; and the poses
+`analyzeCard` and the inspector measure are the scan's cached ones (13.4).
 
 ### 13.1 What detection is given
 
@@ -2103,29 +2688,34 @@ Readers of the hand-off fields:
   `PHASE_DEFS` directly would show phases the session doesn't have.
 - **`analyzeCard` needs the card canvas**, which exists only for detected phases on a
   decoded clip.
-- **The pose that is measured is not the scan's pose.** Metrics come from a fresh
-  Thunder pass on the full stored frame at `t`.
+- **v1: the pose that is measured is not the scan's pose.** Metrics come from a fresh
+  Thunder pass on the full stored frame at `t`. Under v2 it is the scan's tracked pose
+  of that frame (section 5), relabelled for any Swap L/R.
 - **Manual and automatic picks share one measuring path.** A user correction is "the
   frame at the displayed time, one pose (plus one retry), metrics", the same steps as
   the card analysis.
-- **Phase keys and metric keys are shared with the server.** The PDF renderers keep
-  their own copies of the phase and metric definitions.
-- **Saved documents hold only `t`, `detected`, metrics (side) or `frontBackMetrics`
-  (front and back) and quality** per detected phase. No detection internals are
-  persisted.
+- **Phase keys and metric keys are shared with the server.** The PDF renderers' copies
+  of the phase and metric definitions live in `functions/esformlab-report-data.js`,
+  and `functions/esformlab-report-data.test.js` fails when they drift from the page's.
+- **Saved documents hold only `t`, `detected`, `sideView` and metrics (side) or
+  `frontBackMetrics` (front and back) and quality** per detected phase. No detection
+  internals are persisted.
+- **The metrics depend on the clip's hints** under v2 (facing for side clips, camera
+  tilt for front and back clips, 7.2 and 7.4); without them they fall back to the
+  pose alone, so the same pose can give a different trunk sign or hip drop under v1.
 - **Admin labels record `autoPickedT`** from `ph.t` at inspector open.
-- **Two pixel spaces can sit in `kps`.** When `analyzeCard` finds no pose it leaves
-  the scan's keypoints in place and sets `noPose`. Most readers check `noPose`. The
-  PDF image capture checks only `detected && kps` and draws at stored-frame scale
-  (`index.html:3167-3179`), and both save paths compute `quality` from `kps` without
-  checking it (`saved-analyses.js:90`, `auth-paywall.js:238`).
-- **Static copy makes statements about detection**: "Phones check fewer frames when
-  auto-picking each gait phase (and step 60fps clips two frames at a time)"
-  (`index.html:42`); "the scan spreads a fixed number of samples across the whole
-  clip, so extra footage means fewer samples per stride" (`:136`); "MoveNet Thunder"
-  on the loader; "every gait phase scanned" on the gate; "Review your frames" on
-  the bar; and the tour and quality tips saying a repeat Analyze can change the
-  result.
+- **Two pixel spaces can sit in `kps`** (v1). When `analyzeCard` finds no pose it
+  leaves the scan's keypoints in place and sets `noPose`. Most readers check
+  `noPose`, including the save builder, which stores no readings and a `null` quality
+  for such a phase. The PDF image capture checks only `detected && kps` and draws at
+  stored-frame scale (`capturePhaseImages`).
+- **Static copy makes statements about detection**: the phone notice "Phones keep
+  smaller frames and at most 30 a second (a 60fps clip keeps every other frame)"
+  (`index.html:41`); the clip-length tip "the scan then poses every frame, so longer
+  clips take longer to scan" (`:140`); "MoveNet Thunder" on the loader; "every gait
+  phase scanned" on the gate; "Review your frames" on the bar; and the tour, the
+  instruction steps and the quality tips saying the same frame always gives the same
+  pose (true under v2; under `?detector=v1` a repeat can differ, 14.1).
 - **A second copy of `findPhases` and `refineLegPlateau` lives in
   `reference-data/index.html`** and is not shared code.
 
@@ -2160,9 +2750,10 @@ so the first back frame is cropped where the side-view runner was. On phones
 Lightning holds one chain (side, front, back) and Thunder
 another (refinement, cards, inspector). When the carried crop does not contain the
 runner, the pose is wrong or is rejected. The same frame can therefore give
-different keypoints depending on what was posed before it. This is the variation
-the tour and quality tips describe as randomness, and it is why a re-scan need not
-reproduce the first scan.
+different keypoints depending on what was posed before it. This is why a re-scan
+under v1 need not reproduce the first scan, and why a repeat Analyze can differ
+there, although the page's copy now says the same frame gives the same pose (true
+under v2).
 
 **14.2 After a rejected pose, the detector looks only at the centre square.** A pose
 scoring under 0.25 resets the detector, and a reset detector crops a centred square
@@ -2312,10 +2903,11 @@ chosen from the pre-refinement times.
 A foot strike from a collapsed plateau is likewise the ankle-lowest sample marked
 detected.
 
-**14.16 The side-view check gates nothing in the scan.** Only the first pose of the
-side clip is tested, and failing only adds a warning (`index.html:1437-1439`). A
-diagonal clip, or a clip dropped in the wrong zone, is scanned as if it were
-side-on.
+**14.16 The side-view check gates nothing in the scan.** When most of the side
+clip's coarse samples fail it (after the body-scale filter), a warning is added
+(`eflMostNotSide`, `index.html:1666-1668`), and nothing else happens. A diagonal
+clip, or a clip dropped in the wrong zone, is scanned as if it were side-on; only
+its cards then show "Needs side view" and are left out of the report.
 
 ### Front and back clips
 
@@ -2355,7 +2947,8 @@ side is "no data".
 **14.21 Holes in a frame store look like flat ankle height.** `image(t)` returns the
 last frame at or before `t`, so across a gap consecutive sample times return the
 same frame and identical keypoints (`frame-store.js:72-83`). The user is warned only
-when coverage is under 90% (`index.html:1541`), and the scan does not account for
+when coverage is under 90% (`index.html:1734`); coverage now counts only real holes
+(5.1), so the warning is more trustworthy, but the scan still does not account for
 holes.
 
 **14.22 Nothing after the scan checks the moment.** The card analysis grades
@@ -2375,63 +2968,66 @@ cited lines; none was reproduced in a browser.
 
 Report and measurements:
 
-- **A correction made after Complete analysis does not refresh the report.**
-  `epReanalyze` and `swapLegs` update the card and the summary table but not
-  `lastIssues`. The Complete bar reappears, and the report is rebuilt only when it is
-  pressed again. Until then the summary table and the issue cards can disagree, a PDF
-  pairs the new metrics and images with the old findings (`index.html:3211-3242`), and
-  a save stores the old findings with the new metrics (`saved-analyses.js:72`).
-  `analyzeCard` contains a refresh for this (`:2161-2164`), but it is only called
-  from the post-scan loop, where `lastIssues` is null unless Complete analysis was
-  pressed while the first card pass was still running.
-- **Changing the sex after the report is built** re-grades the table symbols but not
-  the findings.
 - **The Complete bar needs only three analysed phases** and no quality level.
-- **A PDF from a saved session** has no frame images, and its payload carries no
-  front or back phase data, because those phases' `metrics` are not saved and only
-  `metrics` is sent (`index.html:3212-3217`). Front and back findings still arrive
-  through the saved issues.
+- **A PDF from a saved session has frame images only when this browser kept them**:
+  the pre-checkout autosave keeps them (IndexedDB, at most 5 sessions, 30 days); a
+  session saved with Save, or opened on another device, gets a PDF without frames.
+  Its front/back table comes from the saved `frontBackMetrics` (4.11).
 - **The PDF's "Generated" date is UTC**: the server accepts `tzOffsetMin` but the
   page does not send it.
+- **Older saved sessions can now read "Not measured"** where they read Clear, in the
+  report, Compare and both PDFs: a result saved before the `measured` flag is judged
+  from its saved phases (10.1), mainly arms crossing on front frames with no wrist
+  reading.
+- **A phase with no pose is still sent to the PDF with its metrics** if it has any
+  (`eflPhasePayload` sends no `noPose` flag). In normal use such a phase has none,
+  because the card pass that found no pose never measured it; the screen's rules
+  ignore it either way.
 
 Inspector:
 
-- **`epReanalyze` reads the globals `expandKey` and `epCurrentT` again after its
-  awaits** (`index.html:3032`), and only the Analyze button is disabled meanwhile.
-  From the code: stepping during an analysis can commit one frame's keypoints with
-  another frame's time; jumping to another phase can write the pose to that phase;
-  closing the inspector makes line 3032 throw, leaving `epAnalyzing` true so Analyze
-  does nothing until the page is reloaded.
-- **`swapLegs` redraws the frame at the displayed time**, not the committed time, so
-  after stepping without analysing it can paint the committed pose over a different
-  frame. It does not update the card badge or the Complete bar.
 - **A weak pose still commits** and counts as analysed.
+- **Swap L/R moves every left/right card of the clip**, including frames the user
+  picked by hand, because it reverses the clip's labels (4.6). The inspector reopens
+  on the committed frame of the card the shown frame moved to, so an un-analysed
+  frame step in progress is dropped.
+- **A queued Analyze runs on whatever is on screen when the earlier run ends.** A
+  press on another frame while a run is going is queued without recording which
+  phase it was for; if the inspector has moved to another phase by the time the first
+  run ends, the queued run analyses and commits that phase's displayed frame
+  (`epReanalyze`, `index.html:3265-3274`). The first run's own result is dropped as
+  section 4.6 says.
 
 Scan and session:
 
 - **A non-cancel error during a scan has no user-facing handling.** The scanning
   screen stays up; Cancel then changes its label and nothing else. "New analysis"
   (confirm, reload) is the way out.
-- **Opening a saved session is not blocked while a scan is running.** The scan would
-  carry on and then show the review screen over the saved view.
 - **`resetApp` does not reset the scan bar, phase list or step text**, so a second
   analysis on desktop opens the scanning card showing the previous run's state until
   it is overwritten.
 - **An invalid file picked on a zone that already holds a valid file** shows the
   error but keeps the earlier file.
-- **Pre-checkout autosaves accumulate** in My Sessions.
+- **Pre-checkout autosaves still accumulate** in My Sessions when the analysis
+  changes between checkout attempts; an unchanged, already saved run is reused (4.9).
+- **The reload on a change of user happens only on an open esFormLab page.** A
+  sign-out on another page is caught at the next load, when every other account's
+  frame snapshots are deleted (11.2).
 - **The tour's per-frame repositioning loop stops after the first tour ends**;
   replays reposition on step change, scroll and resize only. Arrow keys do nothing
   while focus is on the Next button, which every step focuses.
 
 Comments in the code that do not match the code: "all 7 side-view phases"
-(`index.html:3277`; there are 5 side phases; the scan's "all 11 phases" and "7 side
+(`index.html:3620`; there are 5 side phases; the scan's "all 11 phases" and "7 side
 phases" comments were corrected with the optional front clip); "native fps" for
-the 33 ms refinement step (`:1482`); "best LOCAL peak per side" for a global maximum
-(`:1623-1624`); "Scan ~20 frames" (`:1606`); "avoids … mixed phases from unrelated
-strides" (`:1733-1735`); the `phaseLabels` shape (`:777`; the code uses
+the 33 ms refinement step (`:1673`); "best LOCAL peak per side" for a global maximum
+(`:1818`); "Scan ~20 frames" (`:1800`); "avoids … mixed phases from unrelated
+strides" (`:1931`); the `phaseLabels` shape (`:787`; the code uses
 `{good: [], bad: []}`); "loaded after the inline block" in `report-render.js:11` and
-`saved-analyses.js:10`; "execute nothing at top level" (`index.html:662-666`).
+`saved-analyses.js:12`; and the comment above the module tags (`index.html:672-676`),
+which says the files "execute nothing at top level" (`auth-paywall.js` registers its
+listeners as it loads) and that the inline script makes a "top-level initModel()
+call" (it is a separate tag after the v2 block, section 2).
 
 Defined and never used: `lHipExt`, `rHipExt`, `lKnAngle`, `rKnAngle` on scan samples;
 `localTroughs`, `prominenceFilterMin` and the `dur` parameter of `findPhases`;
