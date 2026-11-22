@@ -773,8 +773,10 @@ body.bar-showing #screen-phases{padding-bottom:120px}
     display:inline-flex;align-items:center;justify-content:center;
     flex-shrink:0;
   }
+  /* Analyze stays at the left edge: when "Undo L/R swap" wraps Clear overlay onto
+     a second line, the button does not move. */
   .re-btn{
-    margin-left:auto;padding:0 16px;font-size:13px;
+    margin-left:0;padding:0 16px;font-size:13px;
     height:38px;flex-shrink:0;
   }
   .swap-btn{
