@@ -7,8 +7,10 @@
 //     NaN/Infinity/strings for numbers) never reach the HTML raw: the
 //     list, the saved-session report, the front/back table, the summary
 //     table, the Compare picker and grid;
-//   - "Not measured" and the side tag on screen; Compare without a pass
-//     blurs the verdicts behind the unlock prompt;
+//   - "Not measured" and the side tag on screen; the teaser banner says
+//     "some checks couldn't run" only when one did not; the summary
+//     table says "not measured" for an angle an analyzed frame lacks;
+//     Compare without a pass blurs the verdicts behind the unlock prompt;
 //   - Save and the pre-checkout autosave share one phase-entry builder
 //     that records sideView; opening a session restores it; Save marks
 //     the run saved with the new doc id;
@@ -445,6 +447,77 @@ function bannerChecks() {
   run('renderReport(' + JSON.stringify(issues) + ')');
   has('banner, no front clip: arms crossing is not counted', strip(html('anomaly-banner')), 'Clean run');
   run('eflNoFront = false;');
+
+  // a phase with no usable frame while every check still ran from the other views: the
+  // banner names the phase, never "some checks couldn't run" (the grid and the PDF grade all)
+  var noBackR = allUsable(0.01);
+  delete noBackR.mid_back_r;
+  run('phases = ' + JSON.stringify(noBackR) + ';');
+  issues = run('detectIssues()');
+  eq('banner, no R back frame: 1 unusable, every check measured on both sides',
+    [run('eflUnusablePhaseCount()'), run('eflUnmeasuredChecks')(issues).length, run('eflOneSidedChecks')(issues).length], [1, 0, 0]);
+  found = JSON.parse(JSON.stringify(issues));
+  found.overstriding = { detected: true, severity: 'mild', measured: true, details: 'made up' };
+  found.hipDrop = { detected: true, severity: 'mild', measured: true, details: 'made up', sideSev: { L: 'mild', R: null } };
+  run('renderAnomalyBanner(' + JSON.stringify(found) + ')');
+  b = html('anomaly-banner');
+  has('banner, 2 issues + 1 unusable phase: headline', strip(b), '2 issues detected');
+  has('banner, 2 issues + 1 unusable phase: names the phase', b, 'Note: 1 of 9 phases have no usable frame.</span>');
+  lacks('banner, 2 issues + 1 unusable phase: no "couldn\'t run"', b, 'couldn&rsquo;t');
+  run('renderAnomalyBanner(' + JSON.stringify(issues) + ')');
+  b = html('anomaly-banner');
+  has('banner, clear + 1 unusable phase: names the phase', b, 'Your scan is incomplete &mdash; <em>1</em> of 9 phases have no usable frame');
+  has('banner, clear + 1 unusable phase: every check ran', b, 'Every check still ran from the other frames.');
+  lacks('banner, clear + 1 unusable phase: no "couldn\'t run"', b, 'couldn&rsquo;t');
+  lacks('banner, clear + 1 unusable phase: no "not a clean result"', b, 'clean result');
+  // the same phase missing plus a check that could not run: that is still said
+  noBackR = allUsable(null);
+  delete noBackR.mid_back_r;
+  run('phases = ' + JSON.stringify(noBackR) + ';');
+  issues = run('detectIssues()');
+  run('renderAnomalyBanner(' + JSON.stringify(issues) + ')');
+  has('banner, clear + 1 unusable + 1 unmeasured: some checks could not run', html('anomaly-banner'), 'Some checks couldn&rsquo;t run');
+  found = JSON.parse(JSON.stringify(issues));
+  found.overstriding = { detected: true, severity: 'mild', measured: true, details: 'made up' };
+  run('renderAnomalyBanner(' + JSON.stringify(found) + ')');
+  has('banner, issue + 1 unusable + 1 unmeasured: the note says so', html('anomaly-banner'), 'Note: 1 of 9 phases have no usable frame, so some checks couldn&rsquo;t run.');
+  // no front clip and no R back frame: hip drop and knee valgus read the left leg only
+  run('eflNoFront = true;');
+  nf = allUsable(null);
+  Object.keys(nf).forEach(function (k) { if (/^mid_front_/.test(k) || k === 'mid_back_r') delete nf[k]; });
+  run('phases = ' + JSON.stringify(nf) + ';');
+  issues = run('detectIssues()');
+  eq('banner, no front, no R back: one-sided checks', run('eflOneSidedChecks')(issues).sort(), ['hipDrop', 'kneeValgus']);
+  run('renderAnomalyBanner(' + JSON.stringify(issues) + ')');
+  b = html('anomaly-banner');
+  has('banner, no front, no R back: names the phase', b, '<em>1</em> of 7 phases have no usable frame');
+  has('banner, no front, no R back: one side only', b, 'Every check still ran, but some on one side only.');
+  lacks('banner, no front, no R back: no "couldn\'t run"', b, 'couldn&rsquo;t');
+  found = JSON.parse(JSON.stringify(issues));
+  found.overstriding = { detected: true, severity: 'notable', measured: true, details: 'made up' };
+  run('renderAnomalyBanner(' + JSON.stringify(found) + ')');
+  has('banner, issue, no front, no R back: the note says one side only', html('anomaly-banner'), 'Note: 1 of 7 phases have no usable frame, so some checks ran on one side only.');
+  run('eflNoFront = false;');
+}
+
+// ── 3c. the summary table: "not analyzed" only for a phase with no analysis ──
+function summaryTableChecks() {
+  freshDom();
+  run('eflNoFront = false; isViewingSaved = false;');
+  run('phases = ' + JSON.stringify({
+    l_foot: { key: 'l_foot', label: 'L foot strike', side: 'left', detected: true, sideView: true, metrics: { trunk: 9, leadKnee: 160, leadHip: 150, leadFoot: 0.1 } },
+    r_foot: { key: 'r_foot', label: 'R foot strike', side: 'right', detected: true }
+  }) + ';');
+  run('buildSummaryTable()');
+  var body = els['summary-table'].querySelector('tbody').innerHTML;
+  has('summary: a phase not analyzed yet says so', body, 'id="sc-r_foot-nearElbow"><span class="sv na pending">not analyzed</span>');
+  run('updateSummaryCol("l_foot"); updateSummaryCol("r_foot");');
+  var elbow = els['sc-l_foot-nearElbow'] ? els['sc-l_foot-nearElbow'].innerHTML : '';
+  has('summary: an analyzed frame without the elbow: not measured', elbow, '>not measured<');
+  has('summary: with the reason on hover', elbow, 'title="Not measured in this frame: the joint was not clearly visible"');
+  lacks('summary: never "not analyzed" for an analyzed frame', elbow, 'not analyzed');
+  has('summary: its measured angles still show', els['sc-l_foot-leadKnee'] ? els['sc-l_foot-leadKnee'].innerHTML : '', '160');
+  eq('summary: the phase with no analysis is left as built', 'sc-r_foot-nearElbow' in els, false);
 }
 
 // ── 4. Compare: Not measured, and the paywall ──
@@ -771,6 +844,7 @@ async function pruneChecks() {
     await sinkChecks();
     screenChecks();
     bannerChecks();
+    summaryTableChecks();
     await compareChecks();
     await saveChecks();
     await checkoutChecks();

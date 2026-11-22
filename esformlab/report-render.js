@@ -193,6 +193,15 @@ function eflUnmeasuredChecks(issues) {
     return !!iss && !eflIssueFound(iss) && !eflCheckMeasured(k, iss);
   });
 }
+// The report's checks that ran on one side (leg or arm) only: the other had no input.
+function eflOneSidedChecks(issues) {
+  return eflReportChecks().filter(function(k) {
+    var iss = issues ? issues[k] : null;
+    if (!iss || !eflCheckMeasured(k, iss)) return false;
+    var sm = eflIssueSideMeasured(k, iss, phases);
+    return sm.L !== sm.R;
+  });
+}
 
 function renderAnomalyBanner(issues) {
   var banner = document.getElementById('anomaly-banner');
@@ -209,17 +218,25 @@ function renderAnomalyBanner(issues) {
   var tone, icon, headline, sub;
   // A check can go unmeasured with every phase usable (e.g. no wrist visible on the front
   // frames), so "Clean run" needs both: every phase usable and every check measured. Unusable
-  // phases are named first (the cards to fix); else the checks that could not run.
+  // phases are named first (the cards to fix); else the checks that could not run. "Some
+  // checks couldn't run" only when one did not: a phase can have no usable frame while
+  // every check still ran from the other views (as the report grid and the PDF say).
   var unmeasured = eflUnmeasuredChecks(issues).length;
   var unusable = eflUnusablePhaseCount();
   var phaseTotal = eflActivePhaseDefs().length;
+  var oneSided = eflOneSidedChecks(issues).length > 0;
+  var phasesNote = '<em>' + unusable + '</em> of ' + phaseTotal + ' phases have no usable frame';
   var reviewLink = isViewingSaved ? '' : ' <a href="#phase-groups" class="ab-link" onclick="event.preventDefault();var pg=document.getElementById(\'phase-groups\');if(pg)pg.scrollIntoView({block:\'start\'})">Review the phase cards</a>';
-  if (total === 0 && (unusable > 0 || unmeasured > 0)) {
+  if (total === 0 && unusable > 0 && unmeasured === 0) {
     tone = 'warn';
     icon = '&#9888;';
-    headline = unusable > 0
-      ? 'Your scan is incomplete &mdash; <em>' + unusable + '</em> of ' + phaseTotal + ' phases have no usable frame'
-      : 'Your scan is incomplete &mdash; <em>' + unmeasured + '</em> of ' + checks.length + ' checks couldn&rsquo;t be run';
+    headline = 'Your scan is incomplete &mdash; ' + phasesNote;
+    sub = (oneSided ? 'Every check still ran, but some on one side only. ' : 'Every check still ran from the other frames. ') +
+      (isViewingSaved ? 'Start a new analysis with clearer clips to complete the scan.' : 'Pick a usable frame on each flagged card (or re-film that view) to complete the scan.' + reviewLink);
+  } else if (total === 0 && unmeasured > 0) {
+    tone = 'warn';
+    icon = '&#9888;';
+    headline = 'Your scan is incomplete &mdash; ' + (unusable > 0 ? phasesNote : '<em>' + unmeasured + '</em> of ' + checks.length + ' checks couldn&rsquo;t be run');
     var fix = unusable > 0 ? 'Pick a usable frame on each flagged card (or re-film that view)' : 'Pick a clearer frame on the phase cards those checks read (or re-film that view)';
     sub = 'Some checks couldn&rsquo;t run, so &ldquo;no issues&rdquo; isn&rsquo;t a clean result yet. ' + (isViewingSaved ? 'Start a new analysis with clearer clips before you rely on this report.' : fix + ' before you rely on this report.' + reviewLink);
   } else if (total === 0) {
@@ -240,7 +257,8 @@ function renderAnomalyBanner(issues) {
       headline = '<em>' + total + '</em> ' + noun + ' detected in your form';
       sub = 'Mild but worth addressing. Unlock the full report for the <strong>form cues and personalized PDF</strong> showing exactly what to work on before they get worse.';
     }
-    if (unusable > 0) sub += ' <span class="ab-incomplete">Note: ' + unusable + ' of ' + phaseTotal + ' phases have no usable frame, so some checks couldn&rsquo;t run.</span>' + reviewLink;
+    var noteTail = unmeasured > 0 ? ', so some checks couldn&rsquo;t run.' : oneSided ? ', so some checks ran on one side only.' : '.';
+    if (unusable > 0) sub += ' <span class="ab-incomplete">Note: ' + unusable + ' of ' + phaseTotal + ' phases have no usable frame' + noteTail + '</span>' + reviewLink;
     else if (unmeasured > 0) sub += ' <span class="ab-incomplete">Note: ' + unmeasured + ' of ' + checks.length + ' checks couldn&rsquo;t be run.</span>' + reviewLink;
   }
   banner.className = 'anomaly-banner ' + tone;
@@ -519,6 +537,8 @@ function updateSummaryCol(key){
     if(!isRelevant(key,r.key)){cell.innerHTML='<span class="sv na" title="Not applicable for this phase" aria-label="Not applicable">&ndash;</span>';return;}
     if(notSide){cell.innerHTML='<span class="sv na warn" title="This frame looks front- or back-facing, so its angles are not used">side view needed</span>';return;}
     var v=eflNum(m[r.key])?m[r.key]:null,d=v!=null?r.fmt(v):'--';var pos=v!=null?positionLabel(v,r.key,key):'';var sym=v!=null?positionSymbol(v,r.key,key):'';
-    cell.innerHTML=v!=null?'<span class="sv">'+sym+' '+d+'<span class="sv-pos">'+pos+'</span></span>':'<span class="sv na pending">not analyzed</span>';
+    // An analyzed frame without this angle (e.g. the camera-side elbow out of view) says so;
+    // "not analyzed" is only for a phase not analyzed yet (buildSummaryTable).
+    cell.innerHTML=v!=null?'<span class="sv">'+sym+' '+d+'<span class="sv-pos">'+pos+'</span></span>':'<span class="sv na unmeasured" title="Not measured in this frame: the joint was not clearly visible">not measured</span>';
   });
 }

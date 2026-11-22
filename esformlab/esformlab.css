@@ -1269,7 +1269,7 @@ button.issue-detail-hdr{width:100%;text-align:left;font:inherit;color:inherit;ba
 button.issue-detail-hdr:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px;border-radius:12px}
 a.issue-card-detail-link{text-decoration:none}
 a.issue-card-detail-link:hover{text-decoration:underline;opacity:1}
-.sv.na.pending,.sv.na.warn{font:400 12px/1.4 var(--ui)}
+.sv.na.pending,.sv.na.unmeasured,.sv.na.warn{font:400 12px/1.4 var(--ui)}
 .sv.na.warn{color:var(--warn-ink,var(--warn))}
 .ls-key.ls-warn{color:var(--warn-ink,var(--warn))}
 
