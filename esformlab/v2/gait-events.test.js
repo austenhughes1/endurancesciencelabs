@@ -18,8 +18,9 @@
 // duplicated frames; a run of frames with MoveNet's left/right labels swapped;
 // a clip only two strides long; a clip that also holds a bigger passer-by, or
 // the runner's second pass the other way (pose-v2 tracks, frames[].trk); a
-// hidden far leg, and brief label swaps that only look like one (a lone twin);
-// front/back frames where MoveNet mirrors the whole body.
+// hidden far leg, and brief label swaps that only look like one (a lone twin),
+// on clips of two strides too; front/back frames where MoveNet mirrors the whole
+// body.
 //
 // The kinematics follow running: the ankle's hip-relative forward reach peaks
 // just before touchdown (10 ms) and its backward reach just after toe-off
@@ -342,6 +343,56 @@ section('side, brief leg or ankle label swaps over many made-up clips: never the
   });
   eq('label swaps: clips flagged as a hidden leg (of ' + n + ')', flagged, 0);
   ok('label swaps: the share of twinned contacts stays under COINCIDE_SHARE', maxShare < G._core.C.COINCIDE_SHARE, maxShare);
+});
+
+// On a clip of about two strides (5-7 contacts) the one twin pair a brief label swap leaves already
+// reaches COINCIDE_SHARE. A hidden leg twins contacts on each leg stride after stride, so the flag
+// also needs COINCIDE_MIN twinned contacts on each leg. (Before, the clips below were flagged 'far
+// leg looks hidden' and the picks' confidence cut to a quarter.)
+function shortSwap(seed, fps, dur) {
+  var s0 = 0.3 + (seed % 5) * 0.1 * dur / 2;
+  return runner({ view: 'side', facing: seed % 2 ? 1 : -1, fps: fps, dur: dur, seed: 900 + seed, P: 0.62 + (seed % 7) * 0.03,
+    Tc: 0.2 + (seed % 4) * 0.02, noise: 1 + (seed % 3) * 2, swap: [s0, s0 + 0.15], swapWhat: seed % 2 ? 'ankle' : 'leg' });
+}
+[[11, 30, 1.1], [11, 60, 1.1], [27, 60, 1.4]].forEach(function (c) {
+  section('side, two strides only, one 0.15 s label swap leaves one twin pair (seed ' + c[0] + ', ' + c[1] + ' fps, ' + c[2] + ' s)', function () {
+    var out = G.detect(shortSwap(c[0], c[1], c[2]).input), d = out.diag, name = 'two-stride swap ' + c.join('/');
+    ok(name + ': the twins reach COINCIDE_SHARE (the case this guards)', d.coincide >= G._core.C.COINCIDE_SHARE, d.coincide);
+    ok(name + ': but one leg has fewer than COINCIDE_MIN twinned contacts', Math.min(d.twinned.left, d.twinned.right) < G._core.C.COINCIDE_MIN, d.twinned);
+    eq(name + ': no hidden-leg flag', d.legsCoincide, null);
+    ok(name + ': every phase picked', ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'].every(function (k) { return out.phases[k] != null; }), out.phases);
+  });
+});
+section('side, two strides only, one brief label swap, over many made-up clips: the hidden-leg flag is rare', function () {
+  var flagged = 0, n = 0, onePair = 0, allTwinned = true;
+  for (var seed = 1; seed <= 60; seed++) [30, 60].forEach(function (fps) {
+    [1.1, 1.4].forEach(function (dur) {
+      var d = G.detect(shortSwap(seed, fps, dur).input).diag;
+      n++;
+      if (d.coincide >= G._core.C.COINCIDE_SHARE && Math.min(d.twinned.left, d.twinned.right) < G._core.C.COINCIDE_MIN) onePair++;
+      if (!d.legsCoincide) return;
+      flagged++;
+      if (Math.min(d.twinned.left, d.twinned.right) < G._core.C.COINCIDE_MIN) allTwinned = false;
+    });
+  });
+  ok('two-stride swaps: clips at COINCIDE_SHARE with one twin pair exist (' + onePair + ' of ' + n + ')', onePair >= 10, onePair);
+  ok('two-stride swaps: at most 10 of ' + n + ' flagged (22 before COINCIDE_MIN)', flagged <= 10, flagged);
+  ok('two-stride swaps: a flagged clip has COINCIDE_MIN twinned contacts on each leg', allTwinned);
+});
+section('side, two strides only, far leg hidden: still flagged', function () {
+  var flagged = 0, n = 0;
+  for (var seed = 1; seed <= 30; seed++) [30, 60].forEach(function (fps) {
+    [1.1, 1.4].forEach(function (dur) {
+      var sim = runner({ view: 'side', facing: seed % 2 ? 1 : -1, fps: fps, dur: dur, seed: 900 + seed, P: 0.62 + (seed % 7) * 0.03,
+        Tc: 0.2 + (seed % 4) * 0.02, noise: 1 + (seed % 3) * 2 });
+      sim.input.frames.forEach(function (f) {
+        if (f.kps) [11, 13, 15].forEach(function (j) { f.kps[j + 1] = [f.kps[j][0], f.kps[j][1], f.kps[j][2] * 0.8]; });
+      });
+      n++;
+      if (G.detect(sim.input).diag.legsCoincide) flagged++;
+    });
+  });
+  eq('two-stride hidden leg: clips flagged (of ' + n + ')', flagged, n);
 });
 
 // A rail or the near leg hides the far leg: MoveNet puts both legs' labels on the near leg for the

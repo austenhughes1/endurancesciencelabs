@@ -33,8 +33,9 @@
 //                     runner's track and the posed frames of each), pickTrk ({key: track of the
 //                     pick's frame}), legsCoincide ({leg, keys}: picks that may show the other leg
 //                     because the far leg looks hidden; else null), coincide (share of contacts
-//                     with a twin on the other leg; legsCoincide needs C.COINCIDE_SHARE), swaps,
-//                     spikes, P.
+//                     with a twin on the other leg) and twinned ({left, right}: contacts with a
+//                     twin, per leg; legsCoincide needs C.COINCIDE_SHARE and C.COINCIDE_MIN on
+//                     each leg), swaps, spikes, P.
 //   diag, front/back: facing 'toward'|'away', legSwap and armSwap (per input frame: hips, knees,
 //                     ankles / shoulders, elbows, wrists, eyes, ears relabelled into anatomical
 //                     order), confidence, tracks, pickTrk, mirrored, mids, P.
@@ -319,14 +320,17 @@ var EslGaitEvents = (function () {
     // COINCIDE_MAX s) away, by first contact or else by toe-off: real legs alternate half a stride
     // apart. Only systematic twins mean a hidden leg: at least COINCIDE_SHARE of the clip's
     // contacts have one (a hidden leg gives about 1; the lab's normal side clips reach 0.4, see the
-    // README). Then the confidence of a foot-strike or toe-off pick whose contact has a twin is
-    // multiplied by COINCIDE_CONF (see twinPicks: when both legs have such picks, only the weaker
-    // leg's). Below that share the twins are lone ones: a brief MoveNet label swap puts one
-    // spurious contact on the other leg's real one, and one of the two is not that leg's contact.
-    // Both then count TWIN_PICK x as candidates (pickSide), so a leg with a clean stride picks that.
+    // README), and at least COINCIDE_MIN on each leg (on a clip of two strides, 5-7 contacts, the
+    // one pair a brief swap leaves already reaches the share). Then the confidence of a foot-strike
+    // or toe-off pick whose contact has a twin is multiplied by COINCIDE_CONF (see twinPicks: when
+    // both legs have such picks, only the weaker leg's). Otherwise the twins are lone ones: a brief
+    // MoveNet label swap puts one spurious contact on the other leg's real one, and one of the two
+    // is not that leg's contact. Both then count TWIN_PICK x as candidates (pickSide), so a leg
+    // with a clean stride picks that.
     COINCIDE_T: 0.15,
     COINCIDE_MAX: 0.1,
     COINCIDE_SHARE: 0.5,
+    COINCIDE_MIN: 2,
     COINCIDE_CONF: 0.25,
     TWIN_PICK: 0.5
   };
@@ -556,8 +560,16 @@ var EslGaitEvents = (function () {
       var ampQ = c.amp != null ? Math.min(1, c.amp / medAmp) : 0.7;
       c.quality = (mean(sAnk) || 0) * (mean(sCore) || 0) * size * size * ampQ * Math.pow(Math.min.apply(null, edge), 2) * T.w(c.trk);
     });
+    var share = coincidence(S, contacts, P), twinned = [0, 0];
+    contacts.forEach(function (c) { if (c.twin) twinned[c.leg]++; });
     return { dir: mainFacing(S, T, D, fc.dir), D: D, T: T, swaps: rep.swaps, swapState: rep.st, spikes: spikes, P: P, contacts: contacts,
-      coincide: coincidence(S, contacts, P) };
+      coincide: share, twinned: twinned };
+  }
+
+  // Systematic twins (a hidden far leg, C.COINCIDE_SHARE): at least COINCIDE_SHARE of the contacts
+  // have a twin, and each leg at least COINCIDE_MIN of them. res: detectSide's result.
+  function hiddenLeg(res) {
+    return res.coincide >= C.COINCIDE_SHARE && Math.min(res.twinned[0], res.twinned[1]) >= C.COINCIDE_MIN;
   }
 
   // The runner's facing direction for the clip: the facing most of the runner's track's posed
@@ -570,7 +582,7 @@ var EslGaitEvents = (function () {
 
   // Twins: marks each contact whose leg-mate it cannot be told apart from (a hidden far leg whose
   // labels MoveNet put on the near leg; see C.COINCIDE_T). -> the share of all contacts with a
-  // twin (twinPicks flags a hidden leg from COINCIDE_SHARE up); sets c.twin on each contact.
+  // twin (hiddenLeg decides whether they are systematic); sets c.twin on each contact.
   function coincidence(S, contacts, P) {
     var thr = Math.min(C.COINCIDE_T * P, C.COINCIDE_MAX), m = 0;
     contacts.forEach(function (c) {
@@ -665,7 +677,7 @@ var EslGaitEvents = (function () {
       contacts.push(o); c.out = o;
     });
     // a lone twin (C.TWIN_PICK) counts less as a candidate; systematic twins (a hidden leg) do not
-    var lone = !(res.coincide >= C.COINCIDE_SHARE);
+    var lone = !hiddenLeg(res);
     // timing quality: how close the chosen frame is to the estimated event instant (owner's rule 1).
     // A toe-off frame is the last picture at or before its instant, up to a frame away; a foot-strike
     // (load) frame is the nearest picture, at most half a frame away, so its offset counts double:
@@ -1030,14 +1042,15 @@ var EslGaitEvents = (function () {
     });
     return o;
   }
-  // A hidden far leg (C.COINCIDE_T): when at least COINCIDE_SHARE of the contacts have a twin
-  // (share), the foot-strike and toe-off picks made from a contact with a twin on the other leg may
-  // show the other leg. When both legs have such picks, the weaker leg's (lower summed confidence;
-  // the right on a tie) are the suspect ones: MoveNet scores the labels it puts on the wrong leg
-  // lower. Their confidence is multiplied by COINCIDE_CONF. Below the share nothing is flagged.
+  // A hidden far leg (C.COINCIDE_T): when the twins are systematic (hiddenLeg: at least
+  // COINCIDE_SHARE of the contacts, and COINCIDE_MIN on each leg), the foot-strike and toe-off
+  // picks made from a contact with a twin on the other leg may show the other leg. When both legs
+  // have such picks, the weaker leg's (lower summed confidence; the right on a tie) are the suspect
+  // ones: MoveNet scores the labels it puts on the wrong leg lower. Their confidence is multiplied
+  // by COINCIDE_CONF. Lone twins flag nothing.
   // -> {leg: 'left'|'right', keys: [phase keys]} or null.
-  function twinPicks(out, share) {
-    if (!(share >= C.COINCIDE_SHARE)) return null;
+  function twinPicks(out, res) {
+    if (!hiddenLeg(res)) return null;
     var by = { left: [], right: [] }, sum = { left: 0, right: 0 };
     ['l_foot', 'l_toe', 'r_foot', 'r_toe'].forEach(function (k) {
       var c = out.from[k], leg = k.charAt(0) === 'l' ? 'left' : 'right';
@@ -1066,7 +1079,7 @@ var EslGaitEvents = (function () {
     if (view === 'side') {
       var res = detectSide(S);
       var out = pickSide(S, res);
-      var hidden = twinPicks(out, res.coincide);
+      var hidden = twinPicks(out, res);
       return { phases: out.phases, contacts: out.contacts, diag: {
         view: view,
         facing: res.dir > 0 ? 'right' : 'left',   // image direction the runner (main track) faces
@@ -1077,6 +1090,7 @@ var EslGaitEvents = (function () {
         armSwap: perInputFrame(frames, []),       // side views keep MoveNet's arm labels
         tracks: trackDiag(res.T), pickTrk: pickTracks(S, out.phases),
         coincide: Math.round(res.coincide * 100) / 100,   // share of contacts with a twin on the other leg
+        twinned: { left: res.twinned[0], right: res.twinned[1] },   // contacts with a twin, per leg
         legsCoincide: hidden,                     // {leg: 'left'|'right', keys: [...]} or null (twinPicks)
         confidence: out.confidence
       } };

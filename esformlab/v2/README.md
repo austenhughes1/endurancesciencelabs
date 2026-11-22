@@ -64,11 +64,12 @@ samples scored by which ankle is lower). v2 uses every frame:
   the near leg) MoveNet may put both legs' labels on the near leg, and the two legs'
   contacts coincide (a contact with one of the other leg's less than 0.15 strides,
   at most 0.1 s, away has a "twin"). When at least half the clip's contacts have a
-  twin, a foot-strike or toe-off pick from a twinned contact gets a lower confidence
-  and a scan warning that its card may show the other leg. A lone twin is not a
-  hidden leg: a brief MoveNet label swap leaves one spurious contact on the other
-  leg's real one. Then no warning is given, and both twinned contacts count half as
-  candidates, so each leg's pick takes a clean stride when it has one.
+  twin, and each leg has at least two twinned contacts, a foot-strike or toe-off
+  pick from a twinned contact gets a lower confidence and a scan warning that its
+  card may show the other leg. A lone twin is not a hidden leg: a brief MoveNet
+  label swap leaves one spurious contact on the other leg's real one. Then no
+  warning is given, and both twinned contacts count half as candidates, so each
+  leg's pick takes a clean stride when it has one.
 - Front and back views: mid-stance instants come from the trunk's vertical bounce,
   with the stance leg decided by leg evidence around each instant, so both legs
   are always picked. Left/right labels are put in anatomical order for the view
@@ -202,8 +203,12 @@ labellers agreed, which makes them a somewhat easier test.
   them labelled real uploads. The other single side views had at most 40% of
   contacts twinned, labelled ones included, so the 50% line has little margin on
   either side; a whole mixed clip read as a side clip reached 59% (no pick came from
-  a twinned contact, so nothing was flagged). Made-up clips with brief label swaps
-  stay under 37%, and a hidden leg gives 100%. The half-weight for lone twins moved
+  a twinned contact, so nothing was flagged). Made-up clips of 2 to 4.8 s with
+  brief label swaps stay under 37%, and a hidden leg gives 100%. On made-up clips
+  of about two strides (1.1 and 1.4 s, 5-7 contacts) the one twin pair a swap
+  leaves reached 50% or more in 22 of 240; requiring two twinned contacts on each
+  leg brought the flagged ones to 8 of 240, while short hidden-leg clips stay
+  flagged (240 of 240) and no lab pick moved. The half-weight for lone twins moved
   6 picks in 3 unlabelled views (each time to a stride whose left and right events
   alternate) and none in labelled ones. Beyond that set neither rate is known.
 
