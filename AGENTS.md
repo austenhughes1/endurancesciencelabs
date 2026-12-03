@@ -34,8 +34,8 @@ esformlab/          running form analysis; docs/esformlab.md describes it. Node 
                     detect-issues (rules, report), gait-metrics (metric code, ranges,
                     side-view test, reference-data parity), frame-store (coverage),
                     saved-analyses (saved docs, Compare, checkout, snapshots),
-                    page-flows (index.html helpers); nothing tests the live page in a
-                    browser
+                    page-flows (index.html helpers), event-report (the admin's
+                    event hand-off); nothing tests the live page in a browser
 esformlab/v2/       the analyzer's phase detection (runner tracking + gait events),
                     loaded by esformlab/index.html; see esformlab/v2/README.md
 esmetaboliclab/     lactate and power profiles; js/lib/ engines, js/ui/ views,
@@ -54,7 +54,10 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     garmin-lib.js, garmin-series.js (activity series for listed
                     uids), es-mcp.js (MCP read path to them; docs/garmin-series.md),
                     form-session.js (the emails a paid one-on-one form session
-                    sends over SMTP; the trigger is onFormSessionPayment in index.js)
+                    sends over SMTP; the trigger is onFormSessionPayment in index.js),
+                    event-report.js (the admin's event hand-off: sendEventReport
+                    emails a runner their PDF and sets up their account;
+                    docs/esformlab.md 12.4)
 firestore.rules.txt the Firestore rules, kept as text
 docs/               design notes
 ```
@@ -64,7 +67,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all twenty suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all twenty-two suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -81,6 +84,7 @@ node functions/garmin.test.js
 node functions/garmin-series.test.js
 node functions/es-mcp.test.js
 node functions/form-session.test.js
+node functions/event-report.test.js
 node esformlab/v2/build-page.js --check   # v2 script tags in esformlab/index.html current; page still fits v2
 node esformlab/v2/pose-v2.test.js
 node esformlab/v2/gait-events.test.js
@@ -91,6 +95,7 @@ node esformlab/frame-store.test.js
 node esformlab/saved-analyses.test.js
 node functions/esformlab-report-data.test.js
 node esformlab/page-flows.test.js
+node esformlab/event-report.test.js
 ```
 
 There is no lint, typecheck or build. Page behaviour in a browser is not
@@ -98,7 +103,8 @@ covered by any test: say what you checked and how, or that you could not.
 
 Baseline (2026-12-03, without `npm install` in functions/): all green. 267, 17, 40,
 56, 830, 140, 64, 533, 116, 61, 93, 184, 777, 283, 186, 259, 117, 237, 112 and 170
-checks, in that order. The FIT, MCP-handshake and esFormLab PDF-render sections need
+checks, in that order; the two event-report suites added that day run 88
+(functions) and 54 (esformlab) and sit after form-session and after page-flows. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
 esformlab-report-data 127).

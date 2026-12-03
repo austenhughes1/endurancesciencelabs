@@ -1362,3 +1362,32 @@ a.issue-card-detail-link:hover{text-decoration:underline;opacity:1}
     .expand-panel.has-complete .ep-canvas-wrap,.expand-panel.has-complete .ep-canvas{max-height:max(96px, min(38dvh, calc(100dvh - 224px - var(--esl-bottom-inset, 0px))))}
   }
 }
+
+/* Event report (admin only, event-report.js): the card in the save section and
+   the runner's sign-in dialog. */
+.efl-event-card{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-top:16px;padding:20px 24px;background:var(--panel);border:1px dashed var(--border2);border-radius:12px}
+.efl-event-card[hidden]{display:none}
+.efl-event-text{flex:1 1 280px;min-width:0}
+.efl-event-title{font:800 15px/1.3 var(--ui)}
+.efl-event-sub{margin-top:4px;font:400 13px/1.55 var(--ui);color:var(--muted2)}
+.efl-event-fields{display:flex;flex-direction:column;gap:6px;flex:0 1 300px;min-width:220px}
+.efl-event-fields .esl-btn{margin-top:4px}
+.efl-ev-form{display:flex;flex-direction:column;gap:14px}
+.efl-ev-form[hidden],.efl-ev-done[hidden]{display:none}
+.efl-ev-or{display:flex;align-items:center;gap:10px;font:600 12px/1 var(--ui);color:var(--muted2)}
+.efl-ev-or::before,.efl-ev-or::after{content:"";flex:1;height:1px;background:var(--border)}
+.efl-ev-email{display:flex;flex-direction:column;gap:12px}
+.efl-ev-email #ev-mode-toggle{align-self:center}
+.efl-ev-note{margin:0;font:400 12px/1.5 var(--ui);color:var(--muted2)}
+.efl-ev-status{margin-top:12px;font:600 13px/1.5 var(--ui);color:var(--muted2)}
+.efl-ev-status:empty{display:none}
+.efl-ev-status.is-err{color:var(--bad-ink)}
+#ev-retry{margin-top:10px}
+#ev-retry[hidden]{display:none}
+.efl-ev-done{padding:16px;border:1px solid var(--good);border-left-width:4px;border-radius:var(--r-md);background:var(--good-wash)}
+.efl-ev-done.is-warn{border-color:var(--warn);background:var(--warn-wash)}
+.efl-ev-done-title{font:800 15px/1.4 var(--ui);overflow-wrap:anywhere}
+.efl-ev-done-body{margin:6px 0 14px;font:400 13px/1.55 var(--ui);color:var(--muted2)}
+.efl-ev-done-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.efl-ev-done-actions [hidden]{display:none}
+@media print{.efl-event-card,#event-modal{display:none !important}}

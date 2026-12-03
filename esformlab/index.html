@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/shared/site.css?v=20261203">
-<link rel="stylesheet" href="esformlab.css?v=2026120302">
+<link rel="stylesheet" href="esformlab.css?v=2026120303">
 </head>
 <body>
 
@@ -317,6 +317,18 @@
         <button class="btn-ghost" id="btn-sign-in-save" onclick="signInWithGoogle()" style="display:none">Save your session — free account</button>
       </div>
       <div class="save-status" id="save-status"></div>
+    </div>
+    <!-- Admin only (event-report.js): hand this analysis to a runner at an event. -->
+    <div id="event-send-card" class="efl-event-card" hidden>
+      <div class="efl-event-text">
+        <div class="efl-event-title">Event: send this report to the runner</div>
+        <div class="efl-event-sub">Admin only. The runner signs in or creates an account on this device. The PDF is emailed to them, this session is saved to their account, and then they're signed out. You stay signed in.</div>
+      </div>
+      <div class="efl-event-fields">
+        <label class="esl-label" for="event-name">Event name (optional, remembered on this device)</label>
+        <input type="text" class="esl-input" id="event-name" maxlength="80" placeholder="e.g. Spring 5K expo">
+        <button type="button" class="esl-btn" onclick="eflEventOpen(this)">Send to runner</button>
+      </div>
     </div>
     <div style="text-align:center;margin-top:16px">
       <button class="btn-new-session" onclick="startNewSession()">Start a new analysis</button>
@@ -674,6 +686,55 @@
   <div class="esl-app-footer-meta"><a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · © 2026 Endurance Science Labs</div>
 </footer>
 
+<!-- Event report: the runner signs in here to get their report (event-report.js). -->
+<div class="esl-modal" id="event-modal" hidden>
+  <div class="esl-modal-panel" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
+    <div class="esl-modal-hd">
+      <div>
+        <h2 class="esl-modal-title" id="event-modal-title">Get your running form report</h2>
+        <p class="esl-modal-sub">Sign in or create an account. We&rsquo;ll email you your report as a PDF and save this analysis to your account. You&rsquo;ll be signed out of this device right after.</p>
+      </div>
+      <button type="button" class="esl-modal-x" aria-label="Close" onclick="eflEventClose()">&#10005;</button>
+    </div>
+    <div class="esl-modal-body">
+      <div id="ev-form" class="efl-ev-form">
+        <div class="esl-field">
+          <label class="esl-label" for="ev-runner-name">Your name, as it should appear on the report</label>
+          <input type="text" class="esl-input" id="ev-runner-name" maxlength="80" autocomplete="off" placeholder="Optional if you use Google">
+        </div>
+        <button type="button" class="eslabs-gate-google-btn" id="ev-google" onclick="eflEventGoogle()">
+          <svg viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"/></svg>
+          Continue with Google
+        </button>
+        <div class="efl-ev-or"><span>or use email</span></div>
+        <form class="efl-ev-email" onsubmit="eflEventEmail(event)" novalidate>
+          <div class="esl-field">
+            <label class="esl-label" for="ev-email">Email</label>
+            <input type="email" class="esl-input" id="ev-email" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="email">
+          </div>
+          <div class="esl-field">
+            <label class="esl-label" for="ev-password">Password (at least 6 characters)</label>
+            <input type="password" class="esl-input" id="ev-password" autocomplete="new-password">
+          </div>
+          <button type="submit" class="esl-btn esl-btn--block" id="ev-email-submit">Create account and send my report</button>
+          <button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" id="ev-mode-toggle" onclick="eflEventSetMode(eflEventState.mode === 'signin' ? 'signup' : 'signin')">Already have an account? Sign in instead</button>
+        </form>
+        <p class="efl-ev-note">On a shared device, Google may remember your Google account in this browser. We sign you out of Endurance Science Labs here as soon as your report is sent.</p>
+      </div>
+      <div id="ev-status" class="efl-ev-status" role="status" aria-live="polite"></div>
+      <button type="button" class="esl-btn esl-btn--outline" id="ev-retry" onclick="eflEventRetry()" hidden>Try again</button>
+      <div id="ev-done" class="efl-ev-done" hidden>
+        <div class="efl-ev-done-title" id="ev-done-title"></div>
+        <p class="efl-ev-done-body" id="ev-done-body"></p>
+        <div class="efl-ev-done-actions">
+          <button type="button" class="esl-btn esl-btn--outline" id="ev-download" hidden>Download the PDF</button>
+          <button type="button" class="esl-btn" id="ev-done-close" onclick="eflEventClose()">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="feedback-modal-overlay" id="feedback-modal">
   <div class="feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-modal-title">
     <h2 class="feedback-modal-title" id="feedback-modal-title">Contact Us</h2>
@@ -709,6 +770,7 @@
 <script src="auth-paywall.js?v=2026120302"></script>
 <script src="gait-data.js?v=20261121"></script>
 <script src="gait-engine.js?v=20261121"></script>
+<script src="event-report.js?v=20261203"></script>
 
 <script>
 'use strict';
