@@ -764,7 +764,7 @@
      script's top-level initModel() call runs. None of these files
      execute anything at top-level beyond declarations, so they have no
      ordering dependency on the main script. -->
-<script src="frame-store.js?v=20261121"></script>
+<script src="frame-store.js?v=2026120304"></script>
 <script src="report-render.js?v=20261121"></script>
 <script src="saved-analyses.js?v=20261121"></script>
 <script src="auth-paywall.js?v=2026120302"></script>
@@ -1598,12 +1598,111 @@ async function loadAllVideos(vid){
     document.getElementById('scan-label').textContent = label + ' video';
     document.getElementById('scan-step').textContent = label + ' video: loading frames (' + (i+1) + ' of ' + views.length + ')...';
     if(videoEls[key]) videoEls[key].release();
-    videoEls[key] = await FrameStore.extract(uploadedFiles[key], vid, Object.assign({
-      onProgress: function(p){ bar.style.width = Math.round((i + p) / views.length * LOAD_BAR_PCT) + '%'; }
-    }, FRAME_STORE_OPTS));
+    videoEls[key] = null;
+    var file = uploadedFiles[key];
+    var probe = await eflWithTimeout(FrameStore.probe(file), 4000, {readable: null, codec: null, fourcc: null});
+    var store = null;
+    for(var tries = 1; ; tries++){
+      store = await FrameStore.extract(file, vid, Object.assign({
+        onProgress: function(p){ bar.style.width = Math.round((i + p) / views.length * LOAD_BAR_PCT) + '%'; }
+      }, FRAME_STORE_OPTS));
+      store.load = {readable: probe.readable, codec: probe.codec, fourcc: probe.fourcc, tries: tries};
+      if(store.ok || tries > EFL_LOAD_RETRY_MS.length || !eflClipLoadRetries(eflClipLoadProblem(store, eflPlaysHevc()))) break;
+      console.warn('[esfl] ' + label + ' video loaded no frames (try ' + tries + '):', store.error, store.mediaError, probe);
+      store.release();
+      eflCheckCancel();
+      document.getElementById('scan-step').textContent = label + ' video didn’t load — trying again (' + (tries+1) + ' of ' + (EFL_LOAD_RETRY_MS.length+1) + ')...';
+      await new Promise(function(r){ setTimeout(r, EFL_LOAD_RETRY_MS[tries-1]); });
+      eflCheckCancel();
+      // The last try gets a new <video>, in case this one is stuck in an error state.
+      if(tries === EFL_LOAD_RETRY_MS.length) vid = eflFreshCaptureVideo(vid);
+    }
+    videoEls[key] = store;
   }
   eflCheckCancel();
   if(preview) preview.classList.remove('loading');
+}
+
+// A clip that loads no frames is tried again after these pauses (ms), when a retry can help.
+var EFL_LOAD_RETRY_MS = [1500, 4000];
+
+// A new capture <video> in place of vid (same attributes, so muted and inline), for the clips after.
+function eflFreshCaptureVideo(vid){
+  try {
+    var fresh = vid.cloneNode(false);
+    vid.replaceWith(fresh);
+    FrameStore.prime(fresh);
+    return fresh;
+  } catch(e){ return vid; }
+}
+
+// Whether this browser says it plays HEVC (H.265) at all. Chrome has no software HEVC decoder:
+// this is the device's hardware decoder.
+function eflPlaysHevc(){
+  try {
+    var v = document.createElement('video');
+    if(!v || typeof v.canPlayType !== 'function') return false;
+    return ['hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0'].some(function(c){ return v.canPlayType('video/mp4; codecs="' + c + '"') !== ''; });
+  } catch(e){ return false; }
+}
+
+// Why a chosen clip loaded no frames. store: its FrameStore store, with store.load = what
+// loadAllVideos learned ({readable, codec, fourcc, tries}); playsHevc: eflPlaysHevc().
+//   'unreadable'  the file itself could not be read
+//   'hevc'        an HEVC clip, and this browser plays no HEVC
+//   'busy'        a codec this browser plays (H.264, or HEVC where HEVC plays): the device's
+//                 video decoder was not available (short on memory, often just after a reload
+//                 or a previous run), and the same clip loads another time
+//   'unknown'     anything else (a codec we can't name, or the file couldn't be probed)
+function eflClipLoadProblem(store, playsHevc){
+  var ld = (store && store.load) || {};
+  if(ld.readable === false) return 'unreadable';
+  if(ld.codec === 'hevc') return playsHevc ? 'busy' : 'hevc';
+  if(ld.codec === 'h264') return 'busy';
+  return 'unknown';
+}
+// Another try can only help when the file was read and its codec plays here (or is unknown).
+function eflClipLoadRetries(kind){ return kind === 'busy' || kind === 'unknown'; }
+
+// The scan warnings for the session's clips that loaded no frames, one per cause.
+function eflClipLoadWarnings(playsHevc){
+  var groups = {}, order = [];
+  [['side','Side'], ['front','Front'], ['back','Back']].forEach(function(v){
+    if(v[0] === 'front' && eflNoFront) return;
+    var st = videoEls[v[0]];
+    if(st && (st.videoWidth || 0) > 0) return;
+    var kind = eflClipLoadProblem(st, playsHevc);
+    if(!groups[kind]){ groups[kind] = []; order.push(kind); }
+    groups[kind].push({label: v[1], tries: (st && st.load && st.load.tries) || 1});
+  });
+  return order.map(function(kind){
+    var g = groups[kind], many = g.length > 1;
+    var what = g.map(function(c){ return c.label; }).join(' & ') + ' video' + (many ? 's' : '');
+    var tries = Math.max.apply(null, g.map(function(c){ return c.tries; }));
+    return eflClipLoadText(kind, what, many, tries, ' — scanning continues with whatever loaded.');
+  });
+}
+// The words for one cause (eflClipLoadProblem). what: the clip(s), e.g. "Side video"; many: more
+// than one; tries: the most tries any of them had; end: what closes the sentence.
+function eflClipLoadText(kind, what, many, tries, end){
+  var it = many ? 'them' : 'it', tried = tries > 1 ? ' (tried ' + tries + ' times)' : '';
+  if(kind === 'unreadable') return what + ' couldn’t be read from this device. Choose ' + it + ' again (New analysis)' + end;
+  if(kind === 'hevc') return what + (many ? ' are' : ' is') + ' HEVC / H.265, which this browser can’t play. Re-export as H.264 .mp4 or open this page in another browser' + end;
+  if(kind === 'busy') return what + ' didn’t load this time' + tried +
+    '. The clip is fine — this browser plays its format — but the device’s video decoder was busy or short on memory. Close other apps and tabs, then start a new analysis' + end;
+  return what + ' couldn’t be loaded by this browser' + tried +
+    '. If ' + (many ? 'they have' : 'it has') + ' loaded before, close other apps and tabs and start a new analysis; otherwise re-export as H.264 .mp4' + end;
+}
+
+// The Scan details entry for one clip: its size, or why it failed.
+function eflClipLoadDetail(st){
+  if(st && st.ok) return st.nativeWidth + 'x' + st.nativeHeight;
+  var ld = (st && st.load) || {}, bits = ['failed'];
+  if(ld.fourcc) bits.push(ld.fourcc);
+  if(st && st.mediaError) bits.push('media error ' + (Number(st.mediaError.code) || 0));
+  else if(st && /^[a-z-]+$/.test(st.error || '')) bits.push(st.error);   // the store's own codes only (this goes into HTML)
+  if(ld.tries > 1) bits.push(ld.tries + ' tries');
+  return bits.join(' · ');
 }
 
 // -- Auto scan all 3 videos sequentially --
@@ -1670,24 +1769,10 @@ async function autoScanAll(){
   var frontVid = videoEls.front;
   var backVid = videoEls.back;
 
-  // Detect uploads that didn't decode (a store with no frames -- typically an HEVC
-  // clip on a browser/device without an HEVC decoder). We warn loudly and keep
-  // going so any video that DID decode still gets analyzed.
-  var loadStatus = {
-    side:  (sideVid.videoWidth  || 0) > 0,
-    front: eflNoFront || (frontVid.videoWidth || 0) > 0,
-    back:  (backVid.videoWidth  || 0) > 0
-  };
-  var failedLabels = [];
-  if(!loadStatus.side)  failedLabels.push('Side');
-  if(!loadStatus.front) failedLabels.push('Front');
-  if(!loadStatus.back)  failedLabels.push('Back');
-  if(failedLabels.length){
-    pushScanWarning(failedLabels.join(' & ') + ' video' + (failedLabels.length>1?'s':'') +
-      ' couldn\u2019t be decoded by this browser (phone clips are often HEVC / H.265). ' +
-      'Re-export as H.264 .mp4 or try Safari / Chrome \u2014 scanning continues with whatever loaded.');
-    console.warn('[esfl] video load failure:', failedLabels.join(', '));
-  }
+  // Uploads that loaded no frames: warn with the cause (eflClipLoadWarnings) and keep
+  // going so any video that DID load still gets analyzed.
+  var loadWarnings = eflClipLoadWarnings(eflPlaysHevc());
+  loadWarnings.forEach(pushScanWarning);
 
   var sideDur = sideVid.duration;
   if(!isFinite(sideDur)||isNaN(sideDur)||sideDur<=0){await new Promise(function(r){setTimeout(r,500);});sideDur=sideVid.duration;}
@@ -1883,7 +1968,7 @@ async function autoScanAll(){
   var sexInfo=selectedSex?'<span class="ss-item '+selectedSex+'">Ranges: <strong>'+selectedSex+'</strong></span>':'<span class="ss-item">Ranges: <strong>default</strong></span>';
   // Show each uploaded video's dimensions and flag any that failed to load so the
   // user can immediately see which video is broken from the cards screen.
-  var fmtDim = function(v){ return v.ok ? (v.nativeWidth+'x'+v.nativeHeight) : 'failed'; };
+  var fmtDim = eflClipLoadDetail;
   var sideFailed  = (sideVid.videoWidth ||0) === 0;
   var frontFailed = !eflNoFront && (frontVid.videoWidth||0) === 0;
   var backFailed  = (backVid.videoWidth ||0) === 0;
@@ -1895,8 +1980,8 @@ async function autoScanAll(){
     '<span class="ss-item">Duration: <strong>'+sideDur.toFixed(1)+'s</strong></span>'+
     '<span class="ss-item '+(posesFound<15?'warn':'')+'">Side poses: <strong>'+posesFound+'/'+N+'</strong></span>'+
     '<span class="ss-item">Auto-detected: <strong>'+detected+'/'+activeDefs.length+'</strong></span>'+sexInfo+'</div></details>';
-  if(sideFailed || frontFailed || backFailed){
-    sb.innerHTML += '<span class="ss-item warn" style="flex-basis:100%">&#9888; A video could not be decoded by this browser (phone clips are often HEVC / H.265) — re-export it as H.264 .mp4 or try Safari / Chrome.</span>';
+  if(loadWarnings.length){
+    sb.innerHTML += '<span class="ss-item warn" style="flex-basis:100%">&#9888; ' + loadWarnings.join(' ') + '</span>';
   }
   buildPhaseGroups();buildSummaryTable();
   for(var di=0;di<activeDefs.length;di++){
@@ -2620,7 +2705,11 @@ function openExpand(key){
   var failedNotice=document.getElementById('ep-failed-notice');
   if(failedNotice){
     failedNotice.className='ep-undetected-notice'+(clipOk?'':' show');
-    if(!clipOk) document.getElementById('ep-failed-text').textContent='This browser couldn\u2019t decode the '+getVideoKeyForPhase(key)+' clip (phone clips are often HEVC / H.265). Re-export it as H.264 .mp4, then start a new analysis.';
+    if(!clipOk){
+      var failedSt = videoEls[getVideoKeyForPhase(key)];
+      document.getElementById('ep-failed-text').textContent = eflClipLoadText(eflClipLoadProblem(failedSt, eflPlaysHevc()),
+        'The ' + getVideoKeyForPhase(key) + ' video', false, (failedSt && failedSt.load && failedSt.load.tries) || 1, '.');
+    }
   }
   document.querySelectorAll('#expand-overlay .scrub-stepper-row button, #ep-re-btn, #ep-swap-btn').forEach(function(b){ b.disabled = !clipOk; });
   document.getElementById('ep-swap-btn').disabled = !clipOk || !ph.kps || !!ph.noPose;
@@ -3949,7 +4038,7 @@ document.addEventListener('keydown', function(e) {
 <!-- esFormLab v2 detection (esformlab/v2/README.md). Tags kept current by esformlab/v2/build-page.js. -->
 <script src="v2/gait-events.js?v=89fe724947e99620"></script>
 <script src="v2/pose-v2.js?v=161efdcd47db2b90"></script>
-<script src="v2/scan-v2.js?v=73845693eb79724c"></script>
+<script src="v2/scan-v2.js?v=ef0a76d293e33e34"></script>
 <!-- /esFormLab v2 detection -->
 <script>initModel();</script>
 </body>

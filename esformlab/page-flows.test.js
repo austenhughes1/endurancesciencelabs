@@ -518,6 +518,107 @@ function cacheChecks() {
   });
 }
 
+// ── 8. loading clips: a clip that loads no frames is tried again when that can help ──
+// The real loadAllVideos and its helpers, with a FrameStore whose extract() answers from a script:
+// results[view] = what each try gives ('ok', or a failed store's error), in order.
+async function loadChecks() {
+  async function load(o) {
+    var log = { tries: { side: 0, front: 0, back: 0 }, waits: [], steps: [], vids: [], released: 0, cancelAt: o.cancelAt };
+    var lels = {};
+    function lel(id) {
+      if (!lels[id]) lels[id] = { id: id, style: {}, classList: { add: function () {}, remove: function () {} } };
+      var e = lels[id];
+      if (id === 'scan-step' && !e._watched) {
+        e._watched = true; var t = '';
+        Object.defineProperty(e, 'textContent', { get: function () { return t; }, set: function (v) { t = v; log.steps.push(v); } });
+      }
+      return e;
+    }
+    var firstVid = { name: 'capture-1', cloneNode: function () { return { name: 'capture-2' }; }, replaceWith: function (x) { log.replaced = x.name; } };
+    var c = vm.createContext({
+      console: { warn: function () {}, log: function () {} }, Object: Object, Promise: Promise, Math: Math,
+      document: { getElementById: lel, querySelector: function () { return null; } },
+      setTimeout: function (fn, ms) { log.waits.push(ms); fn(); },
+      uploadedFiles: { side: { name: 's.mp4' }, front: o.noFront ? null : { name: 'f.mp4' }, back: { name: 'b.mp4' } },
+      videoEls: { side: null, front: null, back: null },
+      FRAME_STORE_OPTS: {}, LOAD_BAR_PCT: 30,
+      eflWithTimeout: function (p) { return p; },
+      eflCheckCancel: function () { if (log.cancelAt && log.tries.side >= log.cancelAt) throw { eflCancelled: true }; },
+      eflPlaysHevc: function () { return !o.noHevc; },
+      FrameStore: {
+        prime: function () {},
+        probe: function (f) { return Promise.resolve((o.probe || {})[f.name[0]] || { readable: true, codec: 'hevc', fourcc: 'hvc1' }); },
+        extract: function (f, vid) {
+          var view = { s: 'side', f: 'front', b: 'back' }[f.name[0]];
+          var r = (o.results[view] || ['ok'])[log.tries[view]++] || 'ok';
+          log.vids.push(view + '@' + vid.name);
+          var st = { ok: r === 'ok', videoWidth: r === 'ok' ? 640 : 0, error: r === 'ok' ? null : r, mediaError: null,
+            release: function () { log.released++; } };
+          return Promise.resolve(st);
+        }
+      }
+    });
+    ['loadAllVideos', 'eflFreshCaptureVideo', 'eflClipLoadProblem', 'eflClipLoadRetries', 'EFL_LOAD_RETRY_MS'].forEach(function (n) {
+      vm.runInContext(decl(n), c, { filename: 'index.html#' + n });
+    });
+    try { await c.loadAllVideos(firstVid); log.threw = null; } catch (e) { log.threw = e; }
+    log.els = c.videoEls;
+    return log;
+  }
+
+  var a = await load({ results: {} });
+  eq('load: every clip loads first time: one try each', a.tries, { side: 1, front: 1, back: 1 });
+  eq('load: no waits', a.waits, []);
+  eq('load: the try count kept', [a.els.side.load.tries, a.els.back.load.tries], [1, 1]);
+  eq('load: what the probe read is kept', a.els.side.load, { readable: true, codec: 'hevc', fourcc: 'hvc1', tries: 1 });
+
+  var b = await load({ results: { side: ['no-metadata', 'ok'] } });
+  eq('load: side fails once, then loads: two tries', b.tries.side, 2);
+  ok('load: side fails once: it is loaded', b.els.side.ok && b.els.side.load.tries === 2, b.els.side);
+  eq('load: side fails once: one 1.5 s wait', b.waits, [1500]);
+  eq('load: side fails once: the failed store is released', b.released, 1);
+  ok('load: side fails once: the step says it is trying again', b.steps.indexOf('Side video didn\u2019t load \u2014 trying again (2 of 3)...') >= 0, b.steps);
+  eq('load: side fails once: the same <video> throughout', b.vids, ['side@capture-1', 'side@capture-1', 'front@capture-1', 'back@capture-1']);
+
+  var d = await load({ results: { side: ['unsupported', 'unsupported', 'unsupported', 'ok'] } });
+  eq('load: side never loads: three tries, no more', d.tries.side, 3);
+  eq('load: side never loads: waits 1.5 s then 4 s', d.waits, [1500, 4000]);
+  ok('load: side never loads: kept as failed with its tries', !d.els.side.ok && d.els.side.load.tries === 3, d.els.side);
+  eq('load: side never loads: the last try and the clips after it get a new <video>', d.vids, ['side@capture-1', 'side@capture-1', 'side@capture-2', 'front@capture-2', 'back@capture-2']);
+  eq('load: side never loads: the old <video> replaced', d.replaced, 'capture-2');
+  eq('load: side never loads: the others still load', [d.els.front.ok, d.els.back.ok], [true, true]);
+
+  var h = await load({ results: { back: ['unsupported', 'ok'] }, noHevc: true });
+  eq('load: HEVC on a browser without HEVC: no second try', h.tries.back, 1);
+  eq('load: HEVC on a browser without HEVC: no wait', h.waits, []);
+
+  var h264 = await load({ results: { back: ['unsupported', 'ok'] }, noHevc: true, probe: { b: { readable: true, codec: 'h264', fourcc: 'avc1' } } });
+  eq('load: H.264 on a browser without HEVC: tried again', h264.tries.back, 2);
+
+  var u = await load({ results: { side: ['unsupported', 'ok'] }, probe: { s: { readable: false, codec: null, fourcc: null } } });
+  eq('load: a file that can\u2019t be read: no second try', u.tries.side, 1);
+
+  var unk = await load({ results: { side: ['no-frames', 'ok'] }, probe: { s: { readable: null, codec: null, fourcc: null } } });
+  eq('load: probe timed out: tried again', unk.tries.side, 2);
+
+  var nf = await load({ results: { side: ['no-metadata', 'ok'] }, noFront: true });
+  eq('load: no front clip: front never extracted', nf.tries.front, 0);
+  eq('load: no front clip: front stays null', nf.els.front, null);
+
+  var x = await load({ results: { side: ['no-metadata', 'ok'] }, cancelAt: 1 });
+  ok('load: cancel during the wait stops the load', x.threw && x.threw.eflCancelled && x.tries.side === 1 && x.tries.back === 0, x);
+
+  // the frame inspector's notice for a failed clip uses the same words, as one sentence
+  var tc = vm.createContext({});
+  vm.runInContext(decl('eflClipLoadText'), tc);
+  eq('inspector: busy', tc.eflClipLoadText('busy', 'The back video', false, 3, '.'),
+    'The back video didn’t load this time (tried 3 times). The clip is fine — this browser plays its format — but the device’s video decoder was busy or short on memory. Close other apps and tabs, then start a new analysis.');
+  eq('inspector: HEVC', tc.eflClipLoadText('hevc', 'The side video', false, 1, '.'),
+    'The side video is HEVC / H.265, which this browser can’t play. Re-export as H.264 .mp4 or open this page in another browser.');
+  eq('warning: two unknown, plural', tc.eflClipLoadText('unknown', 'Side & Back videos', true, 1, '!'),
+    'Side & Back videos couldn’t be loaded by this browser. If they have loaded before, close other apps and tabs and start a new analysis; otherwise re-export as H.264 .mp4!');
+}
+
 hintChecks();
 refreshChecks();
 swapChecks();
@@ -526,7 +627,7 @@ majorityChecks();
 copyChecks();
 navChecks();
 cacheChecks();
-pdfChecks().then(noPoseChecks).then(function () {
+pdfChecks().then(noPoseChecks).then(loadChecks).then(function () {
   console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);
 }, function (e) { console.log('page-flows: crashed: ' + (e && e.stack || e)); process.exit(1); });

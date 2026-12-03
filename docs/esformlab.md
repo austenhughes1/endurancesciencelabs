@@ -164,7 +164,7 @@ global scope.
 | File | Lines | Role |
 |---|---|---|
 | `esformlab/index.html` | 3847 | Markup for every screen and overlay (lines 1-660) and the main inline script (lines 684-3805): boot, global state, model loading, upload, scan orchestration, phase detection, review cards, frame inspector (Analyze, the per-clip Swap L/R), admin labelling, examples, guided tour, the report refresh and saved-flag helpers (`eflRefreshIssues`, `eflAnalysisChanged`), the scan hints helper (`eflMetricHints`), PDF request, re-scan and reset, feedback. |
-| `esformlab/frame-store.js` | 616 | `FrameStore.prime` and `FrameStore.extract`: plays each clip once and caches its frames as JPEGs. Every frame the tool shows or poses comes from here. Its coverage maths is `FrameStore._core`; in node the file exports itself. |
+| `esformlab/frame-store.js` | 690 | `FrameStore.prime`, `FrameStore.probe` (the file's codec, from its bytes) and `FrameStore.extract`: plays each clip once and caches its frames as JPEGs. Every frame the tool shows or poses comes from here. Its coverage maths is `FrameStore._core`; in node the file exports itself. |
 | `esformlab/gait-data.js` | 304 | Data: `PHASE_DEFS` (the nine phases and their guide text), `PHASE_GROUPS`, `METRIC_ROWS`, `PHASE_METRICS`, `DEFAULTS` (reference ranges), `METRIC_BIO` (the inspector's one-sentence metric explanations), range lookups, `setSex`, `MIN_CONF`, and the keypoint side sets and `SKELETON` used for drawing. Also the optional-front-clip state `eflNoFront` and its helpers `eflActivePhaseDefs`, `eflPhaseNum`, `eflActivePhaseGroups`, `eflPhaseCopy` (section 5.7). |
 | `esformlab/gait-engine.js` | 911 | Maths and drawing: `isSideView`, `drawPose`, `calcAngle`, `eflFacingDir`, `computeMetrics`, `eflBodyTilt`, `eflClipRoll`, `computeFrontBackMetrics`, `normalizeAndRetry`, `isWeakDetection`, `addFunctionalMetrics`, `REPORT_DATA` (report copy), `detectIssues` (the six rules; five without a front clip). |
 | `esformlab/report-render.js` | 544 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip), and the rule for which checks were measured (`eflIssueMeasured`, shared with Compare and the server). |
@@ -173,7 +173,7 @@ global scope.
 | `esformlab/event-report.js` | 309 | Admin only: the event card in the save section and the runner's sign-in dialog (section 12.4). Loaded after `gait-engine.js`. |
 | `esformlab/esformlab.css` | 1326 | Page styles. Colours and shared components come from `shared/site.css`. |
 | `esformlab/v2/` | | The v2 detection: `gait-events.js` (phase picking from tracked poses), `pose-v2.js` (runner tracking and stateless posing), `scan-v2.js` (replaces `autoScanAll`, proxies the detector, relabels poses, hands hints to the metrics), `build-page.js` (keeps the v2 script tags in `index.html` current and checks the page still fits v2), each with a node suite. See `esformlab/v2/README.md`. |
-| `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files). They run the page scripts in a node `vm` with a fake document. |
+| `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video; the codec probe on made-up MP4 / MOV bytes; a refused clip's media error), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files). They run the page scripts in a node `vm` with a fake document. |
 
 Outside the folder:
 
@@ -438,7 +438,7 @@ before you review" (v2: `viewWarnings` and `autoScanAll` in `scan-v2.js`):
 
 | Warning | Trigger |
 |---|---|
-| "<Views> video(s) couldn't be decoded by this browser (phone clips are often HEVC / H.265). Re-export as H.264 .mp4 or try Safari / Chrome — scanning continues with whatever loaded." | a frame store has no frames. No front clip is not a failure; a front clip that was chosen and failed to decode is. |
+| One per cause, naming the clips (`eflClipLoadWarnings`, wording in `eflClipLoadText`, both in `index.html`), each ending "— scanning continues with whatever loaded.": "<Views> couldn't be read from this device. Choose it again (New analysis)" (`unreadable`); "<Views> is HEVC / H.265, which this browser can't play. Re-export as H.264 .mp4 or open this page in another browser" (`hevc`); "<Views> didn't load this time (tried N times). The clip is fine — this browser plays its format — but the device's video decoder was busy or short on memory. Close other apps and tabs, then start a new analysis" (`busy`); "<Views> couldn't be loaded by this browser (tried N times). If it has loaded before, close other apps and tabs and start a new analysis; otherwise re-export as H.264 .mp4" (`unknown`) | a frame store has no frames after its tries (section 5.1, "Loading a clip"). The cause (`eflClipLoadProblem`): the file could not be read; else an HEVC clip on a browser that plays no HEVC (`eflPlaysHevc`, `canPlayType`); else H.264, or HEVC where HEVC plays: busy; else unknown. No front clip is not a failure; a front clip that was chosen and failed to load is. |
 | "The <view> clip is very short (N s) — a few seconds of steady running gives the scan full strides to work with." | fewer than 45 stored frames, or duration under 2 s |
 | "Most of the side clip’s poses look front- or back-facing — side-view angles need a dead-on side view." | more than half of the side clip's posed frames on the runner's track (repeated pictures not counted) fail the side-view test (`wrongView`). Under v1, more than half of the coarse samples left after the body-scale filter (`eflMostNotSide`). Never the first poses alone: a side clip often opens with the runner walking in or turning, and on the lab's clips the old first-poses rule misjudged 6 of 40 side clips; the majority misjudges none and still catches 8 of 8 front and 6 of 7 back clips put in the side slot. |
 | "No runner could be found in the <view> clip — pick its frames by hand, or film with the runner larger in the frame." | v2 posed no frame of that clip |
@@ -480,11 +480,13 @@ Top to bottom:
 3. "⟳ Re-scan videos" (desktop only).
 4. A collapsed "Scan details · D of 9 auto-detected" line (D of 7 without a front
    clip) with each uploaded clip's source
-   size (or "failed"), the side clip's duration, "Side poses: found/N" (v2: posed
+   size (or "failed" with what is known: the codec's fourcc, the media error code or the
+   store's error, and the tries, e.g. "failed · hvc1 · media error 4 · 3 tries";
+   `eflClipLoadDetail`), the side clip's duration, "Side poses: found/N" (v2: posed
    stored frames of all stored frames), the auto-detected count and which ranges are
    in use. It opens by default, flagged "check these", when a clip failed or fewer
-   than 15 side poses were found; a failed clip also adds a line repeating the HEVC /
-   H.264 advice (`scan-v2.js:757-775`; v1 `index.html:1755-1775`). D is counted from
+   than 15 side poses were found; a failed clip also adds a line repeating its load
+   warnings (`scan-v2.js:757-775`; v1 `index.html:1755-1775`). D is counted from
    `detected` before any card is analysed. The scanning card's diagnostics line also
    gives each clip's frame rate, the store's `fps`: the source rate from the median
    presented frame step, not the stored rate (section 5.1).
@@ -636,8 +638,9 @@ couldn't find this moment automatically / We've started you mid-clip. Step to th
 right moment with the frame buttons, then press ↻ Analyze this frame." For a "no
 pose" card the notice is "No pose found on this frame". For a clip that failed to
 decode, the frame-step, Analyze and Swap L/R buttons are disabled (the jump pills and
-Clear overlay stay active) and the notice explains the HEVC problem
-(`index.html:2481-2486`). Opening also sets the Swap L/R button to the clip's state
+Clear overlay stay active) and the notice gives the clip's load cause in the scan
+warning's words, as one sentence ("The back video didn't load this time …";
+`eflClipLoadText`). Opening also sets the Swap L/R button to the clip's state
 (`eflSyncSwapBtn`).
 
 Stepping (`epStep`, `epStepSeconds`, `epScrub`, `index.html:3224-3263`):
@@ -1325,7 +1328,29 @@ Capture, in order (`extract`, `frame-store.js:248-563`):
 6. Wait up to 15 s for encodes to finish, release the decoder, build the store.
 
 `extract` resolves with a store in every case; a clip that could not be decoded
-yields a store with `ok: false` and no frames.
+yields a store with `ok: false` and no frames, and `mediaError` keeps the `<video>`'s
+own `{code, message}` (read before the reset clears it), else `null`. Chrome gives
+code 4 ("not supported") for a file it could not open at all, not only for a codec it
+lacks, so the code alone does not say why.
+
+**Loading a clip** (`loadAllVideos`, `index.html`). Before extracting, the file is
+probed (`FrameStore.probe`, at most 4 s): its top-level boxes are read up to `moov`
+(at the start or the end of the file, 64-bit sizes included) and the first video
+sample entry gives the codec (`hvc1`/`hev1`/`dvh1`/`dvhe` HEVC, `avc1`/`avc3`/`dva1`/
+`dvav` H.264, VP8/9, AV1, MPEG-4, ProRes). `readable: false` when not even the first
+bytes can be read; no codec for WebM or an unknown entry. Checked against ffprobe on
+65 phone originals (all agree). A store with no frames is extracted again after
+1.5 s and then 4 s (`EFL_LOAD_RETRY_MS`), the last try on a new `<video>` cloned from
+the old one (`eflFreshCaptureVideo`; the clips after it use the new one), unless the
+cause can't change (`eflClipLoadRetries`: an unreadable file, or HEVC on a browser
+without HEVC). The scan step reads "<View> video didn't load — trying again (2 of
+3)..." meanwhile, and Cancel works during the pause. The store carries what was
+learned as `store.load = {readable, codec, fourcc, tries}`.
+
+Why: Chrome has no software HEVC decoder, and phones record HEVC. When the hardware
+decoder is not available (memory pressure, most often just after a reload, which on a
+phone follows every New analysis and Re-scan, or after a tab discard), a clip that
+played before loads nothing. The old warning blamed HEVC for every empty store.
 
 What a store exposes (`frame-store.js:116-178`):
 

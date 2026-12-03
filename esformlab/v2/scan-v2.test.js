@@ -482,10 +482,22 @@ function clipStore(view) {
     frameCount: function () { return this.times.length; },
     indexAt: function (t) { return Math.max(0, Math.min(this.times.length - 1, Math.round(t * SCAN_FPS))); } };
 }
-// what FrameStore gives for a clip the browser could not decode
-function failedStore(view) {
+// what FrameStore gives for a clip that loaded no frames; load: what loadAllVideos learned
+// (default: an HEVC clip, read, tried 3 times)
+function failedStore(view, load, mediaError) {
   return { view: view, ok: false, times: [], videoWidth: 0, videoHeight: 0, nativeWidth: 0, nativeHeight: 0,
-    duration: NaN, fps: null, coverage: 0, frameCount: function () { return 0; }, indexAt: function () { return -1; } };
+    duration: NaN, fps: null, coverage: 0, frameCount: function () { return 0; }, indexAt: function () { return -1; },
+    error: 'unsupported', mediaError: mediaError === undefined ? { code: 4, message: '' } : mediaError,
+    load: load || { readable: true, codec: 'hevc', fourcc: 'hvc1', tries: 3 } };
+}
+// A top-level declaration of esformlab/index.html's inline script, by name (as page-flows.test.js).
+var PAGE_SRC = require('fs').readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+var PAGE_LOAD_HELPERS = ['eflClipLoadProblem', 'eflClipLoadWarnings', 'eflClipLoadText', 'eflClipLoadDetail'];
+function pageDecl(name) {
+  var m = new RegExp('\\n(function ' + name + '\\s*\\()').exec(PAGE_SRC);
+  if (!m) throw new Error('index.html: no top-level function ' + name);
+  var a = m.index + 1, b = PAGE_SRC.indexOf('\n}', a);
+  return PAGE_SRC.slice(a, b + 2);
 }
 // a page element: records the scan bar's widths and the scan step's texts
 function fakeElement(id, log) {
@@ -584,6 +596,9 @@ function runScan(opts) {
   if (opts.clipRoll) ctx.eflClipRoll = opts.clipRoll;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gait-data.js'), 'utf8'), ctx);
+  // the page's own clip-load helpers, taken out of index.html; the browser plays HEVC unless opts.noHevc
+  PAGE_LOAD_HELPERS.forEach(function (n) { vm.runInContext(pageDecl(n), ctx, { filename: 'index.html#' + n }); });
+  ctx.eflPlaysHevc = function () { return !opts.noHevc; };
   if (opts.noFrontBefore != null) ctx.eflNoFront = opts.noFrontBefore;
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'scan-v2.js'), 'utf8'), ctx);
   return { ctx: ctx, log: log, els: els };
@@ -658,7 +673,8 @@ async function scanChecks() {
   eq('scan, front failed: the session has a front clip', c.ctx.eflNoFront, false);
   eq('scan, front failed: the failed clip is not tracked', c.log.tracked, ['side', 'back']);
   eq('scan, front failed: one warning', c.log.warnings.length, 1);
-  ok('scan, front failed: the front clip couldn’t be decoded', /^Front video couldn’t be decoded by this browser/.test(c.log.warnings[0]), c.log.warnings);
+  ok('scan, front failed: the front clip didn’t load this time (HEVC plays here)', /^Front video didn’t load this time \(tried 3 times\)\. The clip is fine/.test(c.log.warnings[0]), c.log.warnings);
+  ok('scan, front failed: no HEVC blame when HEVC plays here', c.log.warnings[0].indexOf('HEVC') < 0, c.log.warnings);
   eq('scan, front failed: nine rows in the phase list', rowCount(c), 9);
   ok('scan, front failed: front rows say manual', elOf(c, 'spl-mid_front_l').classList.contains('not-found') && elOf(c, 'spl-t-mid_front_r').textContent === 'manual');
   eq('scan, front failed: front phase times fall back as before', [c.ctx.phases.mid_front_l.t, c.ctx.phases.mid_front_r.t], [30 * 0.35, 30 * 0.65]);
@@ -666,10 +682,32 @@ async function scanChecks() {
   eq('scan, front failed: done text', elOf(c, 'scan-step').textContent, 'Done — all 3 videos scanned');
   eq('scan, front failed: diag line', elOf(c, 'scan-diag').textContent, 'Side: 1920x1080 30fps 3.0s | Front: failed | Back: 1920x1080 30fps');
   sb = elOf(c, 'scan-summary-bar').innerHTML;
-  ok('scan, front failed: Front: failed, flagged', sb.indexOf('<span class="ss-item warn">Front: <strong>failed</strong></span>') > 0 && sb.indexOf('check these') > 0, sb);
+  ok('scan, front failed: Front: failed, with the cause, flagged', sb.indexOf('<span class="ss-item warn">Front: <strong>failed · hvc1 · media error 4 · 3 tries</strong></span>') > 0 && sb.indexOf('check these') > 0, sb);
   ok('scan, front failed: totals of 9', sb.indexOf('7 of 9 auto-detected') > 0 && sb.indexOf('Auto-detected: <strong>7/9</strong>') > 0, sb);
-  ok('scan, front failed: the decode note', sb.indexOf('A video could not be decoded by this browser') > 0, sb);
+  ok('scan, front failed: the load note repeats the warning', sb.indexOf('&#9888; ' + c.log.warnings[0]) > 0, sb);
   eq('scan, front failed: cards analysed', c.log.cards, SIDE_AND_BACK);
+
+  // the cause decides the words: HEVC only when the clip is HEVC and this browser plays none
+  var h = await scanned({ front: failedStore('front', { readable: true, codec: 'hevc', fourcc: 'hvc1', tries: 1 }), uploadFront: true, noHevc: true });
+  eq('scan, HEVC that can\u2019t play: one warning', h.log.warnings.length, 1);
+  ok('scan, HEVC that can\u2019t play: says HEVC', /^Front video is HEVC \/ H\.265, which this browser can’t play\./.test(h.log.warnings[0]), h.log.warnings);
+  var u = await scanned({ front: failedStore('front', { readable: false, codec: null, fourcc: null, tries: 1 }, null), uploadFront: true });
+  ok('scan, unreadable file: choose it again', /^Front video couldn’t be read from this device\. Choose it again/.test(u.log.warnings[0]), u.log.warnings);
+  ok('scan, unreadable file: the detail has no codec', elOf(u, 'scan-summary-bar').innerHTML.indexOf('Front: <strong>failed · unsupported</strong>') > 0, elOf(u, 'scan-summary-bar').innerHTML);
+  var a264 = await scanned({ front: failedStore('front', { readable: true, codec: 'h264', fourcc: 'avc1', tries: 3 }), uploadFront: true, noHevc: true });
+  ok('scan, H.264 that failed: busy, never HEVC', /^Front video didn’t load this time \(tried 3 times\)/.test(a264.log.warnings[0]) && a264.log.warnings[0].indexOf('HEVC') < 0, a264.log.warnings);
+  var unk = await scanned({ front: failedStore('front', { readable: null, codec: null, fourcc: null, tries: 3 }), uploadFront: true });
+  ok('scan, unknown codec: re-export only if it never loaded', /^Front video couldn’t be loaded by this browser \(tried 3 times\)\. If it has loaded before/.test(unk.log.warnings[0]), unk.log.warnings);
+  // two clips with the same cause share one warning; different causes get one each
+  var two = runScan({ front: failedStore('front'), uploadFront: true });
+  two.ctx.videoEls.back = failedStore('back');
+  await two.ctx.autoScanAll();
+  eq('scan, front and back busy: one warning', two.log.warnings.length, 1);
+  ok('scan, front and back busy: both named', /^Front & Back videos didn’t load this time/.test(two.log.warnings[0]), two.log.warnings);
+  var mix = runScan({ front: failedStore('front', { readable: true, codec: 'hevc', fourcc: 'hvc1', tries: 1 }), uploadFront: true, noHevc: true });
+  mix.ctx.videoEls.back = failedStore('back', { readable: true, codec: 'h264', fourcc: 'avc1', tries: 3 });
+  await mix.ctx.autoScanAll();
+  eq('scan, HEVC front and busy back: two warnings', mix.log.warnings.map(function (w) { return w.slice(0, 14); }), ['Front video is', 'Back video did']);
 
   // phones: one cool-down with no front clip, two with three clips
   var m1 = await scanned({ front: null, uploadFront: false, mobile: true });

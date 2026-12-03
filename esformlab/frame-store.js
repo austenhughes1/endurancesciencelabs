@@ -126,6 +126,7 @@ var FrameStore = (function () {
     this.coverage = info.coverage;
     this.method = info.method;
     this.error = info.error || null;
+    this.mediaError = info.mediaError || null;   // {code, message} from the <video>, or null
     this.extractMs = info.extractMs || 0;
     this.bytes = info.bytes || 0;
     this.stats = info.stats || {};
@@ -281,6 +282,75 @@ var FrameStore = (function () {
     return lost > 0 ? Math.min(fillPeriod, lost / gu) : 0;
   }
 
+  // ── What the file holds, read from its bytes (no decoder involved) ────
+  //
+  // A clip that loads no frames is not always one the browser can't play: a
+  // phone short on memory (often just after the page reloaded, or on a second
+  // run) can fail to open the very clip it played before. The codec in the
+  // file tells the two apart.
+
+  // Sample-entry fourcc -> codec family. dvh1/dvhe: Dolby Vision on an HEVC
+  // base (iPhone HDR video); dva1/dvav: on an H.264 base.
+  var VIDEO_ENTRIES = {
+    hvc1: 'hevc', hev1: 'hevc', dvh1: 'hevc', dvhe: 'hevc',
+    avc1: 'h264', avc3: 'h264', dva1: 'h264', dvav: 'h264',
+    vp09: 'vp9', vp08: 'vp8', av01: 'av1', mp4v: 'mpeg4',
+    apcn: 'prores', apch: 'prores', apcs: 'prores', apco: 'prores', ap4h: 'prores', ap4x: 'prores'
+  };
+
+  // The first video sample entry in the bytes of an MP4 / MOV 'moov' box:
+  // {codec, fourcc}, or null when none is found. Every 'stsd' box is
+  // size(4) 'stsd' version+flags(4) count(4), then entries of size(4) type(4).
+  function codecOf(bytes) {
+    for (var i = 4; i + 20 <= bytes.length; i++) {
+      if (bytes[i] !== 0x73 || bytes[i + 1] !== 0x74 || bytes[i + 2] !== 0x73 || bytes[i + 3] !== 0x64) continue;
+      var e = i + 16;
+      var fourcc = String.fromCharCode(bytes[e], bytes[e + 1], bytes[e + 2], bytes[e + 3]);
+      if (Object.prototype.hasOwnProperty.call(VIDEO_ENTRIES, fourcc)) return { codec: VIDEO_ENTRIES[fourcc], fourcc: fourcc };
+    }
+    return null;
+  }
+
+  // Reads a picked file's top-level boxes up to its 'moov' (at the start or
+  // the end of the file) and the codec inside. -> {readable, codec, fourcc}:
+  // readable false when not even the first bytes could be read; codec null
+  // when the file is not MP4 / MOV (WebM) or names no known video codec.
+  var MAX_MOOV = 32 * 1024 * 1024;
+  async function probe(file) {
+    var out = { readable: false, codec: null, fourcc: null };
+    if (!file || typeof file.slice !== 'function') return out;
+    async function read(a, b) { return new Uint8Array(await file.slice(a, b).arrayBuffer()); }
+    try {
+      var size = file.size || 0;
+      var h = await read(0, 16);
+      out.readable = h.length > 0 || size === 0;
+      for (var off = 0, n = 0; off + 8 <= size && n < 64; n++) {
+        if (off > 0) h = await read(off, off + 16);
+        if (h.length < 8) break;
+        var len = h[0] * 16777216 + (h[1] << 16) + (h[2] << 8) + h[3];
+        var type = String.fromCharCode(h[4], h[5], h[6], h[7]);
+        if (!/^[a-zA-Z0-9 ©]{4}$/.test(type)) break;     // not an ISO box: not MP4 / MOV
+        var hdr = 8;
+        if (len === 1) {                                   // 64-bit size
+          if (h.length < 16) break;
+          len = (h[8] * 16777216 + (h[9] << 16) + (h[10] << 8) + h[11]) * 4294967296 +
+            h[12] * 16777216 + (h[13] << 16) + (h[14] << 8) + h[15];
+          hdr = 16;
+        } else if (len === 0) {
+          len = size - off;                                // runs to the end of the file
+        }
+        if (len < hdr) break;
+        if (type === 'moov') {
+          var found = codecOf(await read(off, off + Math.min(len, MAX_MOOV)));
+          if (found) { out.codec = found.codec; out.fourcc = found.fourcc; }
+          break;
+        }
+        off += len;
+      }
+    } catch (e) { /* unreadable from here on: keep what was learned */ }
+    return out;
+  }
+
   // ── Extraction ────────────────────────────────────────────────────────
   //
   // opts:
@@ -312,7 +382,7 @@ var FrameStore = (function () {
     var srcGaps = [];           // media-time gaps between the frames playback presented
     var fillPeriod = 0;         // spacing of the seek targets (s)
     var seekLog = { ok: 0, dup: 0, gaveUp: [] };  // real seek targets: see seekFill
-    var method = 'none', error = null;
+    var method = 'none', error = null, mediaError = null;
     var stats = { playbackFrames: 0, seekFrames: 0, stop: null, rates: [] };
 
     function stored(t) {
@@ -570,6 +640,8 @@ var FrameStore = (function () {
     } catch (e) {
       error = (e && e.message) || String(e);
     } finally {
+      // the browser's own reason, read before the reset below clears it
+      if (vid.error) mediaError = { code: vid.error.code, message: String(vid.error.message || '') };
       try { vid.pause(); } catch (e) {}
       try { vid.removeAttribute('src'); vid.load(); } catch (e) {}
       URL.revokeObjectURL(url);
@@ -599,6 +671,7 @@ var FrameStore = (function () {
       coverage: coverageOf(keptTimes, duration, step, minInterval, gaveUp),
       method: method,
       error: error || (kept.length ? null : 'no-frames'),
+      mediaError: mediaError,
       extractMs: Math.round(performance.now() - started),
       bytes: bytes,
       stats: stats,
@@ -607,10 +680,11 @@ var FrameStore = (function () {
     console.log('[frame-store] ' + (file && file.name) + ': ' + store.frameCount() + ' frames, ' +
       nativeW + 'x' + nativeH + ' -> ' + W + 'x' + H + ', ' + (store.fps || '?') + 'fps, coverage ' +
       Math.round(store.coverage * 100) + '%, ' + method + ', ' + Math.round(bytes / 1024) + 'KB, ' +
-      store.extractMs + 'ms' + (store.error ? ', error: ' + store.error : ''), stats);
+      store.extractMs + 'ms' + (store.error ? ', error: ' + store.error : '') +
+      (mediaError ? ', media error ' + mediaError.code + (mediaError.message ? ' (' + mediaError.message + ')' : '') : ''), stats);
     return store;
   }
 
-  return { prime: prime, extract: extract, _core: { typicalStep: typicalStep, holeAllowance: holeAllowance, coverageOf: coverageOf, keptSpacing: keptSpacing, gaveUpEach: gaveUpEach, indexAt: indexAt } };
+  return { prime: prime, extract: extract, probe: probe, _core: { codecOf: codecOf, typicalStep: typicalStep, holeAllowance: holeAllowance, coverageOf: coverageOf, keptSpacing: keptSpacing, gaveUpEach: gaveUpEach, indexAt: indexAt } };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = FrameStore;

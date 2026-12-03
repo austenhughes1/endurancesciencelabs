@@ -360,6 +360,7 @@ var EslScanV2 = (function () {
   // ── browser part ───────────────────────────────────────────────────────
   /* global videoEls, phases, detector, scanDetector, scanDetectorPromise, PHASE_DEFS, IS_MOBILE_RUNNER, LOAD_BAR_PCT,
      getVideoFrame, isSideView, drawMiniSkeleton, eflCheckCancel, pushScanWarning, clearScanWarnings, initPhases,
+     eflClipLoadWarnings, eflClipLoadDetail, eflPlaysHevc,
      applyStanceFrame, showScanWarningsSummary, buildPhaseGroups, buildSummaryTable, analyzeCard, selectedSex,
      eflSyncWalkthroughLine, isViewingSaved, eflTourDone, startTour, scanInProgress, eflTfScopeOpen, tf,
      EslPoseV2, EslGaitEvents, initModel, epReanalyze, analyzePoseAtT, normalizeAndRetry, epAnalyzing, expandKey,
@@ -624,22 +625,10 @@ var EslScanV2 = (function () {
     var frontVid = eflNoFront ? null : videoEls.front;   // null with no front clip
     var backVid = videoEls.back;
 
-    // no front clip: nothing to warn about (one that was uploaded but failed to decode still warns)
-    var loadStatus = {
-      side: (sideVid.videoWidth || 0) > 0,
-      front: eflNoFront || (frontVid.videoWidth || 0) > 0,
-      back: (backVid.videoWidth || 0) > 0
-    };
-    var failedLabels = [];
-    if (!loadStatus.side) failedLabels.push('Side');
-    if (!loadStatus.front) failedLabels.push('Front');
-    if (!loadStatus.back) failedLabels.push('Back');
-    if (failedLabels.length) {
-      pushScanWarning(failedLabels.join(' & ') + ' video' + (failedLabels.length > 1 ? 's' : '') +
-        ' couldn’t be decoded by this browser (phone clips are often HEVC / H.265). ' +
-        'Re-export as H.264 .mp4 or try Safari / Chrome — scanning continues with whatever loaded.');
-      console.warn('[esfl] video load failure:', failedLabels.join(', '));
-    }
+    // clips that loaded no frames, with the cause (no front clip: nothing to warn about; one
+    // that was uploaded but failed to load still warns)
+    var loadWarnings = eflClipLoadWarnings(eflPlaysHevc());
+    loadWarnings.forEach(pushScanWarning);
 
     var sideDur = sideVid.duration;
     if (!isFinite(sideDur) || isNaN(sideDur) || sideDur <= 0) { await new Promise(function (r) { setTimeout(r, 500); }); sideDur = sideVid.duration; }
@@ -755,7 +744,7 @@ var EslScanV2 = (function () {
     var detected = activeDefs.filter(function (d) { return phases[d.key] && phases[d.key].detected; }).length;
     var sb = document.getElementById('scan-summary-bar'); sb.style.display = 'flex';
     var sexInfo = selectedSex ? '<span class="ss-item ' + selectedSex + '">Ranges: <strong>' + selectedSex + '</strong></span>' : '<span class="ss-item">Ranges: <strong>default</strong></span>';
-    var fmtDim = function (v) { return v.ok ? (v.nativeWidth + 'x' + v.nativeHeight) : 'failed'; };
+    var fmtDim = eflClipLoadDetail;
     var sideFailed = (sideVid.videoWidth || 0) === 0;
     var frontFailed = !eflNoFront && (frontVid.videoWidth || 0) === 0;
     var backFailed = (backVid.videoWidth || 0) === 0;
@@ -767,8 +756,8 @@ var EslScanV2 = (function () {
       '<span class="ss-item">Duration: <strong>' + sideDur.toFixed(1) + 's</strong></span>' +
       '<span class="ss-item ' + (posesFound < 15 ? 'warn' : '') + '">Side poses: <strong>' + posesFound + '/' + N + '</strong></span>' +
       '<span class="ss-item">Auto-detected: <strong>' + detected + '/' + activeDefs.length + '</strong></span>' + sexInfo + '</div></details>';
-    if (sideFailed || frontFailed || backFailed) {
-      sb.innerHTML += '<span class="ss-item warn" style="flex-basis:100%">&#9888; A video could not be decoded by this browser (phone clips are often HEVC / H.265) — re-export it as H.264 .mp4 or try Safari / Chrome.</span>';
+    if (loadWarnings.length) {
+      sb.innerHTML += '<span class="ss-item warn" style="flex-basis:100%">&#9888; ' + loadWarnings.join(' ') + '</span>';
     }
     buildPhaseGroups(); buildSummaryTable();
     for (var di = 0; di < activeDefs.length; di++) {

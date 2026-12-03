@@ -306,7 +306,74 @@ async function extractChecks() {
   }
 }
 
+// ── what a file holds: FrameStore.probe on made-up MP4 / MOV bytes ──
+// One ISO box: size, type, body.
+function box(type, body) {
+  var b = Buffer.alloc(8 + body.length);
+  b.writeUInt32BE(8 + body.length, 0); b.write(type, 4, 'latin1'); Buffer.from(body).copy(b, 8);
+  return b;
+}
+// A moov with an audio track and a video track whose sample entry is `fourcc` (audio first, as
+// phones often write them).
+function moov(fourcc) {
+  // version+flags (0), entry count (1), then the one sample entry
+  function stsd(entry) { var head = Buffer.alloc(8); head.writeUInt32BE(1, 4); return box('stsd', Buffer.concat([head, box(entry, Buffer.alloc(70))])); }
+  function trak(entry) { return box('trak', box('mdia', box('minf', box('stbl', stsd(entry))))); }
+  return box('moov', Buffer.concat([box('mvhd', Buffer.alloc(100)), trak('mp4a'), trak(fourcc)]));
+}
+// An mdat of n bytes with a 64-bit size field.
+function bigMdat(n) {
+  var h = Buffer.alloc(16); h.writeUInt32BE(1, 0); h.write('mdat', 4, 'latin1');
+  h.writeUInt32BE(Math.floor((16 + n) / 4294967296), 8); h.writeUInt32BE((16 + n) >>> 0, 12);
+  return Buffer.concat([h, Buffer.alloc(n)]);
+}
+async function probeChecks() {
+  console.log('probe (made-up files)');
+  var ftyp = box('ftyp', Buffer.from('isom\0\0\0\0isomiso2avc1mp41', 'latin1'));
+  async function p(parts) { return F.probe(new Blob(parts)); }
+  var r = await p([ftyp, moov('hvc1'), box('mdat', Buffer.alloc(5000))]);
+  ok('moov first, hvc1: hevc', r.readable === true && r.codec === 'hevc' && r.fourcc === 'hvc1', r);
+  r = await p([ftyp, box('mdat', Buffer.alloc(200000)), moov('avc1')]);
+  ok('moov last, avc1: h264', r.readable && r.codec === 'h264' && r.fourcc === 'avc1', r);
+  r = await p([box('ftyp', Buffer.from('qt  \0\0\0\0qt  ', 'latin1')), box('wide', Buffer.alloc(0)), bigMdat(300000), moov('dvh1')]);
+  ok('MOV, 64-bit mdat, Dolby Vision on HEVC: hevc', r.readable && r.codec === 'hevc' && r.fourcc === 'dvh1', r);
+  r = await p([ftyp, moov('hev1')]);
+  ok('hev1: hevc', r.codec === 'hevc', r);
+  r = await p([ftyp, moov('vp09')]);
+  ok('vp09: vp9', r.codec === 'vp9', r);
+  r = await p([ftyp, moov('xyz1')]);
+  ok('unknown video entry: no codec', r.readable && r.codec === null, r);
+  r = await p([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0])]);
+  ok('WebM: readable, no codec', r.readable && r.codec === null, r);
+  r = await p([ftyp, box('mdat', Buffer.alloc(100))]);
+  ok('no moov: readable, no codec', r.readable && r.codec === null, r);
+  r = await F.probe({ size: 1000, slice: function () { return { arrayBuffer: function () { return Promise.reject(new Error('NotReadableError')); } }; } });
+  ok('a file that can\u2019t be read: unreadable', r.readable === false && r.codec === null, r);
+  r = await F.probe(null);
+  ok('no file: unreadable', r.readable === false, r);
+  var whole = Buffer.concat([ftyp, moov('hvc1')]);
+  ok('codecOf on the bytes', JSON.stringify(C.codecOf(new Uint8Array(whole))) === JSON.stringify({ codec: 'hevc', fourcc: 'hvc1' }));
+}
+
+// A clip the browser refuses: the store has no frames and keeps the <video>'s own error.
+async function refusedCheck() {
+  console.log('extract (refused clip)');
+  var w = makeWorld(cfr(30, 4), 4);
+  w.video.load = function () {
+    var v = this; if (!v._src) { v.error = null; return; }
+    setTimeout(function () { v.error = { code: 4, message: 'DEMUXER_ERROR_COULD_NOT_OPEN' }; v.emit('error'); }, 1);
+  };
+  var st = await w.FrameStore.extract({ name: 'made-up.mp4' }, w.video, PHONE);
+  ok('refused: no frames', !st.ok && st.frameCount() === 0);
+  ok('refused: error unsupported', st.error === 'unsupported', st.error);
+  ok('refused: the media error kept, though the reset cleared it on the element', st.mediaError && st.mediaError.code === 4 && st.mediaError.message === 'DEMUXER_ERROR_COULD_NOT_OPEN' && w.video.error === null, st.mediaError);
+  var good = await extract(cfr(30, 4), 4, PHONE);
+  ok('a clip that loads: no media error', good.ok && good.mediaError === null, good.mediaError);
+}
+
 (async function () {
+  await probeChecks();
+  await refusedCheck();
   await extractChecks();
   console.log(checks + ' checks, ' + failures + ' failures');
   process.exit(failures ? 1 : 0);
