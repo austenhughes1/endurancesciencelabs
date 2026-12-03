@@ -33,6 +33,7 @@ const SITE_URL = "https://endurancesciencelabs.com";
 const FROM_NAME = "Endurance Science Labs";
 
 // SMTP settings from the environment, or null when sending is not set up.
+// event-report.js (the event report email) uses the same mailbox.
 function smtpConfig(env) {
   env = env || {};
   const user = String(env.SMTP_USER || "").trim();
@@ -236,6 +237,8 @@ module.exports = {
   firstName,
   formatAmount,
   formatPaidAt,
+  renderHtml,
+  renderText,
   buyerEmail,
   ownerEmail,
   sendSessionEmails,

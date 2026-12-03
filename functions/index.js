@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const { renderReport } = require("./report-renderer");
 const { renderComparisonReport } = require("./comparison-renderer");
 const formSession = require("./form-session");
+const eventReport = require("./event-report");
 const nodemailer = require("nodemailer");
 
 admin.initializeApp();
@@ -1320,6 +1321,19 @@ async function buyerContact(uid) {
   return { uid, name: String(name).trim(), email: String(email).trim() };
 }
 
+// A nodemailer transport for the SMTP settings (formSession.smtpConfig).
+function smtpTransport(cfg) {
+  return nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: { user: cfg.user, pass: cfg.pass },
+    connectionTimeout: 15000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
+  });
+}
+
 // ═══════════════════════════════════════════════════════════
 //  onFormSessionPayment -- a paid one-on-one Running Form Analysis
 //  Session: a bell item for the admin, an email to the buyer with the
@@ -1371,16 +1385,7 @@ exports.onFormSessionPayment = onDocumentWritten(
       console.warn("Form session paid, but SMTP_USER / SMTP_PASS are not set: no emails sent.");
       emails = { buyer: "not_configured", owner: "not_configured" };
     } else {
-      const transport = nodemailer.createTransport({
-        host: cfg.host,
-        port: cfg.port,
-        secure: cfg.secure,
-        auth: { user: cfg.user, pass: cfg.pass },
-        connectionTimeout: 15000,
-        greetingTimeout: 10000,
-        socketTimeout: 20000,
-      });
-      emails = await formSession.sendSessionEmails(transport, cfg, buyer, payment);
+      emails = await formSession.sendSessionEmails(smtpTransport(cfg), cfg, buyer, payment);
     }
     try {
       await notifRef.update({ emails });
@@ -1456,27 +1461,9 @@ async function verifyActivePass(uid) {
   return false;
 }
 
-// ═══════════════════════════════════════════════════════════
-//  generateFormReport — server-rendered PDF. The client sends
-//  the analysis payload (phases + detected issues + sex +
-//  athlete name + noFront when the session had no front
-//  clip); we verify the caller has an active pass and
-//  render the PDF using a Node port of the old browser
-//  downloadReport(). Returns the PDF as base64 for the client
-//  to save as a Blob.
-// ═══════════════════════════════════════════════════════════
-exports.generateFormReport = onCall({ cors: true, memory: "512MiB" }, async (request) => {
-  const uid = request.auth && request.auth.uid;
-  if (!uid) {
-    throw new HttpsError("unauthenticated", "Sign in to download the report.");
-  }
-
-  const hasPass = await verifyActivePass(uid);
-  if (!hasPass) {
-    throw new HttpsError("permission-denied", "An active esFormLab pass is required to download the report.");
-  }
-
-  const data = request.data || {};
+// The report part of a PDF request (generateFormReport, sendEventReport),
+// each field validated; throws invalid-argument without an analysis.
+function parseReportInput(data) {
   const phases = data.phases && typeof data.phases === "object" ? data.phases : {};
   const lastIssues = data.lastIssues && typeof data.lastIssues === "object" ? data.lastIssues : null;
   if (!lastIssues) {
@@ -1515,10 +1502,13 @@ exports.generateFormReport = onCall({ cors: true, memory: "512MiB" }, async (req
       imgCount++;
     }
   }
+  return { athleteName, sessionName, sessionDate, generatedISO, selectedSex, phases, lastIssues, images, noFront };
+}
 
-  // Pull the same computed_ranges docs the browser uses, via admin SDK.
-  // Anyone can read these (rules allow read:true), but we fetch server-side
-  // so the renderer is fully self-contained.
+// The same computed_ranges docs the browser uses, via admin SDK. Anyone can
+// read these (rules allow read:true), but we fetch server-side so the
+// renderer is fully self-contained. Falls back to the defaults on failure.
+async function fetchLiveRanges() {
   const liveRanges = { male: null, female: null, combined: null };
   const rangeMeta = { male: null, female: null };
   try {
@@ -1538,13 +1528,36 @@ exports.generateFormReport = onCall({ cors: true, memory: "512MiB" }, async (req
   } catch (e) {
     console.warn("computed_ranges fetch failed, falling back to defaults:", e && e.message);
   }
+  return { liveRanges, rangeMeta };
+}
+
+// ═══════════════════════════════════════════════════════════
+//  generateFormReport — server-rendered PDF. The client sends
+//  the analysis payload (phases + detected issues + sex +
+//  athlete name + noFront when the session had no front
+//  clip); we verify the caller has an active pass and
+//  render the PDF using a Node port of the old browser
+//  downloadReport(). Returns the PDF as base64 for the client
+//  to save as a Blob.
+// ═══════════════════════════════════════════════════════════
+exports.generateFormReport = onCall({ cors: true, memory: "512MiB" }, async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "Sign in to download the report.");
+  }
+
+  const hasPass = await verifyActivePass(uid);
+  if (!hasPass) {
+    throw new HttpsError("permission-denied", "An active esFormLab pass is required to download the report.");
+  }
+
+  const input = parseReportInput(request.data || {});
+  const { sessionName, sessionDate, generatedISO } = input;
+  const { liveRanges, rangeMeta } = await fetchLiveRanges();
 
   let buf;
   try {
-    buf = renderReport({
-      athleteName, sessionName, sessionDate, generatedISO, rangeMeta,
-      selectedSex, phases, lastIssues, liveRanges, images, noFront,
-    });
+    buf = renderReport(Object.assign({}, input, { liveRanges, rangeMeta }));
   } catch (e) {
     console.error("renderReport failed:", e);
     throw new HttpsError("internal", "We couldn't create the report PDF. Please try again.");
@@ -1555,6 +1568,109 @@ exports.generateFormReport = onCall({ cors: true, memory: "512MiB" }, async (req
     pdfBase64: buf.toString("base64"),
     filename: "esformlab-report-" + slug + (slug ? "-" : "") + (sessionDate || generatedISO) + ".pdf",
   };
+});
+
+// ═══════════════════════════════════════════════════════════
+//  sendEventReport -- esFormLab at events (functions/event-report.js).
+//  The admin runs a runner's analysis on their own device; the runner
+//  signs in there in a second, unsaved Firebase sign-in, and the page
+//  sends the runner's fresh ID token with the analysis. Called with the
+//  admin's own auth. Creates the runner's users doc if missing (which
+//  also runs onUserSignup), saves the analysis to their account, renders
+//  the PDF and emails it to them. The PDF comes back only when the email
+//  could not be sent, so the admin can pass it on by hand.
+// ═══════════════════════════════════════════════════════════
+exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds: 120 }, async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (uid !== ADMIN_UID) {
+    throw new HttpsError("permission-denied", "Only the admin can send event reports.");
+  }
+  const data = request.data || {};
+  const input = parseReportInput(data);
+
+  if (typeof data.runnerIdToken !== "string" || !data.runnerIdToken || data.runnerIdToken.length > 8192) {
+    throw new HttpsError("invalid-argument", "The runner needs to sign in first.");
+  }
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(data.runnerIdToken);
+  } catch (e) {
+    console.warn("sendEventReport: runner token refused:", e && e.code);
+    throw new HttpsError("unauthenticated", "The runner's sign-in could not be checked. Ask them to sign in again.");
+  }
+  const runner = eventReport.checkRunnerToken(decoded, Math.floor(Date.now() / 1000), ADMIN_UID);
+  if (!runner.ok) throw new HttpsError(runner.code, runner.message);
+
+  const name = eventReport.runnerName(data.runnerName, runner.name);
+  const event = eventReport.eventName(data.eventName);
+  const date = input.sessionDate || input.generatedISO;
+  const now = admin.firestore.FieldValue.serverTimestamp();
+  const userRef = db.collection("users").doc(runner.uid);
+
+  // 1. The PDF, titled with the runner's name.
+  const { liveRanges, rangeMeta } = await fetchLiveRanges();
+  let buf;
+  try {
+    buf = renderReport(Object.assign({}, input, {
+      athleteName: name, sessionName: name, sessionDate: date, liveRanges, rangeMeta,
+    }));
+  } catch (e) {
+    console.error("sendEventReport: renderReport failed:", e);
+    throw new HttpsError("internal", "We couldn't create the report PDF. Please try again.");
+  }
+  const filename = eventReport.pdfFilename(name, date);
+
+  // 2. The runner's users doc, if they have none. An existing doc is left as it is.
+  let newAccount = false;
+  try {
+    await userRef.create(eventReport.newUserDoc(runner, name, event, now));
+    newAccount = true;
+  } catch (e) {
+    if (!e || e.code !== 6) {
+      console.error("sendEventReport: users doc create failed:", e && e.message);
+      throw new HttpsError("internal", "Could not set up the runner's account. Please try again.");
+    }
+  }
+  if (newAccount && name) {
+    // Email-and-password accounts have no name in Auth; best effort.
+    try {
+      const a = await admin.auth().getUser(runner.uid);
+      if (!a.displayName) await admin.auth().updateUser(runner.uid, { displayName: name });
+    } catch (e) {
+      console.warn("sendEventReport: Auth displayName not set:", e && e.message);
+    }
+  }
+
+  // 3. The analysis, in the runner's My Sessions.
+  let analysisId = null;
+  try {
+    const ref = await userRef.collection("analyses").add(eventReport.analysisDoc({
+      event, date, sex: input.selectedSex, noFront: input.noFront,
+      savedPhases: data.savedPhases, issues: input.lastIssues,
+    }, now));
+    analysisId = ref.id;
+  } catch (e) {
+    console.error("sendEventReport: analysis save failed:", e && e.message);
+    throw new HttpsError("internal", "Could not save the analysis to the runner's account. Please try again.");
+  }
+
+  // 4. The email.
+  const cfg = formSession.smtpConfig(process.env);
+  let emailed;
+  if (!cfg) {
+    console.warn("sendEventReport: SMTP_USER / SMTP_PASS are not set: no email sent.");
+    emailed = "not_configured";
+  } else {
+    emailed = await eventReport.sendRunnerEmail(smtpTransport(cfg), cfg,
+      { name, email: runner.email, event, newAccount, provider: runner.provider }, buf, filename);
+  }
+
+  const out = { email: runner.email, name, newAccount, analysisId, emailed };
+  if (emailed !== "sent") {
+    out.pdfBase64 = buf.toString("base64");
+    out.filename = filename;
+  }
+  return out;
 });
 
 // ═══════════════════════════════════════════════════════════
