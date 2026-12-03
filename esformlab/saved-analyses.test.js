@@ -711,6 +711,45 @@ async function checkoutChecks() {
   await run('startPassCheckout()');
   eq('a refusal the shared module showed is not alerted again', alerts.length, 0);
   esLabs.startPassCheckout = function (o) { auth.calls.push(['checkout', o]); return Promise.resolve(); };
+
+  // the one-on-one session: the same autosave, its own return URL
+  esLabs.startFormSessionCheckout = function (o) { auth.calls.push(['session', o]); return Promise.resolve(); };
+  var sessionCalls = function () { return auth.calls.filter(function (c) { return Array.isArray(c) && c[0] === 'session'; }); };
+  auth.acting = true; auth.calls = []; store.adds = [];
+  run('window.__eflSavedThisRun = false;');
+  await run('startFormSessionCheckout()');
+  eq('session, act-as: nothing written, no checkout', [store.adds.length, sessionCalls().length], [0, 0]);
+  auth.acting = false;
+  run('currentUser = null;'); auth.calls = [];
+  await run('startFormSessionCheckout()');
+  eq('session, signed out: no checkout', sessionCalls().length, 0);
+  run('currentUser = {uid: "u_test"};');
+  localStore.clear(); auth.calls = []; store.adds = [];
+  els['save-name'].value = 'Tempo'; els['save-date'].value = '2026-11-20';
+  await run('startFormSessionCheckout()');
+  eq('session: the analysis is saved first', store.adds.length, 1);
+  eq('session: and resumes after checkout', localStore.get('esformlab_resume_id'), run('window.__eflSavedThisRun'));
+  eq('session: comes back with ?session=paid', sessionCalls().map(function (c) { return c[1].successUrl; }), ['https://example.test/esformlab/?session=paid']);
+  eq('session: cancel returns to the page', sessionCalls()[0][1].cancelUrl, 'https://example.test/esformlab/');
+  eq('session: not the pass checkout', auth.calls.filter(function (c) { return Array.isArray(c) && c[0] === 'checkout'; }).length, 0);
+  run('phases = {}; window.__eflSavedThisRun = false;'); store.adds = []; auth.calls = []; localStore.clear();
+  await run('startFormSessionCheckout()');
+  eq('session from the upload screen: nothing to save, still checks out', [store.adds.length, sessionCalls().length, localStore.has('esformlab_resume_id')], [0, 1, false]);
+  var sBtn = new FakeEl('fs-btn'); sBtn.textContent = 'Book a session';
+  ctx.__sBtn = sBtn;
+  esLabs.startFormSessionCheckout = function () { return Promise.reject(new Error('Stripe down')); };
+  alerts = [];
+  await run('startFormSessionCheckout(__sBtn)');
+  eq('session fails: the button comes back', [sBtn.disabled, sBtn.textContent], [false, 'Book a session']);
+  has('session fails: says so', alerts.join(' '), 'Could not start checkout: Stripe down');
+  var held = null;
+  esLabs.startFormSessionCheckout = function () { return new Promise(function (r) { held = r; }); };
+  var pending = run('startFormSessionCheckout(__sBtn)');
+  await new Promise(function (r) { setTimeout(r, 0); });
+  eq('session: busy while checkout opens', [sBtn.disabled, sBtn.textContent], [true, 'Opening checkout...']);
+  held(); await pending;
+  delete esLabs.startFormSessionCheckout; delete ctx.__sBtn;
+  run('phases = ' + JSON.stringify(livePhases()) + ';');
 }
 
 // ── 7. snapshots: opening, pruning, deleting, expiry ──

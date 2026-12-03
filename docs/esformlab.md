@@ -310,7 +310,8 @@ What the user sees, top to bottom:
 
 1. "Analyze your running form" and "Upload a side and a back clip, plus a front clip if
    you can film one. The scan runs in your browser, and your videos stay on your
-   device."
+   device." Under it, a strip offers the one-on-one session: "Rather go through it with
+   a coach?" and a "Book a session" button (`startFormSessionCheckout`, section 4.9).
 2. On viewports 700 px wide or less, a notice: "Works on your phone — desktop is a
    little more precise": the scan runs on the phone and the videos stay on it; each
    clip plays through once while its frames load, then the pose scan runs; phones keep
@@ -837,7 +838,8 @@ In page order:
     wrist-crossing rows, and its note says hip drop and knee valgus use the back view.
 11. Coaching call-to-action (swapped for "You have a coach" copy when the user has an
     active or trialing Standard or Full Access coaching subscription,
-    `auth-paywall.js:111-126`).
+    `auth-paywall.js:111-126`). Beside "See coaching plans" it offers a single
+    session: "Book one session · $150".
 12. Two footnotes that are never blurred: "Not medical advice", and "A value looks
     wildly out of range?", which says this almost always means the wrong gait phase
     was selected or the camera was off-axis and tells the user to re-analyze that card.
@@ -873,7 +875,9 @@ Locked:
   banner's glow pulses three times (about 7 s) and stops, and pauses while the
   inspector, Compare or My Sessions is open;
 - the paywall card shows "Unlock your full report", $90, "90-DAY PASS · UNLIMITED
-  ANALYSES" and an "Unlock pass" button.
+  ANALYSES" and an "Unlock pass" button. Below it, after an "or" rule, the one-on-one
+  Running Form Analysis Session ($150, video call or in person in Broomfield, CO; "The
+  session doesn't include the 90-day pass.") with a "Book a session · $150" button.
 
 "Unlock pass" (`startPassCheckout`):
 
@@ -911,6 +915,19 @@ Locked:
    id opens in saved view once the sessions list has loaded, and the localStorage key
    is removed (`maybeResumeAfterCheckout`, `auth-paywall.js:290-302`). The live cards
    and videos are gone at that point; the kept frames are offered to its PDF (4.11).
+
+**One-on-one session** (`startFormSessionCheckout`; the upload-screen strip, the paywall
+card's second option and the coaching call-to-action). A $150 one-time Running Form
+Analysis Session with a coach, over a video call or in person in Broomfield, CO. It
+does not unlock the report. The checkout runs steps 1 to 4 above with the button
+reading "Opening checkout...", the session's price (`esLabs.startFormSessionCheckout`)
+and success URL `/esformlab/?session=paid`; from the upload screen there is nothing to
+autosave. On return, once the pose model has loaded (the loader covers toasts),
+`esLabs.ackFormSessionReturn` shows "Payment received, thank you. Watch your inbox:
+we'll email you within one business day to set up your session." and removes
+`session` from the URL. The paid session raises a bell item for the admin and sends
+the buyer and the coach an email (`functions/form-session.js`, trigger
+`onFormSessionPayment`); scheduling is by email reply.
 
 ### 4.10 Save, My Sessions, saved view, Compare (`saved-analyses.js`)
 

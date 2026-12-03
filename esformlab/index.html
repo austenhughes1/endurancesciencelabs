@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/shared/site.css?v=20261028">
-<link rel="stylesheet" href="esformlab.css?v=20261121">
+<link rel="stylesheet" href="esformlab.css?v=20261202">
 </head>
 <body>
 
@@ -32,6 +32,10 @@
     <div class="upload-head">
       <h1 class="upload-h1">Analyze your running form</h1>
       <p class="upload-sub">Upload a side and a back clip, plus a front clip if you can film one. The scan runs in your browser, and your videos stay on your device.</p>
+      <div class="fs-strip">
+        <p class="fs-strip-text"><strong>Rather go through it with a coach?</strong> Book a one-on-one Running Form Analysis Session, over a video call or in person in Broomfield, CO. $150, one-time.</p>
+        <button type="button" class="esl-btn esl-btn--sm esl-btn--outline fs-strip-btn" onclick="startFormSessionCheckout(this)">Book a session</button>
+      </div>
     </div>
 
     <!-- Mobile-only perf / accuracy notice. CSS hides this on desktop. -->
@@ -324,6 +328,12 @@
       </div>
       <button id="paywall-cta-btn" class="pw-btn" onclick="startPassCheckout()">Unlock pass</button>
       <div class="pw-foot">$30/mo equivalent &middot; 3-month access &middot; secure checkout via Stripe<br>By buying you agree to our <a href="/terms/" target="_blank" rel="noopener" class="esl-link">Terms</a>.</div>
+      <div class="pw-alt">
+        <div class="pw-alt-or"><span>or</span></div>
+        <div class="pw-alt-title">Go through your form one-on-one with a coach</div>
+        <div class="pw-alt-sub">A Running Form Analysis Session over a video call or in person in Broomfield, CO. $150, one-time. The session doesn&rsquo;t include the 90-day pass.</div>
+        <button type="button" class="esl-btn esl-btn--outline" onclick="startFormSessionCheckout(this)">Book a session &middot; $150</button>
+      </div>
     </div>
 
     <div id="report-locked-content">
@@ -438,9 +448,12 @@
   <div id="coaching-cta-section" class="coaching-cta" style="display:none">
     <div class="cca-eyebrow">&#9670; Want more from this analysis?</div>
     <h2 class="cca-title">Get a coach to walk you through your form</h2>
-    <div class="cca-body">Our <strong>premium Full Access coaching</strong> pairs you with one of our coaches who watches your videos with you, talks through every flagged issue, gives you cues that fit <em>your</em> body and stride, and builds a plan to act on what you saw above &mdash; in person or over video chat. Already have a coach? Not looking for a long-term commitment? Subscribe for a single month, cancel anytime, and we&rsquo;ll still work with you one-on-one for that month.</div>
-    <a href="/coaching/" class="cca-btn">See coaching plans <span class="cca-arrow">&#8594;</span></a>
-    <div class="cca-foot">Includes esFormLab full access &middot; Free Endurance Science Labs racing kit &middot; Cancel anytime</div>
+    <div class="cca-body">Our <strong>premium Full Access coaching</strong> pairs you with one of our coaches who watches your videos with you, talks through every flagged issue, gives you cues that fit <em>your</em> body and stride, and builds a plan to act on what you saw above &mdash; in person or over video chat. Already have a coach? Not looking for a long-term commitment? Subscribe for a single month, cancel anytime, and we&rsquo;ll still work with you one-on-one for that month. Just want one conversation? Book a single <strong>Running Form Analysis Session</strong>, over a video call or in person in Broomfield, CO.</div>
+    <div class="cca-actions">
+      <a href="/coaching/" class="cca-btn">See coaching plans <span class="cca-arrow">&#8594;</span></a>
+      <button type="button" class="cca-btn cca-btn--alt" onclick="startFormSessionCheckout(this)">Book one session &middot; $150</button>
+    </div>
+    <div class="cca-foot">Coaching includes esFormLab full access &middot; Free Endurance Science Labs racing kit &middot; Cancel anytime</div>
   </div>
 
   <!-- Compact footnotes -- legal disclaimer + scrubbing reminder. Moved out
@@ -665,7 +678,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
-<script src="/shared/site.js?v=20261028"></script>
+<script src="/shared/site.js?v=20261202"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
 
@@ -677,7 +690,7 @@
 <script src="frame-store.js?v=20261121"></script>
 <script src="report-render.js?v=20261121"></script>
 <script src="saved-analyses.js?v=20261121"></script>
-<script src="auth-paywall.js?v=20261121"></script>
+<script src="auth-paywall.js?v=20261202"></script>
 <script src="gait-data.js?v=20261121"></script>
 <script src="gait-engine.js?v=20261121"></script>
 
@@ -1288,7 +1301,10 @@ async function initModel(){
     }
     detector=await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet,{modelType:poseDetection.movenet.modelType.SINGLEPOSE_THUNDER});
     document.getElementById('loader').style.display='none';
+    // Back from a session checkout (?session=paid): the toast sits under the loader, so only now.
+    esLabs.ackFormSessionReturn();
   }catch(e){
+    esLabs.ackFormSessionReturn();
     // Friendly failure state (efd-16): sits below the nav so the site stays usable.
     var ldr = document.getElementById('loader');
     ldr.classList.add('failed');

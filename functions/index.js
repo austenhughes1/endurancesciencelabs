@@ -5,6 +5,8 @@ const admin = require("firebase-admin");
 const crypto = require("crypto");
 const { renderReport } = require("./report-renderer");
 const { renderComparisonReport } = require("./comparison-renderer");
+const formSession = require("./form-session");
+const nodemailer = require("nodemailer");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1279,6 +1281,111 @@ exports.onPassPayment = onDocumentCreated(
       });
     } catch (e) {
       console.error("MailerLite pass-payment sync failed:", e && e.message);
+    }
+  }
+);
+
+// Name and email for a buyer: the users doc, else the Auth account, else
+// (email only) the customers doc the Stripe extension keeps.
+async function buyerContact(uid) {
+  let name = "";
+  let email = "";
+  try {
+    const snap = await db.collection("users").doc(uid).get();
+    if (snap.exists) {
+      const u = snap.data();
+      name = u.displayName || "";
+      email = u.email || "";
+    }
+  } catch (e) {
+    // best-effort lookup
+  }
+  if (!name || !email) {
+    try {
+      const a = await admin.auth().getUser(uid);
+      name = name || a.displayName || "";
+      email = email || a.email || "";
+    } catch (e) {
+      // best-effort lookup
+    }
+  }
+  if (!email) {
+    try {
+      const c = await db.collection("customers").doc(uid).get();
+      if (c.exists) email = c.data().email || "";
+    } catch (e) {
+      // best-effort lookup
+    }
+  }
+  return { uid, name: String(name).trim(), email: String(email).trim() };
+}
+
+// ═══════════════════════════════════════════════════════════
+//  onFormSessionPayment -- a paid one-on-one Running Form Analysis
+//  Session: a bell item for the admin, an email to the buyer with the
+//  next steps and one to the coach (functions/form-session.js).
+//  onDocumentWritten, not Created: the extension can first write a
+//  payment as processing, or without its line items, and complete it
+//  on a later write.
+// ═══════════════════════════════════════════════════════════
+exports.onFormSessionPayment = onDocumentWritten(
+  "customers/{uid}/payments/{paymentId}",
+  async (event) => {
+    const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+    if (!after || !formSession.isFormSessionPayment(after, extractPriceIds(after))) return;
+
+    const { uid, paymentId } = event.params;
+    const buyer = await buyerContact(uid);
+    const payment = {
+      id: paymentId,
+      amount: typeof after.amount_received === "number" && after.amount_received > 0 ? after.amount_received : after.amount,
+      currency: after.currency,
+      created: after.created,
+    };
+    const amount = formSession.formatAmount(payment.amount, payment.currency);
+    const notifRef = db.collection("notifications").doc(`form_session_paid_${paymentId}`);
+
+    // Exactly once: the bell item's create() is the lock, so later writes
+    // to the same payment send nothing. If it fails for another reason,
+    // nothing is sent and the next write of the payment tries again.
+    try {
+      await notifRef.create({
+        recipientUid: ADMIN_UID,
+        type: "form_session_paid",
+        athleteUid: uid,
+        paymentId,
+        senderEmail: formSession.isEmail(buyer.email) ? buyer.email : null,
+        message: `${buyer.name || buyer.email || "Someone"} paid for a one-on-one running form analysis session` +
+          (amount ? ` (${amount})` : "") + ".",
+        read: false,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      if (!e || e.code !== 6) console.error("Failed to write form-session notification:", e);
+      return;
+    }
+
+    const cfg = formSession.smtpConfig(process.env);
+    let emails;
+    if (!cfg) {
+      console.warn("Form session paid, but SMTP_USER / SMTP_PASS are not set: no emails sent.");
+      emails = { buyer: "not_configured", owner: "not_configured" };
+    } else {
+      const transport = nodemailer.createTransport({
+        host: cfg.host,
+        port: cfg.port,
+        secure: cfg.secure,
+        auth: { user: cfg.user, pass: cfg.pass },
+        connectionTimeout: 15000,
+        greetingTimeout: 10000,
+        socketTimeout: 20000,
+      });
+      emails = await formSession.sendSessionEmails(transport, cfg, buyer, payment);
+    }
+    try {
+      await notifRef.update({ emails });
+    } catch (e) {
+      console.error("Failed to record form-session email status:", e && e.message);
     }
   }
 );

@@ -11,6 +11,7 @@
     "firebase-functions": "^7.2.5",
     "fit-file-parser": "3.0.2",
     "jspdf": "^4.2.1",
+    "nodemailer": "10.6.1",
     "zod": "^4.6.7"
   }
 }

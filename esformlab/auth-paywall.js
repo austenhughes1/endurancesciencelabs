@@ -221,17 +221,17 @@ function applyPaywallState() {
   }
 }
 
-// -- Stripe 90-day pass checkout with pre-save autosave -----------
-// trigger: the button pressed (the report's #paywall-cta-btn when omitted), which shows progress.
-async function startPassCheckout(trigger) {
+// -- Stripe checkouts with pre-save autosave ------------------------
+// btn: the button pressed, which shows progress (may be null). start: starts the
+// shared module's checkout and returns its promise.
+async function eflCheckoutWithAutosave(btn, busyLabel, start, what) {
   if (!currentUser) { signInWithGoogle(); return; }
   // Purchases always go to the real account (owner decision D7): while acting as an athlete,
   // refuse here, before anything is written to the athlete's sessions. requireNotActing shows
   // the refusal toast itself.
   if (esLabs.requireNotActing && !esLabs.requireNotActing()) return;
-  var btn = trigger && trigger.nodeType === 1 ? trigger : document.getElementById('paywall-cta-btn');
-  var originalLabel = btn ? btn.textContent : 'Unlock pass';
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving and opening checkout...'; }
+  var originalLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = busyLabel; }
   try {
     // Stripe Checkout is a full-page redirect, so all in-memory state
     // (videos, scrubbed frames, computed angles) gets cleared on return.
@@ -241,18 +241,38 @@ async function startPassCheckout(trigger) {
     if (resumeId) {
       try { localStorage.setItem('esformlab_resume_id', resumeId); } catch (e) {}
     }
-    await esLabs.startPassCheckout({
-      successUrl: window.location.origin + '/esformlab/?paid=1',
-      cancelUrl: window.location.href
-    });
+    await start();
   } catch (e) {
     // A refusal the shared module already showed (e.handled) needs no second message.
     if (!(e && e.handled)) {
-      console.error('startPassCheckout error:', e);
+      console.error(what + ' error:', e);
       alert('Could not start checkout: ' + (e && e.message ? e.message : e));
     }
     if (btn) { btn.disabled = false; btn.textContent = originalLabel; }
   }
+}
+
+// The 90-day pass. trigger: the button pressed (the report's #paywall-cta-btn when omitted).
+function startPassCheckout(trigger) {
+  var btn = trigger && trigger.nodeType === 1 ? trigger : document.getElementById('paywall-cta-btn');
+  return eflCheckoutWithAutosave(btn, 'Saving and opening checkout...', function () {
+    return esLabs.startPassCheckout({
+      successUrl: window.location.origin + '/esformlab/?paid=1',
+      cancelUrl: window.location.href
+    });
+  }, 'startPassCheckout');
+}
+
+// The one-on-one Running Form Analysis Session (upload screen, paywall, coaching CTA).
+// Back from Stripe with ?session=paid, which esLabs.ackFormSessionReturn acknowledges.
+function startFormSessionCheckout(trigger) {
+  var btn = trigger && trigger.nodeType === 1 ? trigger : null;
+  return eflCheckoutWithAutosave(btn, 'Opening checkout...', function () {
+    return esLabs.startFormSessionCheckout({
+      successUrl: window.location.origin + '/esformlab/?session=paid',
+      cancelUrl: window.location.href
+    });
+  }, 'startFormSessionCheckout');
 }
 
 // Returns the id of the saved session to reopen after checkout, or null. A saved session

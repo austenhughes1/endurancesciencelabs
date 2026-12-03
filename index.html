@@ -194,6 +194,25 @@ section { padding: 96px 40px; max-width: 1200px; margin: 0 auto; }
   text-decoration: none; transition: gap .15s;
 }
 .service-card:hover .sc-action { gap: 10px; }
+/* The one-on-one session: a full-width card with its own Book button
+   (not a link card, so no hover lift). */
+.service-card--wide {
+  grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 40px;
+  scroll-margin-top: 96px;
+}
+.service-card--wide:hover { border-color: var(--accent-line); transform: none; }
+.scw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.scw-buy {
+  flex: 0 0 260px; display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 24px; background: var(--panel2); border: 1px solid var(--border); border-radius: var(--r-lg);
+}
+.scw-price { font: 700 36px/1.1 var(--display); letter-spacing: -.8px; color: var(--text); }
+.scw-price-sub { margin: 4px 0 18px; font: 700 11px/1.4 var(--mono); letter-spacing: .5px; text-transform: uppercase; color: var(--muted2); }
+.scw-buy .btn-primary { width: 100%; }
+.scw-foot { margin-top: 12px; font-size: 12px; line-height: 1.55; color: var(--muted2); }
+.hiw-session { margin: 32px auto 0; max-width: 880px; text-align: center; font-size: 15px; line-height: 1.6; color: var(--muted2); }
+.hiw-session a { color: var(--accent-ink); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.hiw-session a:hover { text-decoration: underline; }
 
 /* ── How it works ────────────────────────────────────── */
 .hiw-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin-top: 48px; }
@@ -348,6 +367,9 @@ html[data-theme="light"] .cta-band-google { border: 1px solid #747775; }
   .section-sub { font-size: 16px; }
 
   .services-grid { grid-template-columns: 1fr; gap: 12px; }
+  .service-card--wide { flex-direction: column; align-items: stretch; gap: 20px; }
+  .scw-buy { flex-basis: auto; }
+  .hiw-session a { white-space: normal; }
   .philosophy-grid { grid-template-columns: 1fr; gap: 36px; }
 
   .photo-break { height: 400px; }
@@ -477,6 +499,22 @@ html[data-theme="light"] .cta-band-google { border: 1px solid #747775; }
       <p class="sc-desc">In-person shockwave and EMTT sessions for stubborn running injuries like plantar fasciitis and Achilles tendinopathy. $150 per session — $50 for coaching athletes, and Full Access includes a free session every month.</p>
       <span class="sc-action">Learn more &amp; book →</span>
     </a>
+    <!-- One-on-one form session: bought right here (no page of its own). A paid
+         one emails the buyer and the coach (functions/form-session.js). -->
+    <div class="service-card service-card--wide" id="form-session">
+      <div class="scw-main">
+        <div class="sc-icon cyan">◎</div>
+        <div class="sc-badge live">● 1-on-1 · Video or in person</div>
+        <h3 class="sc-title">Running Form Analysis Session</h3>
+        <p class="sc-desc">Go through your running form one-on-one with a coach, over a video call or in person in Broomfield, CO. We look at your stride together, talk through what's behind each issue, and leave you with cues and drills that fit your body. Have clips already? Bring them. No clips yet? We'll help you film them.</p>
+      </div>
+      <div class="scw-buy">
+        <div class="scw-price">$150</div>
+        <div class="scw-price-sub">One-time · no subscription</div>
+        <button type="button" class="btn-primary" id="form-session-book">Book a session →</button>
+        <p class="scw-foot">After checkout we email you within one business day to pick a time. Secure checkout via Stripe. By buying you agree to our <a href="/terms/" class="esl-link">Terms</a>.</p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -522,6 +560,8 @@ html[data-theme="light"] .cta-band-google { border: 1px solid #747775; }
     <h3 class="hiw-callout-title">Your stride is graded against runners of the same gender — not blended into a one-size-fits-all average.</h3>
     <p class="hiw-callout-text">Male and female runners differ meaningfully in average gait mechanics: stride length, hip drop, foot-strike pattern, knee mechanics, and arm carriage all trend differently. esFormLab grades your angles against a reference dataset built from runners of the same gender, so the bell curves and severity scores you see are calibrated to your body — not averaged across everyone.</p>
   </div>
+
+  <p class="hiw-session">Rather go through your form with a coach? <a href="#form-session">Book a one-on-one Running Form Analysis Session →</a></p>
 </section>
 
 <!-- Photo break — visual reinforcement of form-first message -->
@@ -630,7 +670,7 @@ html[data-theme="light"] .cta-band-google { border: 1px solid #747775; }
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-<script src="/shared/site.js?v=20261028"></script>
+<script src="/shared/site.js?v=20261202"></script>
 <script>
 (function() {
   esLabs.mountNav('#home-nav', { active: 'home' });
@@ -693,6 +733,28 @@ html[data-theme="light"] .cta-band-google { border: 1px solid #747775; }
     if (heroMicro) heroMicro.hidden = !!u;
   }
   esLabs.onAuthChange(renderBand);
+
+  // One-on-one form session: signed out opens sign-in (then Book again);
+  // signed in goes to Stripe and comes back here with ?session=paid.
+  var bookBtn = document.getElementById('form-session-book');
+  var bookLabel = bookBtn.textContent;
+  function resetBook() { bookBtn.disabled = false; bookBtn.textContent = bookLabel; }
+  bookBtn.addEventListener('click', function () {
+    if (bookBtn.disabled) return;
+    esLabs.whenAuthReady().then(function (u) {
+      if (u && !esLabs.isActingAs()) { bookBtn.disabled = true; bookBtn.textContent = 'Opening checkout…'; }
+      return esLabs.startFormSessionCheckout({ trigger: bookBtn });
+    }).catch(function (e) {
+      resetBook();
+      if (!(e && e.handled)) {
+        console.error('Form session checkout failed:', e && e.message);
+        esLabs.toast('Couldn’t start checkout. Please try again, or email austen@endurancesciencelabs.com.', { err: true });
+      }
+    });
+  });
+  // Back from Stripe with the browser's Back button: the page may come from the cache.
+  window.addEventListener('pageshow', function (ev) { if (ev.persisted) resetBook(); });
+  esLabs.ackFormSessionReturn();
 })();
 </script>
 </body>

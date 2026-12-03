@@ -97,6 +97,11 @@ var SHOCKWAVE_PRICE_ID        = 'price_1UPT2VIFO8pppwnFl0eiEFAL';
 var SHOCKWAVE_MEMBER_PRICE_ID = 'price_1UPT3oIFO8pppwnFibQ5DIq9';
 var SHOCKWAVE_PRICE_IDS = [SHOCKWAVE_PRICE_ID, SHOCKWAVE_MEMBER_PRICE_ID];
 
+// One-on-one Running Form Analysis Session ($150 one-time; video call or in
+// person). A paid one emails the buyer and the coach (functions/
+// form-session.js); keep the id in sync with FORM_SESSION_PRICE_ID there.
+var FORM_SESSION_PRICE_ID = 'price_1UiOWEIFO8pppwnFi0zLeJyX';
+
 if (typeof firebase === 'undefined') {
   console.error('esLabs/site.js: firebase compat SDK must be loaded first');
   return;
@@ -789,6 +794,32 @@ function startShockwaveCheckout(rate, opts) {
   else return Promise.reject(new Error('Unknown Shockwave rate: ' + rate));
   return startCheckout(priceId, 'payment',
     opts.successUrl || (window.location.origin + '/shockwave/?paid=1'), opts.cancelUrl);
+}
+
+// Checkout for one Running Form Analysis Session. On success Stripe returns
+// to the page it started from with ?session=paid (ackFormSessionReturn).
+//   opts: { successUrl, cancelUrl, trigger (the button, for sign-in focus) }
+function startFormSessionCheckout(opts) {
+  opts = opts || {};
+  if (!state.user) return requireSignIn(opts.trigger);
+  return startCheckout(FORM_SESSION_PRICE_ID, 'payment',
+    opts.successUrl || (window.location.origin + window.location.pathname + '?session=paid'), opts.cancelUrl);
+}
+
+// Back from a session checkout (?session=paid): say what happens next, then
+// drop the query so a reload doesn't repeat it. Returns true when it did.
+function ackFormSessionReturn() {
+  var params;
+  try { params = new URLSearchParams(window.location.search); } catch (e) { return false; }
+  if (params.get('session') !== 'paid') return false;
+  toast('Payment received, thank you. Watch your inbox: we’ll email you within one business day to set up your session.',
+    { timeout: 20000 });
+  try {
+    params.delete('session');
+    var qs = params.toString();
+    history.replaceState(history.state, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+  } catch (e) {}
+  return true;
 }
 
 // ── Nav mounting ─────────────────────────────────────────────────
@@ -1937,7 +1968,10 @@ window.esLabs = {
   startPassCheckout: startPassCheckout,
   startMetlabCheckout: startMetlabCheckout,
   startShockwaveCheckout: startShockwaveCheckout,
+  startFormSessionCheckout: startFormSessionCheckout,
+  ackFormSessionReturn: ackFormSessionReturn,
   STRIPE_PASS_PRICE_ID: STRIPE_PASS_PRICE_ID,
+  FORM_SESSION_PRICE_ID: FORM_SESSION_PRICE_ID,
   COACHING_PREMIUM_PRICE_ID: COACHING_PREMIUM_PRICE_ID,
   COACHING_PREMIUM_PRICE_IDS: COACHING_PREMIUM_PRICE_IDS,
   COACHING_STANDARD_PRICE_IDS: COACHING_STANDARD_PRICE_IDS,

@@ -52,7 +52,9 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     copies of esFormLab's tables and rules, no dependencies; its
                     .test.js checks them against the page's), garmin.js,
                     garmin-lib.js, garmin-series.js (activity series for listed
-                    uids), es-mcp.js (MCP read path to them; docs/garmin-series.md)
+                    uids), es-mcp.js (MCP read path to them; docs/garmin-series.md),
+                    form-session.js (the emails a paid one-on-one form session
+                    sends over SMTP; the trigger is onFormSessionPayment in index.js)
 firestore.rules.txt the Firestore rules, kept as text
 docs/               design notes
 ```
@@ -62,7 +64,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all nineteen suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all twenty suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -78,6 +80,7 @@ node functions/garmin-lib.test.js
 node functions/garmin.test.js
 node functions/garmin-series.test.js
 node functions/es-mcp.test.js
+node functions/form-session.test.js
 node esformlab/v2/build-page.js --check   # v2 script tags in esformlab/index.html current; page still fits v2
 node esformlab/v2/pose-v2.test.js
 node esformlab/v2/gait-events.test.js
@@ -93,9 +96,9 @@ node esformlab/page-flows.test.js
 There is no lint, typecheck or build. Page behaviour in a browser is not
 covered by any test: say what you checked and how, or that you could not.
 
-Baseline (2026-11-21, without `npm install` in functions/): all green. 267, 17, 40,
-56, 830, 140, 64, 533, 116, 61, 184, 777, 283, 186, 259, 117, 212, 112 and 170 checks,
-in that order. The FIT, MCP-handshake and esFormLab PDF-render sections need
+Baseline (2026-12-02, without `npm install` in functions/): all green. 267, 17, 40,
+56, 830, 140, 64, 533, 116, 61, 93, 184, 777, 283, 186, 259, 117, 223, 112 and 170
+checks, in that order. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
 esformlab-report-data 127).
