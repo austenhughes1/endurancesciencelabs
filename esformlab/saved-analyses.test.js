@@ -207,6 +207,8 @@ var esLabs = {
 // ── the page ──
 var reloads = 0, alerts = [], captureCalls = 0, captureImpl = null;
 var localStore = new Map();
+var winListeners = {};
+function fireWindow(type, ev) { (winListeners[type] || []).forEach(function (fn) { fn(ev); }); }
 var ctx = {
   console: console, document: document, firebase: firebase, esLabs: esLabs, indexedDB: fakeIDB, structuredClone: structuredClone,
   setTimeout: setTimeout, clearTimeout: clearTimeout, Promise: Promise, URLSearchParams: URLSearchParams,
@@ -214,6 +216,7 @@ var ctx = {
   history: { state: null, replaceState: function () {} },
   location: { search: '', href: 'https://example.test/esformlab/', origin: 'https://example.test', pathname: '/esformlab/', hash: '', reload: function () { reloads++; } },
   alert: function (m) { alerts.push(m); }, confirm: function () { return true; },
+  addEventListener: function (t, fn) { (winListeners[t] = winListeners[t] || []).push(fn); },
   // index.html globals the files read
   currentUser: null, savedAnalysesList: [], isViewingSaved: false, currentSavedId: null, phases: {}, lastIssues: null,
   IS_MOBILE_RUNNER: false,
@@ -741,12 +744,21 @@ async function checkoutChecks() {
   alerts = [];
   await run('startFormSessionCheckout(__sBtn)');
   eq('session fails: the button comes back', [sBtn.disabled, sBtn.textContent], [false, 'Book a session']);
+  eq('session fails: the button is not marked busy', sBtn.getAttribute('data-efl-label'), null);
   has('session fails: says so', alerts.join(' '), 'Could not start checkout: Stripe down');
   var held = null;
   esLabs.startFormSessionCheckout = function () { return new Promise(function (r) { held = r; }); };
   var pending = run('startFormSessionCheckout(__sBtn)');
   await new Promise(function (r) { setTimeout(r, 0); });
   eq('session: busy while checkout opens', [sBtn.disabled, sBtn.textContent], [true, 'Opening checkout...']);
+  // Back from Stripe: a page restored from the back/forward cache gets its button back
+  var qsa = document.querySelectorAll;
+  document.querySelectorAll = function (sel) { return sel === '[data-efl-label]' && sBtn.getAttribute('data-efl-label') != null ? [sBtn] : []; };
+  fireWindow('pageshow', { persisted: false });
+  eq('a normal page load leaves a busy button alone', [sBtn.disabled, sBtn.textContent], [true, 'Opening checkout...']);
+  fireWindow('pageshow', { persisted: true });
+  eq('back from checkout: the button is usable again', [sBtn.disabled, sBtn.textContent, sBtn.getAttribute('data-efl-label')], [false, 'Book a session', null]);
+  document.querySelectorAll = qsa;
   held(); await pending;
   delete esLabs.startFormSessionCheckout; delete ctx.__sBtn;
   run('phases = ' + JSON.stringify(livePhases()) + ';');

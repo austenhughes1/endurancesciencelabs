@@ -231,7 +231,7 @@ async function eflCheckoutWithAutosave(btn, busyLabel, start, what) {
   // the refusal toast itself.
   if (esLabs.requireNotActing && !esLabs.requireNotActing()) return;
   var originalLabel = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = busyLabel; }
+  if (btn) { btn.disabled = true; btn.textContent = busyLabel; btn.setAttribute('data-efl-label', originalLabel); }
   try {
     // Stripe Checkout is a full-page redirect, so all in-memory state
     // (videos, scrubbed frames, computed angles) gets cleared on return.
@@ -248,9 +248,20 @@ async function eflCheckoutWithAutosave(btn, busyLabel, start, what) {
       console.error(what + ' error:', e);
       alert('Could not start checkout: ' + (e && e.message ? e.message : e));
     }
-    if (btn) { btn.disabled = false; btn.textContent = originalLabel; }
+    if (btn) { btn.disabled = false; btn.textContent = originalLabel; btn.removeAttribute('data-efl-label'); }
   }
 }
+
+// Back from Stripe with the browser's Back button, the page can come from the back/forward
+// cache with the checkout button still disabled and saying "Opening checkout...": restore it.
+window.addEventListener('pageshow', function (e) {
+  if (!e.persisted) return;
+  document.querySelectorAll('[data-efl-label]').forEach(function (b) {
+    b.disabled = false;
+    b.textContent = b.getAttribute('data-efl-label');
+    b.removeAttribute('data-efl-label');
+  });
+});
 
 // The 90-day pass. trigger: the button pressed (the report's #paywall-cta-btn when omitted).
 function startPassCheckout(trigger) {

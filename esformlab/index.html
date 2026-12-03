@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/shared/site.css?v=20261028">
-<link rel="stylesheet" href="esformlab.css?v=20261202">
+<link rel="stylesheet" href="esformlab.css?v=20261203">
 </head>
 <body>
 
@@ -27,15 +27,31 @@
 <main id="main">
 <!-- Upload -->
 <div id="screen-upload">
+  <!-- The one-on-one session: its own card, above the do-it-yourself upload card -->
+  <section class="fs-card" aria-labelledby="fs-card-title">
+    <div class="fs-card-main">
+      <span class="fs-card-eyebrow">1-on-1 with a coach &middot; Video or in person</span>
+      <h2 class="fs-card-title" id="fs-card-title">Running Form Analysis Session</h2>
+      <p class="fs-card-body">Go through your running form one-on-one with a coach, over a video call or in person in Broomfield, CO.</p>
+      <ul class="fs-card-points">
+        <li>We watch your stride together and talk through what&rsquo;s behind each issue</li>
+        <li>You leave with cues and drills that fit your body</li>
+        <li>Have clips? Bring them. No clips yet? We&rsquo;ll help you film them</li>
+      </ul>
+    </div>
+    <div class="fs-card-buy">
+      <div class="fs-card-price">$150</div>
+      <div class="fs-card-price-sub">One-time &middot; no subscription</div>
+      <button type="button" class="esl-btn esl-btn--lg fs-card-btn" onclick="startFormSessionCheckout(this)">Book a session &rarr;</button>
+      <p class="fs-card-foot">After checkout we email you within one business day to pick a time.</p>
+    </div>
+  </section>
+
   <div class="upload-card">
 
     <div class="upload-head">
       <h1 class="upload-h1">Analyze your running form</h1>
       <p class="upload-sub">Upload a side and a back clip, plus a front clip if you can film one. The scan runs in your browser, and your videos stay on your device.</p>
-      <div class="fs-strip">
-        <p class="fs-strip-text"><strong>Rather go through it with a coach?</strong> Book a one-on-one Running Form Analysis Session, over a video call or in person in Broomfield, CO. $150, one-time.</p>
-        <button type="button" class="esl-btn esl-btn--sm esl-btn--outline fs-strip-btn" onclick="startFormSessionCheckout(this)">Book a session</button>
-      </div>
     </div>
 
     <!-- Mobile-only perf / accuracy notice. CSS hides this on desktop. -->
@@ -690,7 +706,7 @@
 <script src="frame-store.js?v=20261121"></script>
 <script src="report-render.js?v=20261121"></script>
 <script src="saved-analyses.js?v=20261121"></script>
-<script src="auth-paywall.js?v=20261202"></script>
+<script src="auth-paywall.js?v=20261203"></script>
 <script src="gait-data.js?v=20261121"></script>
 <script src="gait-engine.js?v=20261121"></script>
 

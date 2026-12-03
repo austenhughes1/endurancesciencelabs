@@ -304,14 +304,18 @@ siblings of `<main>` shown by adding class `open`.
 A footer with "Contact Endurance Science Labs" and "Report a bug" buttons and
 Privacy and Terms links is present on every screen (`index.html:632-636`).
 
-### 4.2 Upload screen (`#screen-upload`, `index.html:29-169`)
+### 4.2 Upload screen (`#screen-upload`, `index.html:29-193`)
 
 What the user sees, top to bottom:
 
+0. Above the upload card, its own card (`.fs-card`) sells the one-on-one Running Form
+   Analysis Session: "1-on-1 with a coach · Video or in person", what the session
+   covers, $150 one-time, and a teal "Book a session" button
+   (`startFormSessionCheckout`, section 4.9). After checkout we email within one
+   business day to pick a time.
 1. "Analyze your running form" and "Upload a side and a back clip, plus a front clip if
    you can film one. The scan runs in your browser, and your videos stay on your
-   device." Under it, a strip offers the one-on-one session: "Rather go through it with
-   a coach?" and a "Book a session" button (`startFormSessionCheckout`, section 4.9).
+   device."
 2. On viewports 700 px wide or less, a notice: "Works on your phone — desktop is a
    little more precise": the scan runs on the phone and the videos stay on it; each
    clip plays through once while its frames load, then the pose scan runs; phones keep
