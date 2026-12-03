@@ -280,7 +280,15 @@ siblings of `<main>` shown by adding class `open`.
    sessions; "Your videos stay on your device — pose detection runs in your browser.
    Only the PDF report sends the phase frames to our server, which does not keep them"),
    and a footer saying the full report and PDF unlock with a one-time 90-day pass,
-   plus "Not medical advice" (`index.html:708-723`).
+   plus "Not medical advice" (`index.html:708-723`). Beside the card (above it on
+   screens 820 px wide or less, without its bullets) the gate's aside
+   (`opts.aside` in `mountAuthGate`) offers the one-on-one session: "Rather go through
+   your form with a coach?", $150 one-time and a teal "Book a session" button. Signed
+   out, Book keeps the choice in `sessionStorage` (`eflBookSessionAt`) for this tab,
+   says "First, sign in or create your free account. Checkout for your session opens
+   right after." and moves focus to Continue with Google; the next sign-in within 30
+   minutes opens the session checkout (`bookSessionFromGate`,
+   `eflContinueSessionBooking`, auth-paywall.js).
 4. The nav is the shared site nav with four esFormLab extras (`index.html:680-696`): a
    pass chip ("Pass active · Full Access", "Pass active · until <date>" or "Pass
    active"), "My Sessions" (signed in only), "↩ New analysis" (only while a session

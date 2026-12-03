@@ -208,6 +208,7 @@ var esLabs = {
 var reloads = 0, alerts = [], captureCalls = 0, captureImpl = null;
 var localStore = new Map();
 var winListeners = {};
+var sessStore = new Map();
 function fireWindow(type, ev) { (winListeners[type] || []).forEach(function (fn) { fn(ev); }); }
 var ctx = {
   console: console, document: document, firebase: firebase, esLabs: esLabs, indexedDB: fakeIDB, structuredClone: structuredClone,
@@ -217,6 +218,7 @@ var ctx = {
   location: { search: '', href: 'https://example.test/esformlab/', origin: 'https://example.test', pathname: '/esformlab/', hash: '', reload: function () { reloads++; } },
   alert: function (m) { alerts.push(m); }, confirm: function () { return true; },
   addEventListener: function (t, fn) { (winListeners[t] = winListeners[t] || []).push(fn); },
+  sessionStorage: { getItem: function (k) { return sessStore.has(k) ? sessStore.get(k) : null; }, setItem: function (k, v) { sessStore.set(k, String(v)); }, removeItem: function (k) { sessStore.delete(k); } },
   // index.html globals the files read
   currentUser: null, savedAnalysesList: [], isViewingSaved: false, currentSavedId: null, phases: {}, lastIssues: null,
   IS_MOBILE_RUNNER: false,
@@ -760,6 +762,36 @@ async function checkoutChecks() {
   eq('back from checkout: the button is usable again', [sBtn.disabled, sBtn.textContent, sBtn.getAttribute('data-efl-label')], [false, 'Book a session', null]);
   document.querySelectorAll = qsa;
   held(); await pending;
+
+  // "Book a session" on the sign-in screen: signed out, sign in first, then checkout opens
+  esLabs.startFormSessionCheckout = function (o) { auth.calls.push(['session', o]); return Promise.resolve(); };
+  var gateHost = new FakeEl('esfl-gate');
+  var gateBtn = new FakeEl('gate-book'); gateBtn.textContent = 'Book a session';
+  var googleFocused = 0;
+  gateHost.querySelector('[data-eslabs-google]').focus = function () { googleFocused++; };
+  gateBtn.closest = function (sel) { return sel === '.eslabs-gate' ? gateHost : null; };
+  ctx.__gBtn = gateBtn;
+  run('currentUser = null;'); auth.calls = []; sessStore.clear();
+  await run('bookSessionFromGate(__gBtn)');
+  eq('gate Book, signed out: no checkout yet', sessionCalls().length, 0);
+  eq('gate Book, signed out: the choice is kept for this tab', sessStore.has('eflBookSessionAt'), true);
+  has('gate Book, signed out: says to sign in first', gateHost.querySelector('.efl-gs-note').textContent, 'sign in or create your free account');
+  eq('gate Book, signed out: focus moves to Continue with Google', googleFocused, 1);
+  run('currentUser = {uid: "u_test"};');
+  eq('after sign-in: the session checkout opens', run('eflContinueSessionBooking()'), true);
+  await new Promise(function (r) { setTimeout(r, 0); });
+  eq('after sign-in: one session checkout, back to ?session=paid', sessionCalls().map(function (c) { return c[1].successUrl; }), ['https://example.test/esformlab/?session=paid']);
+  eq('after sign-in: the choice is used once', [sessStore.has('eflBookSessionAt'), run('eflContinueSessionBooking()')], [false, false]);
+  auth.calls = [];
+  sessStore.set('eflBookSessionAt', String(Date.now() - 31 * 60 * 1000));
+  eq('a choice older than 30 minutes is dropped', [run('eflContinueSessionBooking()'), sessStore.has('eflBookSessionAt')], [false, false]);
+  sessStore.set('eflBookSessionAt', 'junk');
+  eq('a garbled choice is dropped', run('eflContinueSessionBooking()'), false);
+  eq('neither opens a checkout', sessionCalls().length, 0);
+  await run('bookSessionFromGate(__gBtn)');
+  await new Promise(function (r) { setTimeout(r, 0); });
+  eq('gate Book, already signed in: straight to checkout, nothing kept', [sessionCalls().length, sessStore.has('eflBookSessionAt')], [1, false]);
+  delete ctx.__gBtn; sessStore.clear();
   delete esLabs.startFormSessionCheckout; delete ctx.__sBtn;
   run('phases = ' + JSON.stringify(livePhases()) + ';');
 }

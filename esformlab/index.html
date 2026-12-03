@@ -7,8 +7,8 @@
 <title>esFormLab — Endurance Science Labs</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/shared/site.css?v=20261028">
-<link rel="stylesheet" href="esformlab.css?v=20261203">
+<link rel="stylesheet" href="/shared/site.css?v=20261203">
+<link rel="stylesheet" href="esformlab.css?v=2026120302">
 </head>
 <body>
 
@@ -694,7 +694,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
-<script src="/shared/site.js?v=20261202"></script>
+<script src="/shared/site.js?v=20261203"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
 
@@ -706,7 +706,7 @@
 <script src="frame-store.js?v=20261121"></script>
 <script src="report-render.js?v=20261121"></script>
 <script src="saved-analyses.js?v=20261121"></script>
-<script src="auth-paywall.js?v=20261203"></script>
+<script src="auth-paywall.js?v=2026120302"></script>
 <script src="gait-data.js?v=20261121"></script>
 <script src="gait-engine.js?v=20261121"></script>
 
@@ -756,6 +756,21 @@ var esflGate = esLabs.mountAuthGate('#esfl-gate', {
   ],
   microcopy: '<strong>Free to try</strong> · No card to start · 1-tap signup',
   emailDefault: 'signup',
+  // The one-on-one session beside the sign-in card (above it on phones). Signed out, Book
+  // asks for sign-in first, then checkout opens (bookSessionFromGate, auth-paywall.js).
+  aside: '<div class="efl-gs">'
+    + '<span class="fs-card-eyebrow">1-on-1 with a coach</span>'
+    + '<h2 class="efl-gs-title">Rather go through your form with a coach?</h2>'
+    + '<p class="efl-gs-body">Book a Running Form Analysis Session, over a video call or in person in Broomfield, CO.</p>'
+    + '<ul class="fs-card-points efl-gs-points">'
+    +   '<li>We watch your stride together and talk through what&rsquo;s behind each issue</li>'
+    +   '<li>You leave with cues and drills that fit your body</li>'
+    +   '<li>No clips yet? We&rsquo;ll help you film them</li>'
+    + '</ul>'
+    + '<div class="efl-gs-price">$150 <span>One-time &middot; no subscription</span></div>'
+    + '<button type="button" class="esl-btn esl-btn--lg efl-gs-btn" onclick="bookSessionFromGate(this)">Book a session &rarr;</button>'
+    + '<p class="efl-gs-note" role="status"></p>'
+    + '</div>',
   foot: 'The full running form report — every detected issue with coaching cues, plus the PDF with your bell-curve placement against the reference ranges — unlocks with a one-time 90-day pass. No subscription.'
     + '<div style="border-top:none;padding-top:8px;margin-top:10px"><strong style="color:var(--warn-ink)">&#9888; Not medical advice.</strong> esFormLab is provided for educational and informational purposes only. Consult a qualified healthcare professional before changing your training based on these results.</div>'
 });

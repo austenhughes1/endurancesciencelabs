@@ -1275,7 +1275,10 @@ function mountAuthGate(selectorOrEl, opts) {
 }
 
 function gateInnerHtml(opts, gid) {
-  return '<div class="eslabs-gate-card"><div class="eslabs-gate-body">' + gateBodyHtml(opts, gid) + '</div></div>'
+  var card = '<div class="eslabs-gate-card"><div class="eslabs-gate-body">' + gateBodyHtml(opts, gid) + '</div></div>';
+  // opts.aside: the page's own HTML (trusted, like foot) beside the card; above it on phones.
+  if (opts.aside) card = '<div class="eslabs-gate-row">' + card + '<aside class="eslabs-gate-aside">' + opts.aside + '</aside></div>';
+  return card
     + '<div class="eslabs-gate-pending" role="status"><span class="esl-spin" aria-hidden="true"></span>'
     + '<span class="esl-sr-only">Checking sign-in…</span></div>';
 }

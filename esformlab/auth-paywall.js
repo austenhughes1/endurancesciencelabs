@@ -113,6 +113,7 @@ esLabs.onAuthChange(async function (user) {
     await loadAnalysesList();
     loadUserProfile(user.uid);
     maybeResumeAfterCheckout();
+    eflContinueSessionBooking();
   } else {
     savedAnalysesList = [];
   }
@@ -284,6 +285,31 @@ function startFormSessionCheckout(trigger) {
       cancelUrl: window.location.href
     });
   }, 'startFormSessionCheckout');
+}
+
+// "Book a session" on the sign-in screen. Signed out, the choice is kept for this tab and the
+// visitor is pointed to the sign-in card; once they sign in (Google or email, popup or
+// redirect), eflContinueSessionBooking opens the session checkout.
+var EFL_BOOK_KEY = 'eflBookSessionAt';
+var EFL_BOOK_TTL_MS = 30 * 60 * 1000;
+function bookSessionFromGate(btn) {
+  if (currentUser) return startFormSessionCheckout(document.querySelector('.fs-card-btn') || btn);
+  try { sessionStorage.setItem(EFL_BOOK_KEY, String(Date.now())); } catch (e) {}
+  var host = btn && btn.closest ? btn.closest('.eslabs-gate') : null;
+  var note = host ? host.querySelector('.efl-gs-note') : null;
+  if (note) note.textContent = 'First, sign in or create your free account. Checkout for your session opens right after.';
+  var google = host ? host.querySelector('[data-eslabs-google]') : null;
+  if (google && google.focus) google.focus();
+}
+// After sign-in: open the session checkout if Book was pressed on the sign-in screen in this
+// tab within the last 30 minutes. The choice is used once. Returns true when it started.
+function eflContinueSessionBooking() {
+  var at = null;
+  try { at = sessionStorage.getItem(EFL_BOOK_KEY); sessionStorage.removeItem(EFL_BOOK_KEY); } catch (e) {}
+  var age = Date.now() - Number(at);
+  if (!at || !(age >= 0 && age <= EFL_BOOK_TTL_MS)) return false;
+  startFormSessionCheckout(document.querySelector('.fs-card-btn'));
+  return true;
 }
 
 // Returns the id of the saved session to reopen after checkout, or null. A saved session
