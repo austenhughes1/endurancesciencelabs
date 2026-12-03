@@ -14,6 +14,8 @@
 //  functions/esformlab-report-data.test.js keeps in step with it.
 // ════════════════════════════════════════════════════════════════
 
+const fs = require("fs");
+const path = require("path");
 const { jsPDF } = require("jspdf");
 
 const {
@@ -59,6 +61,10 @@ const PDF_COLORS = {
   band: [220, 236, 234],       // reference band under the curve
   curveFill: [238, 241, 245],
   curveStroke: [150, 160, 178],
+  // The masthead band is the site's dark nav (dark-theme tokens).
+  brandBand: [13, 16, 32],     // --panel dark
+  brandCyan: [0, 229, 200],    // --cyan
+  brandMuted: [133, 141, 174], // --muted2 dark
 };
 
 // ────────────────────────────────────────────────────────────────
@@ -214,23 +220,85 @@ function pdfCallout(doc, opts, y, margins) {
 //  Low-level page drawing helpers.
 // ────────────────────────────────────────────────────────────────
 
-// Brand masthead at the top of page 1 (both PDFs). Returns the new y.
-function pdfDrawMasthead(doc, y, margins) {
+// The esFormLab logo, read once from functions/assets (print-sized copies
+// of images/formlab_logo*_clean.png). null if a file is missing, and the
+// header then sets the name in type instead. `aspect` is width / height,
+// from the PNG's IHDR.
+let logoCache = null;
+function pdfLogos() {
+  if (logoCache) return logoCache;
+  const read = (f) => {
+    try {
+      const buf = fs.readFileSync(path.join(__dirname, "assets", f));
+      return { data: new Uint8Array(buf), aspect: buf.readUInt32BE(16) / buf.readUInt32BE(20) };
+    } catch (e) { return null; }
+  };
+  logoCache = { white: read("formlab-logo-white.png"), ink: read("formlab-logo.png") };
+  return logoCache;
+}
+
+// Letter-spaced caps, like the site's .esl-eyebrow. Returns the text width.
+function pdfSpacedWidth(doc, text, cs) {
+  return doc.getTextWidth(text) + cs * Math.max(0, text.length - 1);
+}
+
+// Page 1 masthead (both PDFs): a full-width dark band like the site's nav,
+// with the white logo on the left, the report kind as a cyan eyebrow pill on
+// the right over the site address, and a cyan rule along its foot.
+// `label` is the report kind, e.g. "Running form report". Returns the new y.
+function pdfDrawMasthead(doc, y, margins, label) {
   const C = PDF_COLORS;
-  doc.setFillColor(...C.accent);
-  doc.roundedRect(margins.left, y, 16, 16, 3, 3, "F");
-  pdfSetText(doc, 10, "bold", C.white);
-  doc.text("ESLabs", margins.left + 8, y + 10, { align: "center" });
-  pdfSetText(doc, 14, "bold", C.text);
-  doc.text("Endurance Science Labs", margins.left + 20, y + 7);
-  pdfSetText(doc, 11, "bold", C.accent);
-  doc.text("esFormLab", margins.left + 20, y + 13.5);
-  y += 22;
-  doc.setDrawColor(...C.accent);
-  doc.setLineWidth(0.5);
-  doc.line(margins.left, y, PAGE_W - margins.right, y);
+  const bandH = 34;
+  doc.setFillColor(...C.brandBand);
+  doc.rect(0, 0, PAGE_W, bandH, "F");
+  doc.setFillColor(...C.brandCyan);
+  doc.rect(0, bandH, PAGE_W, 0.9, "F");
+
+  const logoH = 13.5;
+  const logo = pdfLogos().white;
+  if (logo) {
+    doc.addImage(logo.data, "PNG", margins.left, (bandH - logoH) / 2, logoH * logo.aspect, logoH, "esl-logo-white", "SLOW");
+  } else {
+    pdfSetText(doc, 20, "bold", C.white);
+    doc.text("esFormLab", margins.left, bandH / 2 + 2.5);
+  }
+
+  const right = PAGE_W - margins.right;
+  const kind = String(label || "Running form report").toUpperCase();
+  const cs = 0.45;
+  pdfSetText(doc, 7.5, "bold", C.brandCyan);
+  const tw = pdfSpacedWidth(doc, kind, cs);
+  const pillH = 6.2, padX = 3.4, pillW = tw + padX * 2, pillY = 10.4;
+  doc.setDrawColor(...C.brandCyan);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(right - pillW, pillY, pillW, pillH, pillH / 2, pillH / 2, "S");
+  doc.text(kind, right - pillW + padX, pillY + 4.2, { charSpace: cs });
+
+  pdfSetText(doc, 8.5, "bold", C.white);
+  doc.text("Endurance Science Labs", right, pillY + 12, { align: "right" });
+  pdfSetText(doc, 8, "normal", C.brandMuted);
+  doc.text("endurancesciencelabs.com", right, pillY + 16.2, { align: "right" });
+
   doc.setFont("helvetica", "normal");
-  return y + 10;
+  return Math.max(y, bandH + 15);
+}
+
+// Pages 2 on: a slim running head, the logo at left and the report kind at
+// right over a hairline, kept inside the top margin.
+function pdfDrawRunningHead(doc, margins, label) {
+  const C = PDF_COLORS;
+  const logo = pdfLogos().ink;
+  const h = 4.6;
+  if (logo) doc.addImage(logo.data, "PNG", margins.left, 5.2, h * logo.aspect, h, "esl-logo-ink", "SLOW");
+  else { pdfSetText(doc, 9, "bold", C.text); doc.text("esFormLab", margins.left, 9); }
+  pdfSetText(doc, 7, "bold", C.muted);
+  const kind = String(label || "Running form report").toUpperCase();
+  const cs = 0.4;
+  doc.text(kind, PAGE_W - margins.right - pdfSpacedWidth(doc, kind, cs), 8.9, { charSpace: cs });
+  doc.setDrawColor(...C.ruleStrong);
+  doc.setLineWidth(0.25);
+  doc.line(margins.left, 11.8, PAGE_W - margins.right, 11.8);
+  doc.setFont("helvetica", "normal");
 }
 
 // Footer rule + brand line. "Page X of N" is drawn once, at the end, by
@@ -251,10 +319,13 @@ function pdfDrawFooter(doc, margins) {
   doc.setLineWidth(lw);
 }
 
-function pdfDrawPageNumbers(doc, margins) {
+// Drawn once at the end: "Page X of N" on every page and, when `label` is
+// given, the running head on every page after the first.
+function pdfDrawPageNumbers(doc, margins, label) {
   const total = doc.internal.getNumberOfPages();
   for (let p = 1; p <= total; p++) {
     doc.setPage(p);
+    if (label && p > 1) pdfDrawRunningHead(doc, margins, label);
     pdfSetText(doc, 8, "normal", PDF_COLORS.muted);
     doc.text("Page " + p + " of " + total, PAGE_W - margins.right, PAGE_H - 8, { align: "right" });
   }
@@ -513,16 +584,11 @@ function renderReport(input) {
   // ====== PAGE 1: Cover ======
 
   pdfDrawFooter(doc, margins);
-  y = pdfDrawMasthead(doc, y, margins);
+  y = pdfDrawMasthead(doc, y, margins, "Running form report");
 
   const cleanName = (s) => (typeof s === "string" ? s.trim() : "");
   const sName = cleanName(sessionName);
   const title = sName || cleanName(athleteName) || "Running form report";
-  if (sName) {
-    pdfSetText(doc, 10, "bold", C.accent);
-    doc.text("RUNNING FORM REPORT", margins.left, y);
-    y += 8;
-  }
   pdfSetText(doc, 20, "bold", C.text);
   const titleLines = pdfFitLines(doc, title, contentW, 2);
   titleLines.forEach((line, i) => doc.text(line, margins.left, y + i * 8.5));
@@ -1100,7 +1166,7 @@ function renderReport(input) {
     });
   });
 
-  pdfDrawPageNumbers(doc, margins);
+  pdfDrawPageNumbers(doc, margins, "Running form report");
   return Buffer.from(doc.output("arraybuffer"));
 }
 

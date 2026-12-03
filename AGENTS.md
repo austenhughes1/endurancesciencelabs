@@ -107,7 +107,7 @@ checks, in that order; the two event-report suites added that day run 88
 (functions) and 54 (esformlab) and sit after form-session and after page-flows. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
-esformlab-report-data 127).
+esformlab-report-data 130).
 
 ## Conventions
 

@@ -82,7 +82,7 @@ function renderComparisonReport(input) {
 
   // ====== PAGE 1: Cover + Issue Comparison ======
 
-  y = pdfDrawMasthead(doc, y, margins);
+  y = pdfDrawMasthead(doc, y, margins, "Session comparison");
 
   pdfSetText(doc, 20, "bold", C.text);
   doc.text("Session comparison report", margins.left, y);
@@ -297,7 +297,7 @@ function renderComparisonReport(input) {
     pointsBackTo: "issue comparison is",
   });
 
-  pdfDrawPageNumbers(doc, margins);
+  pdfDrawPageNumbers(doc, margins, "Session comparison");
   return Buffer.from(doc.output("arraybuffer"));
 }
 

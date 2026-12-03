@@ -353,12 +353,21 @@ function pdfChecks() {
   ok("pdf: side tag never says only when the other arm was not measured", t.indexOf("Left arm only") < 0 && t.indexOf("Left arm \xb7 right not measured") >= 0);
   t = text(renderReport(Object.assign({}, base, { phases: "x", lastIssues: { hipDrop: { detected: "yes", severity: { a: 1 }, sideSev: "<img>" }, torsoPosition: { detected: true, severity: "mild", cueKey: "constructor" } } })));
   ok("pdf: hostile payload renders", t.length > 1000);
+  // The header: the logo (white on the band, ink in the running heads) is embedded
+  // once however many pages there are, two images and their alpha masks; every page
+  // names the report kind.
+  const count = (s, needle) => s.split(needle).length - 1;
+  const pages = (t.match(/\/Type \/Page\b(?!s)/g) || []).length;
+  ok("pdf header: two logos, each embedded once", count(t, "/Subtype /Image") === 4 && count(t, "/SMask ") === 2);
+  ok("pdf header: report kind on every page", pages > 1 && count(t, "(RUNNING FORM REPORT)") === pages);
   // Comparison: Mild vs a session that could not measure hip drop.
   const dA = { name: "Track", date: "2026-10-01", sex: "female", issues: { hipDrop: { detected: true, severity: "mild" } }, phases: { mid_back_l: { frontBackMetrics: { hipDropDeg: 9 } } } };
   const dB = { name: "Tread", date: "2026-11-01", sex: "female", issues: { hipDrop: { detected: false } }, phases: { mid: { metrics: { trunk: 9 }, sideView: false } } };
   t = text(renderComparisonReport({ dA, dB, liveRanges: {}, generatedISO: "2026-11-21" }));
   ok("comparison pdf: unmeasured session reads Not measured", t.indexOf("(Not measured)") >= 0);
   ok("comparison pdf: no Improved from an unmeasured check", t.indexOf("(Improved)") < 0);
+  ok("comparison pdf header: logos embedded once, kind on every page", count(t, "/Subtype /Image") === 4
+    && count(t, "(SESSION COMPARISON)") === (t.match(/\/Type \/Page\b(?!s)/g) || []).length);
   const hostile = { name: { a: 1 }, issues: "x", phases: { mid: { metrics: { trunk: "9", plantKnee: {} } } } };
   ok("comparison pdf: hostile docs render", text(renderComparisonReport({ dA: hostile, dB: hostile, liveRanges: {} })).length > 1000);
 }
