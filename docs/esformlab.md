@@ -170,7 +170,7 @@ global scope.
 | `esformlab/report-render.js` | 544 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip), and the rule for which checks were measured (`eflIssueMeasured`, shared with Compare and the server). |
 | `esformlab/saved-analyses.js` | 1016 | Save and its document builder, the saved-document clean-up (`eflSanitizeSavedDoc`), My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, the local frame snapshots (IndexedDB), `startNewSession`. |
 | `esformlab/auth-paywall.js` | 328 | Paywall blur, pass chip, checkout with autosave and resume, the reload on a change of user and the snapshot clean-up at load, sign-in UI toggles, fetch of the live reference ranges, profile gender preselect. |
-| `esformlab/event-report.js` | 309 | Admin only: the event card in the save section and the runner's sign-in dialog (section 12.4). Loaded after `gait-engine.js`. |
+| `esformlab/event-report.js` | 232 | Admin only: the event card in the save section and the runner's email dialog (section 12.4). Loaded after `gait-engine.js`. |
 | `esformlab/esformlab.css` | 1326 | Page styles. Colours and shared components come from `shared/site.css`. |
 | `esformlab/v2/` | | The v2 detection: `gait-events.js` (phase picking from tracked poses), `pose-v2.js` (runner tracking and stateless posing), `scan-v2.js` (replaces `autoScanAll`, proxies the detector, relabels poses, hands hints to the metrics), `build-page.js` (keeps the v2 script tags in `index.html` current and checks the page still fits v2), each with a node suite. See `esformlab/v2/README.md`. |
 | `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video; the codec probe on made-up MP4 / MOV bytes; a refused clip's media error), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files). They run the page scripts in a node `vm` with a fake document. |
@@ -2614,7 +2614,7 @@ Try again."
 ### 11.3 Cloud Functions called
 
 `generateFormReport` and `generateComparisonReport`, both callable, region
-`us-central1`; for the admin, `sendEventReport` (12.4). Checkout goes through `esLabs.startPassCheckout` in `shared/site.js`.
+`us-central1`; for the admin, `sendEventReport`, and from the sign-in screen, `accountSetup` (12.4). Checkout goes through `esLabs.startPassCheckout` in `shared/site.js`.
 
 ---
 
@@ -2690,48 +2690,80 @@ on the real account. Without one of those the admin sees the paywall, whose blur
 (`pointer-events: none`, `esformlab.css:59-62`) also covers the report's two PDF
 buttons; the comparison PDF button is outside it and the server accepts the call.
 
-### 12.4 Event reports (`event-report.js`, `sendEventReport`)
+### 12.4 Event reports (`event-report.js`, `sendEventReport`, `accountSetup`)
 
 For form analysis at events: the coach analyses a runner on their own device and
-hands the report over. After Complete analysis, the save section shows a card,
-"Event: send this report to the runner", to the real admin only (never while acting
-as someone; `eflEventUpdateCard`). It has an optional event name, kept in
-`localStorage.eflEventName` for the next runner, and a Send to runner button.
+hands the report over. Nobody signs in on the coach's device: the runner gives only
+their email.
 
-The button opens a dialog written for the runner: an optional name for the report,
-Continue with Google, or email and password (create an account, or sign in to an
-existing one). The runner signs in through a second Firebase app named `esl-event`
-with persistence `NONE`, so the admin's own sign-in is untouched and nothing of the
-runner's is kept in browser storage. Google always shows the account chooser
-(`prompt: select_account`), so the previous runner's Google account is never reused
-without a choice. Google itself may still remember the account in the browser; the
-dialog says so.
+After Complete analysis, the save section shows a card, "Event: send this report to
+the runner", to the real admin only (never while acting as someone;
+`eflEventUpdateCard`). It has an optional event name, kept in
+`localStorage.eflEventName` for the next runner, and a Send to runner button. The
+button opens a dialog written for the runner: an optional name for the report, the
+email, and the email again (they must match: a typo would send someone's report to a
+stranger). The fields are cleared when the dialog closes.
 
-Once signed in, the page captures the phase images (as for the PDF) and calls
-`sendEventReport` with the admin's auth, sending the runner's ID token, the runner
-name, the event name, the save form's date, the PDF phases (`eflPhasePayload`), the
-saved phases (`eflBuildSavedPhases`), the issues, `noFront` and the images. The
-server (`functions/index.js`, helpers in `functions/event-report.js`):
+The page captures the phase images (as for the PDF) and calls `sendEventReport`
+with the admin's auth, sending the email, the runner name, the event name, the save
+form's date, the PDF phases (`eflPhasePayload`), the saved phases
+(`eflBuildSavedPhases`), the issues, `noFront` and the images. The server
+(`functions/index.js`, helpers in `functions/event-report.js`):
 
-1. refuses anyone but `ADMIN_UID`, a token that does not verify, the admin's own
-   account, an account without an email, and a sign-in older than 15 minutes;
-2. renders the PDF titled with the runner's name (typed, else their Google name);
-3. creates `users/{runnerUid}` if missing (the coaching page's first-sign-in fields
-   plus `signupSource: 'esformlab-event'` and `signupEvent`), which also runs
-   `onUserSignup`; an existing doc is left as it is. A new email-and-password
-   account gets the typed name in Auth;
-4. saves the session to `users/{runnerUid}/analyses`, named after the event (else
+1. refuses anyone but `ADMIN_UID` and anything that is not one plain email address;
+2. renders the PDF titled with the typed name (untitled without one), before
+   writing anything;
+3. finds the Firebase Auth account for the email, or creates one with only the
+   email (unverified, the typed name if any): no password and no Google link, so
+   nobody can sign in to it until it is set up. The admin's own account and a
+   disabled account are refused;
+4. creates `users/{uid}` if missing (the coaching page's first-sign-in fields plus
+   `signupSource: 'esformlab-event'` and `signupEvent`), which also runs
+   `onUserSignup`; an existing doc is left as it is;
+5. saves the session to `users/{uid}/analyses`, named after the event (else
    "Running form analysis"), cleaned with `cleanSavedPhases` / `cleanIssues`, with
    `source: 'event'`;
-5. emails the runner the PDF over the form-session SMTP mailbox (`SMTP_*` in
-   `functions/.env`).
+6. emails the PDF over the form-session SMTP mailbox (`SMTP_*` in
+   `functions/.env`). While the account has no sign-in ("pending":
+   `providerData` empty) the email has a "Set up your account" link to
+   `/esformlab/?setup=1&email=…`; a set-up account's email says to sign in.
 
-It returns `{ email, name, newAccount, analysisId, emailed }`, plus the PDF when
-`emailed` is not `sent` (`failed` or `not_configured`), so the dialog can offer
-Download the PDF. The page signs the runner out as soon as the server answers, and
-again when the dialog closes. On an error the runner stays signed in so Try again
-can resend; closing the dialog signs them out. The runner's account gets no pass:
-on the site their report is behind the paywall like any account's.
+It returns `{ email, name, newAccount, pending, analysisId, emailed }`, plus the PDF
+when `emailed` is not `sent` (`failed` or `not_configured`), so the dialog can offer
+Download the PDF. On an error the form stays filled and Try again resends. The
+account gets no pass: on the site the report is behind the paywall like any
+account's.
+
+**Setting up the account** happens on the shared sign-in screen (`shared/site.js`,
+so on every page with a gate). Its setup panel says the analysis is saved to an
+account for that email with no password yet, and offers Continue with Google (with
+the email as Google's login hint) or "Email me a link to set a password". It opens:
+
+- from the report email's link: the gate reads `setup` and `email` from the URL,
+  removes them from the address bar, and asks `accountSetup` whether the account is
+  pending; if not (already set up, or unknown) it opens the email form in Sign in
+  mode with the email filled in;
+- after a failed email sign-in (`wrong-password` / `invalid-credential`) or a
+  sign-up refused with `email-already-in-use`: the gate asks `accountSetup` before
+  showing the usual message, and shows the panel instead when the account is
+  pending.
+
+`accountSetup` (callable, no sign-in; the gate calls it with `fetch`, so pages without
+the Functions SDK can use it) returns `{ setup: true }` only for a pending account and
+`{ setup: false }` for anything else, unknown emails included. With `send: true` it
+also emails a Firebase password link for a pending account (continue URL
+`/esformlab/`; the link works for one hour), at most one a minute per account
+(`users/{uid}.setupLinkSentAt`). When it could not send (`failed`,
+`not_configured`), the page sends Firebase's own password-reset email instead.
+
+Checked in the Auth emulator (not in production): an account with only an email
+refuses password sign-in with `INVALID_PASSWORD` and sign-up with `EMAIL_EXISTS`; a
+Google sign-in for that email, Gmail or not, lands on the same account (same uid)
+and adds Google to it; a password link sets a password on it. Production can be
+stricter for non-Gmail addresses (`account-exists-with-different-credential`); the
+panel then points to the password link. The question the panel answers ("is this
+email's account waiting to be set up?") can be asked by anyone, so it tells them
+that the email got an event report; it says nothing about any other account.
 
 ---
 

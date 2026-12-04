@@ -154,8 +154,10 @@ var gateInstances = [];   // every mounted auth gate (incl. the shared sign-in d
 var gateSeq = 0;
 
 // ── Sign-in API ──────────────────────────────────────────────────
-function signInGoogle() {
-  return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
+function signInGoogle(loginHint) {
+  var provider = new firebase.auth.GoogleAuthProvider();
+  if (loginHint) provider.setCustomParameters({ login_hint: loginHint });
+  return auth.signInWithPopup(provider)
     .catch(function (e) {
       if (e && e.code === 'auth/popup-closed-by-user') return;
       throw e;
@@ -1283,6 +1285,9 @@ function gateInnerHtml(opts, gid) {
     + '<span class="esl-sr-only">Checking sign-in…</span></div>';
 }
 
+// Google's "G", for every Continue with Google button.
+var GOOGLE_G_SVG = '<svg viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"/></svg>';
+
 function gateBodyHtml(opts, gid) {
   gid = gid || 'eslabs-gate';
   var logo = opts.logo || '/images/generic_logo_white_clean.png';
@@ -1314,8 +1319,9 @@ function gateBodyHtml(opts, gid) {
     + '<h2 class="eslabs-gate-title" id="' + gid + '-title" data-eslabs-title>' + escapeHtml(headline) + '</h2>'
     + '<p class="eslabs-gate-sub" data-eslabs-sub' + (sub ? '' : ' hidden') + '>' + escapeHtml(sub) + '</p>'
     + (bulletsHtml ? '<div class="eslabs-gate-bullets">' + bulletsHtml + '</div>' : '')
+    + '<div class="eslabs-gate-setup" data-eslabs-setup hidden></div>'
     + '<button type="button" class="eslabs-gate-google-btn" data-eslabs-google aria-label="Continue with Google">'
-    + '  <svg viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"/></svg>'
+    + '  ' + GOOGLE_G_SVG
     + '  Continue with Google'
     + '</button>'
     + '<div class="eslabs-gate-microcopy">' + microcopy + '</div>'
@@ -1429,6 +1435,8 @@ function wireGate(host, opts) {
 
   var forgot = host.querySelector('[data-eslabs-forgot]');
   if (forgot) forgot.addEventListener('click', function () { doPasswordReset(host); });
+
+  handleSetupLink(host);
 }
 
 function copyPageLink(btn) {
@@ -1549,38 +1557,200 @@ function submitEmailAuth(host) {
   p.then(function () {
     resetEmailForm(host, true);
   }).catch(function (e) {
-    host._eslBusy = false;
-    submit.disabled = false;
-    submit.textContent = origLabel;
-    var code = e && e.code;
-    if (code === 'auth/email-already-in-use') {
-      showGateError(host, 'An account already exists with that email.', false, {
-        label: 'Sign in instead',
-        fn: function () {
-          setEmailMode(host, 'signin');
-          emailEl.removeAttribute('aria-invalid');
-          pwEl.focus();
-        }
-      });
-      markInvalid(emailEl);
-      return;
+    // An account made for this email at an event has no password yet:
+    // offer to set it up instead of "wrong password" / "already exists".
+    var c = e && e.code;
+    var maybeSetup = c === 'auth/wrong-password' || c === 'auth/invalid-credential'
+      || c === 'auth/invalid-login-credentials' || c === 'auth/email-already-in-use';
+    return (maybeSetup ? accountSetupCall(email, false) : Promise.resolve({ setup: false })).then(function (r) {
+      if (r && r.setup) {
+        resetEmailForm(host, false);
+        showSetupPanel(host, email);
+        return;
+      }
+      emailAuthFailed(host, e, emailEl, pwEl, submit, origLabel);
+    });
+  });
+}
+
+// The usual messages for a failed email sign-in or sign-up.
+function emailAuthFailed(host, e, emailEl, pwEl, submit, origLabel) {
+  host._eslBusy = false;
+  submit.disabled = false;
+  submit.textContent = origLabel;
+  var code = e && e.code;
+  if (code === 'auth/email-already-in-use') {
+    showGateError(host, 'An account already exists with that email.', false, {
+      label: 'Sign in instead',
+      fn: function () {
+        setEmailMode(host, 'signin');
+        emailEl.removeAttribute('aria-invalid');
+        pwEl.focus();
+      }
+    });
+    markInvalid(emailEl);
+    return;
+  }
+  if (code === 'auth/user-not-found') {
+    showGateError(host, 'No account with that email.', false, {
+      label: 'Create an account instead',
+      fn: function () {
+        setEmailMode(host, 'signup');
+        emailEl.removeAttribute('aria-invalid');
+        pwEl.focus();
+      }
+    });
+    markInvalid(emailEl);
+    return;
+  }
+  showGateError(host, friendlyAuthError(e));
+  if (code === 'auth/invalid-email') markInvalid(emailEl);
+  else if (code === 'auth/wrong-password' || code === 'auth/invalid-credential'
+      || code === 'auth/invalid-login-credentials' || code === 'auth/weak-password') markInvalid(pwEl);
+}
+
+// ── Accounts waiting to be set up ────────────────────────────────
+// At events the admin sends a runner their esFormLab report by email
+// (functions/index.js sendEventReport), which makes an account for that
+// email with no password and no Google link. accountSetup (a callable,
+// called with fetch so pages without the Functions SDK can use it) says
+// whether an email's account is one of those, and emails a password
+// link for it. The report email links here with ?setup=1&email=.
+var ACCOUNT_SETUP_URL = 'https://us-central1-' + FIREBASE_CONFIG.projectId + '.cloudfunctions.net/accountSetup';
+// -> Promise<{ setup, sent? }>; { setup: false } on any failure, so a
+// sign-in error falls back to the usual message.
+function accountSetupCall(email, send) {
+  if (typeof fetch !== 'function') return Promise.resolve({ setup: false });
+  var req = fetch(ACCOUNT_SETUP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: { email: String(email || '').trim(), send: !!send } })
+  }).then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) { return (j && j.result) || { setup: false }; })
+    .catch(function () { return { setup: false }; });
+  var timeout = new Promise(function (res) { setTimeout(function () { res({ setup: false, timedOut: true }); }, send ? 20000 : 6000); });
+  return Promise.race([req, timeout]);
+}
+
+function setupMsg(host, text, kind) {
+  var m = host.querySelector('[data-eslabs-setup-msg]');
+  if (!m) return;
+  m.textContent = text || '';
+  m.className = 'eslabs-gate-setup-msg' + (kind ? ' is-' + kind : '');
+}
+
+function hideSetupPanel(host) {
+  var p = host.querySelector('[data-eslabs-setup]');
+  if (p) { p.hidden = true; p.innerHTML = ''; }
+  var card = host.querySelector('.eslabs-gate-card') || host;
+  card.classList.remove('is-setup');
+}
+
+// The panel: Continue with Google (Firebase puts it on the same account) or
+// email a link to set a password. Hides the rest of the gate until "Use a
+// different email".
+function showSetupPanel(host, email) {
+  var p = host.querySelector('[data-eslabs-setup]');
+  if (!p) return;
+  clearGateError(host);
+  p.innerHTML = '<p class="eslabs-gate-setup-title">Finish setting up your account</p>'
+    + '<p>Your running form analysis is saved to an account for <strong>' + escapeHtml(email) + '</strong>. '
+    + 'It has no password yet. Choose how you’ll sign in:</p>'
+    + (host._eslNoGoogle ? '' : '<button type="button" class="eslabs-gate-google-btn" data-eslabs-setup-google>' + GOOGLE_G_SVG + ' Continue with Google</button>'
+      + '<p class="eslabs-gate-setup-hint">Choose the Google account for ' + escapeHtml(email) + '.</p>')
+    + '<button type="button" class="esl-btn esl-btn--outline esl-btn--block" data-eslabs-setup-link>Email me a link to set a password</button>'
+    + '<p class="eslabs-gate-setup-msg" role="status" data-eslabs-setup-msg></p>'
+    + '<button type="button" class="eslabs-gate-setup-other" data-eslabs-setup-other>Use a different email</button>';
+  p.hidden = false;
+  var card = host.querySelector('.eslabs-gate-card') || host;
+  card.classList.add('is-setup');
+
+  var g = p.querySelector('[data-eslabs-setup-google]');
+  if (g) g.addEventListener('click', function () {
+    g.disabled = true;
+    setupMsg(host, '');
+    signInGoogle(email).catch(function (e) {
+      var code = e && e.code;
+      if (code === 'auth/account-exists-with-different-credential') {
+        setupMsg(host, 'Google can’t be added to this account yet. Use the email link to set a password instead.', 'err');
+      } else {
+        setupMsg(host, friendlyAuthError(e), 'err');
+      }
+    }).then(function () { g.disabled = false; });
+  });
+  var l = p.querySelector('[data-eslabs-setup-link]');
+  l.addEventListener('click', function () {
+    l.disabled = true;
+    setupMsg(host, 'Sending…');
+    accountSetupCall(email, true).then(function (r) {
+      if (r && r.setup === false && !r.timedOut) {
+        // Set up meanwhile (or no such account): the normal sign-in.
+        hideSetupPanel(host);
+        openEmailSignIn(host, email);
+        showGateError(host, 'This account is already set up. Sign in with your password, or use Google.', true);
+        return;
+      }
+      if (r && r.sent === 'sent') return 'sent';
+      if (r && r.sent === 'throttled') return 'throttled';
+      // Our mailbox couldn't send it: Firebase's own reset email does the same job.
+      return sendPasswordReset(email).then(function () { return 'sent'; });
+    }).then(function (how) {
+      l.disabled = false;
+      if (how === 'sent') setupMsg(host, 'Check your inbox (and spam folder): we sent a link to ' + email + '. It works for one hour.', 'ok');
+      else if (how === 'throttled') setupMsg(host, 'We just sent you a link. Check your inbox and spam folder; you can ask again in a minute.', 'ok');
+    }).catch(function (e) {
+      l.disabled = false;
+      setupMsg(host, friendlyAuthError(e), 'err');
+    });
+  });
+  p.querySelector('[data-eslabs-setup-other]').addEventListener('click', function () {
+    hideSetupPanel(host);
+    openEmailSignIn(host, '');
+  });
+  try { (g || l).focus(); } catch (e) {}
+}
+
+// Opens the email form in Sign in mode, with this email filled in.
+function openEmailSignIn(host, email) {
+  var form = host.querySelector('[data-eslabs-email-form]');
+  var toggle = host.querySelector('[data-eslabs-email-toggle]');
+  if (form && !form.classList.contains('open')) {
+    form.classList.add('open');
+    if (toggle) {
+      toggle.classList.add('open');
+      toggle.setAttribute('aria-expanded', 'true');
+      var lab = host.querySelector('[data-eslabs-email-toggle-label]');
+      if (lab) lab.textContent = 'Hide email form';
     }
-    if (code === 'auth/user-not-found') {
-      showGateError(host, 'No account with that email.', false, {
-        label: 'Create an account instead',
-        fn: function () {
-          setEmailMode(host, 'signup');
-          emailEl.removeAttribute('aria-invalid');
-          pwEl.focus();
-        }
-      });
-      markInvalid(emailEl);
-      return;
-    }
-    showGateError(host, friendlyAuthError(e));
-    if (code === 'auth/invalid-email') markInvalid(emailEl);
-    else if (code === 'auth/wrong-password' || code === 'auth/invalid-credential'
-        || code === 'auth/invalid-login-credentials' || code === 'auth/weak-password') markInvalid(pwEl);
+  }
+  setEmailMode(host, 'signin');
+  var e = host.querySelector('[data-eslabs-email]');
+  if (e) e.value = email || '';
+  var focusEl = email ? host.querySelector('[data-eslabs-password]') : e;
+  try { if (focusEl) focusEl.focus(); } catch (err) {}
+}
+
+// The report email's link: ?setup=1&email=… opens the panel (or, for an
+// account already set up, the sign-in form with the email filled in).
+// Handled once per page load, by the first gate wired.
+var setupLinkHandled = false;
+function handleSetupLink(host) {
+  if (setupLinkHandled) return;
+  var params;
+  try { params = new URLSearchParams(window.location.search); } catch (e) { return; }
+  if (params.get('setup') !== '1') return;
+  setupLinkHandled = true;
+  var email = String(params.get('email') || '').trim().toLowerCase();
+  // Keep the address out of the address bar from here on.
+  try {
+    params.delete('setup'); params.delete('email');
+    var q = params.toString();
+    history.replaceState(history.state, '', window.location.pathname + (q ? '?' + q : '') + window.location.hash);
+  } catch (e) {}
+  if (!/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(email)) return;
+  accountSetupCall(email, false).then(function (r) {
+    if (r && r.setup) showSetupPanel(host, email);
+    else openEmailSignIn(host, email);
   });
 }
 

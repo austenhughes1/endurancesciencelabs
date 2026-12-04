@@ -764,6 +764,32 @@ html[data-theme="light"] .eslabs-gate-google-btn { box-shadow: 0 0 0 1px var(--b
 .eslabs-gate-notice-title { margin: 0 0 4px; font: 700 13px/1.4 var(--ui); color: var(--accent-ink); }
 .eslabs-gate-notice p { margin: 0 0 8px; }
 
+/* Account waiting to be set up (an event report's account: no password, no
+   Google yet). While the panel shows, the gate's own sign-in controls hide. */
+.eslabs-gate-setup {
+  display: flex; flex-direction: column; gap: 10px;
+  margin: 0 0 12px; padding: 14px 16px; text-align: left;
+  font: 400 13px/1.55 var(--ui); color: var(--text);
+  background: var(--panel2); border: 1px solid var(--border);
+  border-left: 4px solid var(--cyan); border-radius: var(--r-lg);
+}
+.eslabs-gate-setup[hidden] { display: none; }
+.eslabs-gate-setup p { margin: 0; }
+.eslabs-gate-setup strong { overflow-wrap: anywhere; }
+.eslabs-gate-setup-title { font: 700 14px/1.4 var(--ui); color: var(--accent-ink); }
+.eslabs-gate-setup-hint { margin-top: -4px !important; font-size: 12px; color: var(--muted2); text-align: center; overflow-wrap: anywhere; }
+.eslabs-gate-setup-msg { font-weight: 600; color: var(--muted2); }
+.eslabs-gate-setup-msg:empty { display: none; }
+.eslabs-gate-setup-msg.is-ok { color: var(--good-ink); }
+.eslabs-gate-setup-msg.is-err { color: var(--bad-ink); }
+.eslabs-gate-setup-other {
+  align-self: center; padding: 4px 8px; font: 600 12px/1.4 var(--ui); color: var(--muted2);
+  background: none; border: 0; border-radius: var(--r-md); cursor: pointer; text-decoration: underline;
+}
+.eslabs-gate-setup-other:hover { color: var(--text); }
+.is-setup [data-eslabs-google], .is-setup .eslabs-gate-microcopy,
+.is-setup .eslabs-gate-email-toggle, .is-setup .eslabs-gate-email-form { display: none !important; }
+
 .eslabs-gate-consent {
   margin: 14px 0 0; font: 400 12px/1.5 var(--ui); color: var(--muted2);
 }

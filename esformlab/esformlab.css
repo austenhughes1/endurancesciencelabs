@@ -1374,10 +1374,6 @@ a.issue-card-detail-link:hover{text-decoration:underline;opacity:1}
 .efl-event-fields .esl-btn{margin-top:4px}
 .efl-ev-form{display:flex;flex-direction:column;gap:14px}
 .efl-ev-form[hidden],.efl-ev-done[hidden]{display:none}
-.efl-ev-or{display:flex;align-items:center;gap:10px;font:600 12px/1 var(--ui);color:var(--muted2)}
-.efl-ev-or::before,.efl-ev-or::after{content:"";flex:1;height:1px;background:var(--border)}
-.efl-ev-email{display:flex;flex-direction:column;gap:12px}
-.efl-ev-email #ev-mode-toggle{align-self:center}
 .efl-ev-note{margin:0;font:400 12px/1.5 var(--ui);color:var(--muted2)}
 .efl-ev-status{margin-top:12px;font:600 13px/1.5 var(--ui);color:var(--muted2)}
 .efl-ev-status:empty{display:none}

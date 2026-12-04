@@ -56,8 +56,9 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     form-session.js (the emails a paid one-on-one form session
                     sends over SMTP; the trigger is onFormSessionPayment in index.js),
                     event-report.js (the admin's event hand-off: sendEventReport
-                    emails a runner their PDF and sets up their account;
-                    docs/esformlab.md 12.4)
+                    emails a runner their PDF and saves it to an account for their
+                    email, made with no password; accountSetup backs the sign-in
+                    screen's setup panel; docs/esformlab.md 12.4)
 firestore.rules.txt the Firestore rules, kept as text
 docs/               design notes
 ```
@@ -103,8 +104,8 @@ covered by any test: say what you checked and how, or that you could not.
 
 Baseline (2026-12-03, without `npm install` in functions/): all green. 267, 17, 40,
 56, 830, 140, 64, 533, 116, 61, 93, 184, 777, 293, 186, 259, 132, 237, 112 and 197
-checks, in that order; the two event-report suites added that day run 88
-(functions) and 54 (esformlab) and sit after form-session and after page-flows. The FIT, MCP-handshake and esFormLab PDF-render sections need
+checks, in that order; the two event-report suites added that day run 117
+(functions) and 59 (esformlab) and sit after form-session and after page-flows. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
 esformlab-report-data 130).
