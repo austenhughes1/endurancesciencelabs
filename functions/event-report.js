@@ -1,16 +1,24 @@
 // ════════════════════════════════════════════════════════════════
 // functions/event-report.js
 //
-// esFormLab at events: the coach (admin account) films a runner, runs
-// the analysis on their own device, and the runner signs in there
-// (Google or email and password) to get the report. index.js
-// (sendEventReport) then creates the runner's users doc if it is
-// missing, saves the analysis to their account, renders the PDF and
-// emails it to them. The page signs the runner out straight after.
+// esFormLab at events: the coach (admin account) films a runner and runs
+// the analysis on their own device; the runner types only their email.
+// index.js sendEventReport then finds or creates the Firebase Auth
+// account for that email (created with no password and no Google link:
+// a "set-up pending" account), creates its users doc if missing, saves
+// the session to it, renders the PDF and emails it with a link to
+// finish setting up the account.
 //
-// This file has no dependencies: it checks the runner's sign-in, builds
-// the documents and the email, and sends it. index.js does the
-// Firestore and Auth calls and the rendering.
+// Setting up: the link opens esFormLab's sign-in screen, whose setup
+// panel (shared/site.js) offers Continue with Google (Firebase puts the
+// Google sign-in on the same account) or a link to set a password
+// (index.js accountSetup emails a Firebase password link). A pending
+// account that tries a password sign-in gets the same panel instead of
+// "wrong password".
+//
+// This file has no dependencies: it checks input, builds the documents
+// and the emails, and sends them. index.js does the Firestore and Auth
+// calls and the rendering.
 // Tests: node functions/event-report.test.js
 // ════════════════════════════════════════════════════════════════
 "use strict";
@@ -20,45 +28,32 @@ const reportData = require("./esformlab-report-data");
 
 const SITE_URL = "https://endurancesciencelabs.com";
 const FROM_NAME = "Endurance Science Labs";
-// The runner's sign-in must be this recent: the page sends the token right
-// after they sign in, so an older one is a token kept or replayed.
-const FRESH_SIGNIN_SEC = 15 * 60;
 const MAX_NAME = 80;
 const MAX_EVENT = 80;
+// accountSetup sends at most one password link per account in this window.
+const SETUP_RESEND_SEC = 60;
 
 // Header- and title-safe text: no line breaks, trimmed, capped.
 function oneLine(s, max) {
   return String(s == null ? "" : s).replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, max || 120);
 }
 
-// The runner from their decoded ID token (admin.auth().verifyIdToken).
-// Returns { ok: true, uid, email, name, provider } or { ok: false, code, message }.
-function checkRunnerToken(decoded, nowSec, adminUid) {
-  if (!decoded || typeof decoded.uid !== "string" || !decoded.uid) {
-    return { ok: false, code: "unauthenticated", message: "The runner's sign-in could not be read. Ask them to sign in again." };
-  }
-  if (decoded.uid === adminUid) {
-    return { ok: false, code: "invalid-argument", message: "That is your own account. Sign the runner in with their account." };
-  }
-  const email = typeof decoded.email === "string" ? decoded.email.trim().toLowerCase() : "";
-  if (!formSession.isEmail(email)) {
-    return { ok: false, code: "failed-precondition", message: "The runner's account has no email address, so the report can't be sent." };
-  }
-  const authTime = typeof decoded.auth_time === "number" ? decoded.auth_time : null;
-  if (authTime === null || nowSec - authTime > FRESH_SIGNIN_SEC) {
-    return { ok: false, code: "unauthenticated", message: "The runner's sign-in is too old. Ask them to sign in again." };
-  }
-  const provider = decoded.firebase && typeof decoded.firebase.sign_in_provider === "string" ? decoded.firebase.sign_in_provider : "";
-  return { ok: true, uid: decoded.uid, email, name: oneLine(decoded.name, MAX_NAME), provider };
+// The address as typed, trimmed and lower-cased, or "" when it isn't one.
+function cleanEmail(s) {
+  const e = typeof s === "string" ? s.trim().toLowerCase() : "";
+  return formSession.isEmail(e) ? e : "";
 }
 
-// The name on the PDF and in the greeting: what the coach typed, else the
-// account's name, else nothing (never the email address).
-function runnerName(typed, tokenName) {
+// True for an account nobody can sign in to yet: no password, no Google,
+// no other provider. These are the accounts sendEventReport makes.
+function isPendingAccount(rec) {
+  return !!rec && rec.disabled !== true && Array.isArray(rec.providerData) && rec.providerData.length === 0;
+}
+
+// The name on the PDF and in the greeting: what was typed, never an email.
+function runnerName(typed) {
   const t = oneLine(typed, MAX_NAME);
-  if (t && t.indexOf("@") === -1) return t;
-  const n = oneLine(tokenName, MAX_NAME);
-  return n && n.indexOf("@") === -1 ? n : "";
+  return t && t.indexOf("@") === -1 ? t : "";
 }
 
 function eventName(s) {
@@ -67,10 +62,10 @@ function eventName(s) {
 
 // users/{uid} for a runner who has none yet: the same fields the coaching
 // page seeds on a first sign-in, plus where the account came from.
-function newUserDoc(runner, name, event, createdAt) {
+function newUserDoc(email, name, event, createdAt) {
   const doc = {
-    email: runner.email,
-    displayName: name || runner.email.split("@")[0],
+    email,
+    displayName: name || email.split("@")[0],
     role: "athlete",
     coachUid: null,
     stravaConnected: false,
@@ -108,25 +103,37 @@ function pdfFilename(name, date) {
   return "esformlab-report-" + s + (s ? "-" : "") + date + ".pdf";
 }
 
-// The runner's email. opts: { name, email, event, newAccount, provider }
+// Where the "finish setting up" link goes: esFormLab's sign-in screen, which
+// opens its setup panel for this email (shared/site.js). Long-lived, unlike
+// a Firebase password link (one hour).
+function setupUrl(email) {
+  return SITE_URL + "/esformlab/?setup=1&email=" + encodeURIComponent(email);
+}
+
+// The runner's email with the PDF. opts: { name, email, event, pending }
+// pending: the account has no way to sign in yet, so the email links to setup.
 function runnerEmail(opts) {
   opts = opts || {};
   const first = formSession.firstName(opts.name);
   const where = opts.event ? " at " + opts.event : "";
-  const howToSignIn = opts.provider === "google.com"
-    ? "Sign in with Google using " + opts.email
-    : "Sign in with " + opts.email + " and the password you chose";
   const blocks = [
     first ? "Hi " + first + "," : "Hi there,",
     "Thanks for getting your running form analyzed with Endurance Science Labs" + where + ". Your report is attached as a PDF: what we found in your stride, why it matters, and the cues to work on.",
-    opts.newAccount
-      ? [{ b: "Your account is set up." }, " We saved this analysis to your new Endurance Science Labs account. " + howToSignIn + " at ",
-        { a: SITE_URL + "/esformlab/", text: "endurancesciencelabs.com/esformlab" }, " to find it under My Sessions."]
-      : ["We saved this analysis to your Endurance Science Labs account. " + howToSignIn + " at ",
-        { a: SITE_URL + "/esformlab/", text: "endurancesciencelabs.com/esformlab" }, " to find it under My Sessions."],
-    [{ b: "Want to go through it together?" }, " A one-on-one Running Form Analysis Session covers your report in detail, over a video call or in person in Broomfield, CO. Reply to this email with any questions."],
-    { br: ["Austen", "Endurance Science Labs", [{ a: SITE_URL, text: "endurancesciencelabs.com" }]] },
   ];
+  if (opts.pending) {
+    blocks.push(
+      [{ b: "Your account is ready to set up." }, " We saved this analysis to an Endurance Science Labs account for " + opts.email + ". Finish setting it up to see it under My Sessions and to analyze future runs: sign in with Google, or set a password."],
+      [{ a: setupUrl(opts.email), text: "Set up your account" }]
+    );
+  } else {
+    blocks.push(["We saved this analysis to your Endurance Science Labs account (" + opts.email + "). Sign in at ",
+      { a: SITE_URL + "/esformlab/", text: "endurancesciencelabs.com/esformlab" }, " to find it under My Sessions."]);
+  }
+  blocks.push(
+    [{ b: "Want to go through it together?" }, " A one-on-one Running Form Analysis Session covers your report in detail, over a video call or in person in Broomfield, CO. Reply to this email with any questions."],
+    "Didn't ask for this? You can ignore this email.",
+    { br: ["Austen", "Endurance Science Labs", [{ a: SITE_URL, text: "endurancesciencelabs.com" }]] }
+  );
   return {
     subject: "Your running form report from Endurance Science Labs",
     text: formSession.renderText(blocks),
@@ -134,20 +141,39 @@ function runnerEmail(opts) {
   };
 }
 
-// Sends the runner's email with the PDF attached. transport: anything with
-// sendMail(msg) -> Promise (a nodemailer transport). Returns "sent" or "failed".
-async function sendRunnerEmail(transport, cfg, opts, pdf, filename, log) {
+// The password link asked for from the setup panel. link: a Firebase password
+// link (expires in an hour).
+function setupLinkEmail(email, link) {
+  const blocks = [
+    "Hi there,",
+    "Here is the link to set a password for your Endurance Science Labs account (" + email + "):",
+    [{ a: link, text: "Set your password" }],
+    "The link works for one hour. After you set your password, sign in at endurancesciencelabs.com with your email and that password. You can also sign in with Google using this email instead, with no password needed.",
+    "Didn't ask for this? You can ignore this email.",
+    { br: ["Endurance Science Labs", [{ a: SITE_URL, text: "endurancesciencelabs.com" }]] },
+  ];
+  return {
+    subject: "Set your Endurance Science Labs password",
+    text: formSession.renderText(blocks),
+    html: formSession.renderHtml(blocks),
+  };
+}
+
+// True when a link was sent for this account under SETUP_RESEND_SEC ago.
+// sentAt: users doc setupLinkSentAt (Timestamp, seconds or missing).
+function setupLinkThrottled(sentAt, nowSec) {
+  const s = sentAt && typeof sentAt.seconds === "number" ? sentAt.seconds : (typeof sentAt === "number" ? sentAt : null);
+  return s !== null && nowSec - s < SETUP_RESEND_SEC;
+}
+
+// Sends one email. transport: anything with sendMail(msg) -> Promise (a
+// nodemailer transport). Returns "sent" or "failed".
+async function sendMail(transport, cfg, to, m, attachments, log) {
   log = log || console;
-  const m = runnerEmail(opts);
   try {
-    await transport.sendMail({
-      from: { name: FROM_NAME, address: cfg.user },
-      to: opts.email,
-      subject: m.subject,
-      text: m.text,
-      html: m.html,
-      attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
-    });
+    const msg = { from: { name: FROM_NAME, address: cfg.user }, to, subject: m.subject, text: m.text, html: m.html };
+    if (attachments) msg.attachments = attachments;
+    await transport.sendMail(msg);
     return "sent";
   } catch (e) {
     log.error("Event report: email failed:", e && e.message);
@@ -155,14 +181,29 @@ async function sendRunnerEmail(transport, cfg, opts, pdf, filename, log) {
   }
 }
 
+// The runner's email with the PDF attached. Returns "sent" or "failed".
+function sendRunnerEmail(transport, cfg, opts, pdf, filename, log) {
+  return sendMail(transport, cfg, opts.email, runnerEmail(opts),
+    [{ filename, content: pdf, contentType: "application/pdf" }], log);
+}
+
+function sendSetupLinkEmail(transport, cfg, email, link, log) {
+  return sendMail(transport, cfg, email, setupLinkEmail(email, link), null, log);
+}
+
 module.exports = {
-  FRESH_SIGNIN_SEC,
-  checkRunnerToken,
+  SETUP_RESEND_SEC,
+  cleanEmail,
+  isPendingAccount,
   runnerName,
   eventName,
   newUserDoc,
   analysisDoc,
   pdfFilename,
+  setupUrl,
   runnerEmail,
+  setupLinkEmail,
+  setupLinkThrottled,
   sendRunnerEmail,
+  sendSetupLinkEmail,
 };

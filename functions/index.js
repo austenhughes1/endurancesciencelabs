@@ -1572,13 +1572,14 @@ exports.generateFormReport = onCall({ cors: true, memory: "512MiB" }, async (req
 
 // ═══════════════════════════════════════════════════════════
 //  sendEventReport -- esFormLab at events (functions/event-report.js).
-//  The admin runs a runner's analysis on their own device; the runner
-//  signs in there in a second, unsaved Firebase sign-in, and the page
-//  sends the runner's fresh ID token with the analysis. Called with the
-//  admin's own auth. Creates the runner's users doc if missing (which
-//  also runs onUserSignup), saves the analysis to their account, renders
-//  the PDF and emails it to them. The PDF comes back only when the email
-//  could not be sent, so the admin can pass it on by hand.
+//  The admin runs a runner's analysis on their own device and the
+//  runner types their email. Called with the admin's own auth. Finds
+//  the Auth account for that email, or creates one with no password
+//  and no Google link (set up later from the email's link); creates the
+//  users doc if missing (which also runs onUserSignup); saves the
+//  session to the account; renders the PDF and emails it. The PDF comes
+//  back only when the email could not be sent, so the admin can pass it
+//  on by hand.
 // ═══════════════════════════════════════════════════════════
 exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds: 120 }, async (request) => {
   const uid = request.auth && request.auth.uid;
@@ -1587,27 +1588,16 @@ exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds:
   }
   const data = request.data || {};
   const input = parseReportInput(data);
+  const email = eventReport.cleanEmail(data.runnerEmail);
+  if (!email) throw new HttpsError("invalid-argument", "Enter the runner's email address.");
 
-  if (typeof data.runnerIdToken !== "string" || !data.runnerIdToken || data.runnerIdToken.length > 8192) {
-    throw new HttpsError("invalid-argument", "The runner needs to sign in first.");
-  }
-  let decoded;
-  try {
-    decoded = await admin.auth().verifyIdToken(data.runnerIdToken);
-  } catch (e) {
-    console.warn("sendEventReport: runner token refused:", e && e.code);
-    throw new HttpsError("unauthenticated", "The runner's sign-in could not be checked. Ask them to sign in again.");
-  }
-  const runner = eventReport.checkRunnerToken(decoded, Math.floor(Date.now() / 1000), ADMIN_UID);
-  if (!runner.ok) throw new HttpsError(runner.code, runner.message);
-
-  const name = eventReport.runnerName(data.runnerName, runner.name);
+  const name = eventReport.runnerName(data.runnerName);
   const event = eventReport.eventName(data.eventName);
   const date = input.sessionDate || input.generatedISO;
   const now = admin.firestore.FieldValue.serverTimestamp();
-  const userRef = db.collection("users").doc(runner.uid);
 
-  // 1. The PDF, titled with the runner's name.
+  // 1. The PDF, titled with the runner's name. Before any write, so a
+  //    failure here leaves nothing behind.
   const { liveRanges, rangeMeta } = await fetchLiveRanges();
   let buf;
   try {
@@ -1620,28 +1610,51 @@ exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds:
   }
   const filename = eventReport.pdfFilename(name, date);
 
-  // 2. The runner's users doc, if they have none. An existing doc is left as it is.
+  // 2. The Auth account: the existing one, else a new one nobody can sign in
+  //    to until they set it up (Google or a password).
+  let rec = null;
   let newAccount = false;
   try {
-    await userRef.create(eventReport.newUserDoc(runner, name, event, now));
-    newAccount = true;
+    rec = await admin.auth().getUserByEmail(email);
+  } catch (e) {
+    if (!e || e.code !== "auth/user-not-found") {
+      console.error("sendEventReport: account lookup failed:", e && e.message);
+      throw new HttpsError("internal", "Could not look up the runner's account. Please try again.");
+    }
+  }
+  if (!rec) {
+    try {
+      rec = await admin.auth().createUser(Object.assign({ email, emailVerified: false }, name ? { displayName: name } : {}));
+      newAccount = true;
+    } catch (e) {
+      if (e && e.code === "auth/email-already-exists") {
+        rec = await admin.auth().getUserByEmail(email); // made meanwhile
+      } else {
+        console.error("sendEventReport: account create failed:", e && e.message);
+        throw new HttpsError("internal", "Could not set up the runner's account. Please try again.");
+      }
+    }
+  }
+  if (rec.uid === ADMIN_UID) {
+    throw new HttpsError("invalid-argument", "That is your own account's email. Enter the runner's email.");
+  }
+  if (rec.disabled) {
+    throw new HttpsError("failed-precondition", "That email's account is disabled.");
+  }
+  const pending = eventReport.isPendingAccount(rec);
+  const userRef = db.collection("users").doc(rec.uid);
+
+  // 3. The users doc, if there is none. An existing doc is left as it is.
+  try {
+    await userRef.create(eventReport.newUserDoc(email, name, event, now));
   } catch (e) {
     if (!e || e.code !== 6) {
       console.error("sendEventReport: users doc create failed:", e && e.message);
       throw new HttpsError("internal", "Could not set up the runner's account. Please try again.");
     }
   }
-  if (newAccount && name) {
-    // Email-and-password accounts have no name in Auth; best effort.
-    try {
-      const a = await admin.auth().getUser(runner.uid);
-      if (!a.displayName) await admin.auth().updateUser(runner.uid, { displayName: name });
-    } catch (e) {
-      console.warn("sendEventReport: Auth displayName not set:", e && e.message);
-    }
-  }
 
-  // 3. The analysis, in the runner's My Sessions.
+  // 4. The session, in the account's My Sessions.
   let analysisId = null;
   try {
     const ref = await userRef.collection("analyses").add(eventReport.analysisDoc({
@@ -1654,7 +1667,7 @@ exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds:
     throw new HttpsError("internal", "Could not save the analysis to the runner's account. Please try again.");
   }
 
-  // 4. The email.
+  // 5. The email, with the setup link while the account has no sign-in.
   const cfg = formSession.smtpConfig(process.env);
   let emailed;
   if (!cfg) {
@@ -1662,15 +1675,66 @@ exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds:
     emailed = "not_configured";
   } else {
     emailed = await eventReport.sendRunnerEmail(smtpTransport(cfg), cfg,
-      { name, email: runner.email, event, newAccount, provider: runner.provider }, buf, filename);
+      { name, email, event, pending }, buf, filename);
   }
 
-  const out = { email: runner.email, name, newAccount, analysisId, emailed };
+  const out = { email, name, newAccount, pending, analysisId, emailed };
   if (emailed !== "sent") {
     out.pdfBase64 = buf.toString("base64");
     out.filename = filename;
   }
   return out;
+});
+
+// ═══════════════════════════════════════════════════════════
+//  accountSetup -- the sign-in screen's setup panel (shared/site.js).
+//  No sign-in needed. { email } -> { setup }: true when the email's
+//  account has no way to sign in yet (an event account, see
+//  sendEventReport). { email, send: true } also emails a Firebase
+//  password link for such an account (at most one a minute) and says
+//  how that went: sent | failed | throttled | not_configured (the page
+//  then falls back to Firebase's own reset email). Says nothing about
+//  any other email: an unknown address and a set-up account both give
+//  { setup: false }.
+// ═══════════════════════════════════════════════════════════
+exports.accountSetup = onCall({ cors: true }, async (request) => {
+  const data = request.data || {};
+  const email = eventReport.cleanEmail(data.email);
+  if (!email) return { setup: false };
+  let rec;
+  try {
+    rec = await admin.auth().getUserByEmail(email);
+  } catch (e) {
+    if (e && e.code !== "auth/user-not-found") console.error("accountSetup: lookup failed:", e && e.message);
+    return { setup: false };
+  }
+  if (!eventReport.isPendingAccount(rec)) return { setup: false };
+  if (data.send !== true) return { setup: true };
+
+  const cfg = formSession.smtpConfig(process.env);
+  if (!cfg) return { setup: true, sent: "not_configured" };
+  const userRef = db.collection("users").doc(rec.uid);
+  try {
+    const snap = await userRef.get();
+    if (snap.exists && eventReport.setupLinkThrottled(snap.data().setupLinkSentAt, Math.floor(Date.now() / 1000))) {
+      return { setup: true, sent: "throttled" };
+    }
+    // Only on an existing doc: a bare { setupLinkSentAt } doc would look
+    // like a signed-up user to the pages that seed the doc on first sign-in.
+    if (snap.exists) await userRef.update({ setupLinkSentAt: admin.firestore.FieldValue.serverTimestamp() });
+  } catch (e) {
+    console.error("accountSetup: throttle check failed:", e && e.message);
+    return { setup: true, sent: "failed" };
+  }
+  let link;
+  try {
+    link = await admin.auth().generatePasswordResetLink(email, { url: "https://endurancesciencelabs.com/esformlab/" });
+  } catch (e) {
+    console.error("accountSetup: link failed:", e && e.message);
+    return { setup: true, sent: "failed" };
+  }
+  const sent = await eventReport.sendSetupLinkEmail(smtpTransport(cfg), cfg, email, link);
+  return { setup: true, sent };
 });
 
 // ═══════════════════════════════════════════════════════════
