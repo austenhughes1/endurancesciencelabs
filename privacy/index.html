@@ -29,7 +29,7 @@
 <main id="main" class="esl-wrap esl-wrap--legal privacy">
   <a class="esl-back" href="/">← Home</a>
   <h1 class="esl-h1">Privacy Policy</h1>
-  <p class="esl-caption privacy-updated">Last updated: October 28, 2026</p>
+  <p class="esl-caption privacy-updated">Last updated: December 8, 2026</p>
 
   <p>Endurance Science Labs ("ESL", "we", "us") provides evidence-based endurance coaching and running analysis tools at endurancesciencelabs.com. This policy explains what personal data we collect, how we use it, and the rights you have over it. It is written to meet the requirements of the EU General Data Protection Regulation (GDPR) and the UK GDPR.</p>
 
@@ -45,11 +45,12 @@
     <li><strong>Form-analysis data (esFormLab)</strong> — running videos you submit are analyzed in your browser; the analysis results, and the captured frames used to generate your PDF report, are associated with your account when you save or download a report.</li>
     <li><strong>Health and training data</strong> — information you choose to enter, such as injury and illness history, date of birth, sex, maximum heart rate, lactate and power-profile test results, coaching requests and feedback messages, and Shockwave or in-person test bookings.</li>
     <li><strong>Payment status</strong> — payments are processed by Stripe. We store your subscription and payment status; we never see or store card numbers.</li>
+    <li><strong>Site traffic</strong> — which pages are visited and a few steps such as opening a checkout, without your name, email or account (see the Site traffic section below).</li>
   </ul>
-  <p><strong>No data is stored, recorded or used without your consent.</strong></p>
+  <p><strong>Apart from site traffic counts, no data is stored, recorded or used without your consent.</strong></p>
 
   <h2>How we use your data</h2>
-  <p>We use your data solely to provide our services: displaying your training to you and your assigned coach, generating your analysis reports, processing purchases, and sending service and coaching-related email (via MailerLite). We do not sell personal data, we do not use it for advertising, and we do not use it to train AI or machine-learning models.</p>
+  <p>We use your data solely to provide and improve our services: displaying your training to you and your assigned coach, generating your analysis reports, processing purchases, and sending service and coaching-related email (via MailerLite). We do not sell personal data, we do not use it for advertising, and we do not use it to train AI or machine-learning models.</p>
 
   <h2>Strava data</h2>
   <p>If you connect your Strava account, we access your activities through the official Strava API, under the <a href="https://www.strava.com/legal/api" target="_blank" rel="noopener">Strava API Agreement</a>, using the permission you grant during Strava's authorization screen. Specifically:</p>
@@ -71,14 +72,23 @@
     <li>You can disconnect at any time in your coaching dashboard, or by removing Endurance Science Labs from the connected apps in your Garmin Connect settings. Either way, we delete the Garmin data we received and your tokens immediately upon disconnection.</li>
   </ul>
 
+  <h2>Site traffic</h2>
+  <p>We count visits with Umami, a web analytics service, to see which pages people use and how they find us. Specifically:</p>
+  <ul>
+    <li>We send Umami the page visited, the website or campaign link you came from, your screen size and browser language, and steps such as creating an account, adding a video, finishing a scan, opening a report, opening a booking calendar or checkout, and completing a purchase.</li>
+    <li>Like any web request, it also carries your IP address and browser type. Umami uses them to estimate your location and to tell one visit from another; it does not store the IP address.</li>
+    <li>We never send your name, email, account ID, videos, results, or any health, training, Strava or Garmin data. We do not use cookies for this.</li>
+    <li>To opt out, turn on Global Privacy Control or Do Not Track in your browser. We then send nothing to Umami.</li>
+  </ul>
+
   <h2>Where your data lives</h2>
-  <p>Data is stored in Google Firebase (Firestore and Firebase Authentication, hosted in the United States). Our payment processor is Stripe; our email provider is MailerLite. Each processes data under its own privacy terms and safeguards for international transfers (including standard contractual clauses where applicable).</p>
+  <p>Data is stored in Google Firebase (Firestore and Firebase Authentication, hosted in the United States). Our payment processor is Stripe; our email provider is MailerLite; our site traffic provider is Umami. Each processes data under its own privacy terms and safeguards for international transfers (including standard contractual clauses where applicable).</p>
 
   <h2>Retention</h2>
   <p>Account and coaching data are kept while your account is active. Strava data is deleted immediately when you disconnect Strava or deauthorize the app, and Garmin data when you disconnect Garmin. To delete your account and all associated data, email us and we will complete the deletion within 30 days.</p>
 
   <h2>Legal bases</h2>
-  <p>We process your data to perform our contract with you (providing coaching and analysis services), with your consent (connecting Strava or Garmin, receiving marketing email), and under our legitimate interest in operating and securing the service.</p>
+  <p>We process your data to perform our contract with you (providing coaching and analysis services), with your consent (connecting Strava or Garmin, receiving marketing email), and under our legitimate interest in operating, improving and securing the service.</p>
 
   <h2>Your rights</h2>
   <p>Under the GDPR and UK GDPR you may request access to, correction of, deletion of, or a portable copy of your personal data, and you may object to or restrict certain processing. Contact us at <a href="mailto:austen@endurancesciencelabs.com">austen@endurancesciencelabs.com</a> and we will respond within 30 days. You also have the right to lodge a complaint with your local supervisory authority.</p>
@@ -110,7 +120,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-<script src="/shared/site.js?v=20261204"></script>
+<script src="/shared/site.js?v=20261208"></script>
 <script>esLabs.mountNav('#privacy-nav', { active: '' });</script>
 </body>
 </html>

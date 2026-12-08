@@ -45,7 +45,8 @@ training-analysis/  Training Analysis and Injury Patterns page (?view=injury);
 running-dynamics/   redirect to /training-analysis/ for old links
 shared/             modules used across pages: site.js/.css, run-dynamics.js (view),
                     run-dynamics-data.js (its numbers, + .test.js), run-load-model.js
-                    (+ .test.js), injury-patterns.js, device-matrix.js
+                    (+ .test.js), injury-patterns.js, device-matrix.js. site.js also sends
+                    the site traffic counts (analytics.test.js; docs/analytics.md)
 reference-data/     admin reference tables and measurement frameworks
 functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     comparison-renderer.js, esformlab-report-data.js (the PDFs'
@@ -68,12 +69,13 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all twenty-two suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all twenty-three suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
 
 ```bash
+node shared/analytics.test.js
 node shared/run-load-model.test.js
 node shared/run-dynamics-format.test.js
 node shared/run-dynamics-archive.test.js
@@ -105,7 +107,8 @@ covered by any test: say what you checked and how, or that you could not.
 Baseline (2026-12-03, without `npm install` in functions/): all green. 267, 17, 40,
 56, 830, 140, 64, 533, 116, 61, 93, 184, 777, 293, 186, 259, 132, 237, 112 and 197
 checks, in that order; the two event-report suites added that day run 117
-(functions) and 59 (esformlab) and sit after form-session and after page-flows. The FIT, MCP-handshake and esFormLab PDF-render sections need
+(functions) and 59 (esformlab) and sit after form-session and after page-flows. analytics
+(2026-12-08) runs first, 58 checks. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
 esformlab-report-data 130).

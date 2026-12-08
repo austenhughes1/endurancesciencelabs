@@ -24,6 +24,7 @@
 //   esLabs.whenAuthReady() / esLabs.authResolved
 //   esLabs.owns(key) / esLabs.requireNotActing()   purchases (owner decision D7)
 //   esLabs.refreshNav(), esLabs.prefersReducedMotion(), esLabs.escapeHtml()
+//   esLabs.track(name, data)           site traffic event; docs/analytics.md lists them
 // Link both files with ?v= (GitHub Pages caches ~10 min) and bump it on change.
 // ════════════════════════════════════════════════════════════════
 
@@ -153,18 +154,143 @@ var passWatchers = { user: null, payments: null, subs: null };
 var gateInstances = [];   // every mounted auth gate (incl. the shared sign-in dialog)
 var gateSeq = 0;
 
+// ── Site traffic (Umami Cloud) ───────────────────────────────────
+// Page views and funnel events; docs/analytics.md lists them. Sent from here
+// rather than by Umami's script, so no outside code runs on pages that hold
+// health data, and Umami never sees a full URL (event-report links carry the
+// runner's email in the query). No cookies, no user IDs, nothing stored for
+// visitors. Not counted: other hosts, internal pages, browsers that ask not
+// to be tracked, and any browser the admin has signed in on.
+var ANALYTICS_URL = 'https://gateway.umami.is/api/send';
+var ANALYTICS_SITE_ID = '54176111-fa29-4200-a326-31233f12c155';
+var ANALYTICS_HOSTS = ['endurancesciencelabs.com', 'www.endurancesciencelabs.com'];
+var ANALYTICS_SKIP_PATHS = /^\/(admin|reference-data|esmetaboliclab\/tests)(\/|$)/;
+var ANALYTICS_OFF_KEY = 'eslNoAnalytics';   // set only in the admin's browsers
+// Coming back from these is part of a checkout or a sign-in, not a visit source.
+var ANALYTICS_SKIP_REFERRERS = /(^|\.)(stripe\.com|accounts\.google\.com|firebaseapp\.com|connect\.garmin\.com)$/;
+var analyticsQueue = [];      // held until we know whether this is the admin
+var analyticsReady = false;
+// Read now: pages clean their query string once they have handled it.
+var analyticsPage = analyticsPageInfo();
+
+function analyticsPageInfo() {
+  var info = { url: window.location.pathname, referrer: '', purchase: null };
+  var params;
+  try { params = new URLSearchParams(window.location.search); } catch (e) { return info; }
+  // Only campaign tags survive from the query, and never one holding an email.
+  var kept = [];
+  ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].forEach(function (k) {
+    var v = params.get(k);
+    if (v && v.indexOf('@') === -1) kept.push(k + '=' + encodeURIComponent(v.slice(0, 80)));
+  });
+  if (kept.length) info.url += '?' + kept.join('&');
+  // Another site's address only, never the page on it.
+  try {
+    var ref = new URL(document.referrer);
+    if (/^https?:$/.test(ref.protocol) && ANALYTICS_HOSTS.indexOf(ref.hostname) === -1
+        && !ANALYTICS_SKIP_REFERRERS.test(ref.hostname)) info.referrer = ref.origin + '/';
+  } catch (e) {}
+  info.purchase = analyticsPurchase(window.location.pathname, params);
+  return info;
+}
+
+// What was just bought, when this load is the return from Stripe. A reload or
+// Back onto the same address is not a second purchase.
+function analyticsPurchase(path, params) {
+  try {
+    var nav = performance.getEntriesByType('navigation')[0];
+    if (nav && nav.type !== 'navigate') return null;
+  } catch (e) {}
+  if (params.get('session') === 'paid') return 'form-session';
+  if (path.indexOf('/coaching/') === 0) return params.get('subscribed') === '1' ? 'coaching' : null;
+  if (params.get('paid') !== '1') return null;
+  if (path.indexOf('/esformlab/') === 0) return 'formlab-pass';
+  if (path.indexOf('/esmetaboliclab/in-person/') === 0) return 'metlab-inperson';
+  if (path.indexOf('/esmetaboliclab/') === 0) return 'metlab';
+  if (path.indexOf('/shockwave/') === 0) return 'shockwave';
+  return null;
+}
+
+function analyticsOff() {
+  if (ANALYTICS_HOSTS.indexOf(window.location.hostname) === -1) return true;
+  if (ANALYTICS_SKIP_PATHS.test(window.location.pathname)) return true;
+  if (navigator.globalPrivacyControl || navigator.doNotTrack === '1') return true;
+  if (state.user && state.user.uid === ADMIN_UID) return true;
+  try { return localStorage.getItem(ANALYTICS_OFF_KEY) === '1'; } catch (e) { return false; }
+}
+
+function analyticsSend(name, data) {
+  if (analyticsOff()) return;
+  var payload = {
+    website: ANALYTICS_SITE_ID,
+    hostname: window.location.hostname,
+    screen: window.screen.width + 'x' + window.screen.height,
+    language: navigator.language,
+    url: analyticsPage.url,
+    referrer: analyticsPage.referrer
+  };
+  if (name) payload.name = name;
+  if (data) payload.data = data;
+  // keepalive: the request outlives the jump to Stripe.
+  fetch(ANALYTICS_URL, {
+    method: 'POST',
+    keepalive: true,
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-umami-website-id': ANALYTICS_SITE_ID,
+      'x-umami-hostname': window.location.hostname
+    },
+    body: JSON.stringify({ type: 'event', payload: payload })
+  }).catch(function () {});
+}
+
+// Count one event. `data` is a small object of fixed labels: never a user's
+// ID, email, file name, measurement or result. Never throws into the caller.
+function track(name, data) {
+  try {
+    if (analyticsReady) analyticsSend(name, data);
+    else analyticsQueue.push([name, data]);
+  } catch (e) {}
+}
+
+// Called once sign-in state is known (or after the 5 s safety net).
+function analyticsStart() {
+  if (state.user && state.user.uid === ADMIN_UID) {
+    try { localStorage.setItem(ANALYTICS_OFF_KEY, '1'); } catch (e) {}
+  }
+  if (analyticsReady) return;
+  analyticsReady = true;
+  var held = analyticsQueue;
+  analyticsQueue = [];
+  held.forEach(function (ev) { track(ev[0], ev[1]); });
+}
+
+track();   // the page view
+if (analyticsPage.purchase) track('purchase', { product: analyticsPage.purchase });
+
 // ── Sign-in API ──────────────────────────────────────────────────
 function signInGoogle(loginHint) {
   var provider = new firebase.auth.GoogleAuthProvider();
   if (loginHint) provider.setCustomParameters({ login_hint: loginHint });
   return auth.signInWithPopup(provider)
+    .then(function (cred) {
+      if (cred && cred.additionalUserInfo && cred.additionalUserInfo.isNewUser) track('account-created', { method: 'google' });
+      return cred;
+    })
     .catch(function (e) {
       if (e && e.code === 'auth/popup-closed-by-user') return;
       throw e;
     });
 }
 function signInEmail(email, pw) { return auth.signInWithEmailAndPassword(email, pw); }
-function createAccount(email, pw) { return auth.createUserWithEmailAndPassword(email, pw); }
+function createAccount(email, pw) {
+  return auth.createUserWithEmailAndPassword(email, pw).then(function (cred) {
+    track('account-created', { method: 'email' });
+    return cred;
+  });
+}
 function sendPasswordReset(email) { return auth.sendPasswordResetEmail(email); }
 function signOut() { clearActAs(); clearEsFormLabFrames(); return auth.signOut(); }
 
@@ -374,6 +500,7 @@ function whenAuthReady() {
 auth.onAuthStateChanged(function (user) {
   state.authResolved = true;
   state.user = user;
+  analyticsStart();
   detachPassWatchers();
   state.userDoc = null;
   state.hasPaidPass = false;
@@ -410,6 +537,7 @@ auth.onAuthStateChanged(function (user) {
 setTimeout(function () {
   if (state.authResolved) return;
   state.authGaveUp = true;
+  analyticsStart();
   gateInstances.forEach(function (g) { try { g._sync(); } catch (e) { console.error(e); } });
   refreshMountedNav();
 }, 5000);
@@ -733,7 +861,8 @@ function openCustomerPortal() {
 
 // Write a checkout_sessions doc for the signed-in user; the Stripe
 // extension fills in the hosted URL (or an error) and we redirect to it.
-function startCheckout(priceId, mode, successUrl, cancelUrl) {
+// product: the label the checkout is counted under (track).
+function startCheckout(product, priceId, mode, successUrl, cancelUrl) {
   if (!requireNotActing()) return Promise.reject(actingRefusal());
   return db.collection('customers').doc(state.user.uid)
     .collection('checkout_sessions').add({
@@ -748,7 +877,11 @@ function startCheckout(priceId, mode, successUrl, cancelUrl) {
           var data = snap.data();
           if (!data) return;
           if (data.error) { reject(new Error(data.error.message)); return; }
-          if (data.url) { window.location.assign(data.url); resolve(); }
+          if (data.url) {
+            track('checkout-opened', { product: product });
+            window.location.assign(data.url);
+            resolve();
+          }
         });
       });
     });
@@ -757,7 +890,7 @@ function startCheckout(priceId, mode, successUrl, cancelUrl) {
 function startPassCheckout(opts) {
   opts = opts || {};
   if (!state.user) return requireSignIn();
-  return startCheckout(STRIPE_PASS_PRICE_ID, 'payment',
+  return startCheckout('formlab-pass', STRIPE_PASS_PRICE_ID, 'payment',
     opts.successUrl || (window.location.origin + '/esformlab/?paid=1'), opts.cancelUrl);
 }
 
@@ -776,7 +909,7 @@ function startMetlabCheckout(tier, opts) {
   else return Promise.reject(new Error('Unknown esMetabolicLab tier: ' + tier));
 
   var defaultSuccess = window.location.origin + window.location.pathname + '?paid=1';
-  return startCheckout(priceId, mode, opts.successUrl || defaultSuccess, opts.cancelUrl);
+  return startCheckout('metlab-' + tier, priceId, mode, opts.successUrl || defaultSuccess, opts.cancelUrl);
 }
 
 // Checkout for one Shockwave + EMTT session.
@@ -794,7 +927,7 @@ function startShockwaveCheckout(rate, opts) {
     priceId = SHOCKWAVE_MEMBER_PRICE_ID;
   }
   else return Promise.reject(new Error('Unknown Shockwave rate: ' + rate));
-  return startCheckout(priceId, 'payment',
+  return startCheckout('shockwave', priceId, 'payment',
     opts.successUrl || (window.location.origin + '/shockwave/?paid=1'), opts.cancelUrl);
 }
 
@@ -804,7 +937,7 @@ function startShockwaveCheckout(rate, opts) {
 function startFormSessionCheckout(opts) {
   opts = opts || {};
   if (!state.user) return requireSignIn(opts.trigger);
-  return startCheckout(FORM_SESSION_PRICE_ID, 'payment',
+  return startCheckout('form-session', FORM_SESSION_PRICE_ID, 'payment',
     opts.successUrl || (window.location.origin + window.location.pathname + '?session=paid'), opts.cancelUrl);
 }
 
@@ -2132,6 +2265,7 @@ window.esLabs = {
   mountAuthGate: mountAuthGate,
   openSignIn: openSignIn,
   toast: toast,
+  track: track,
   openDialog: openDialog,
   closeDialog: closeDialog,
   prefersReducedMotion: prefersReducedMotion,
