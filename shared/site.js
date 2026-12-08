@@ -167,7 +167,7 @@ var ANALYTICS_HOSTS = ['endurancesciencelabs.com', 'www.endurancesciencelabs.com
 var ANALYTICS_SKIP_PATHS = /^\/(admin|reference-data|esmetaboliclab\/tests)(\/|$)/;
 var ANALYTICS_OFF_KEY = 'eslNoAnalytics';   // set only in the admin's browsers
 // Coming back from these is part of a checkout or a sign-in, not a visit source.
-var ANALYTICS_SKIP_REFERRERS = /(^|\.)(stripe\.com|accounts\.google\.com|firebaseapp\.com|connect\.garmin\.com)$/;
+var ANALYTICS_SKIP_REFERRERS = /(^|\.)(stripe\.com|accounts\.google\.com|firebaseapp\.com|connect\.garmin\.com|(open|mcp)(us|eu|cn)?\.coros\.com)$/;
 var analyticsQueue = [];      // held until we know whether this is the admin
 var analyticsReady = false;
 // Read now: pages clean their query string once they have handled it.

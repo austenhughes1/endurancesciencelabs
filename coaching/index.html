@@ -318,6 +318,7 @@ html[data-theme="light"] .dash-powered-by .pwrd-on-light{display:block}
 .garmin-connect .strava-connect-note{max-width:400px;margin:12px auto 0}
 .coach-garmin,.garmin-keep{width:100%;max-width:520px;margin-top:12px;text-align:left}
 .coach-garmin .garmin-connect,.garmin-keep .garmin-connect{margin-top:0;padding:8px 0;border-top:0}
+.coros-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 .garmin-history{max-width:400px;margin:14px auto 0;text-align:left}
 .garmin-history-steps{margin:0;padding-left:20px}
 .garmin-history-steps li+li{margin-top:6px}
@@ -827,6 +828,7 @@ select.modal-field{appearance:auto;cursor:pointer}
       <div class="main-empty-icon" aria-hidden="true">◇</div>
       <div class="main-empty-text">Select an athlete to view their plan</div>
       <section class="coach-garmin" id="coach-garmin" aria-label="Your Garmin Connect" hidden></section>
+      <section class="coach-garmin" id="coach-coros" aria-label="Your COROS" hidden></section>
     </div>
     <div id="coach-week-container" style="display:none"></div>
     <div id="coach-dashboard" style="display:none"></div>
@@ -863,6 +865,7 @@ select.modal-field{appearance:auto;cursor:pointer}
     </div>
     <div id="paywall-status"></div>
     <section class="garmin-keep" data-garmin-keep aria-label="Your Garmin Connect" hidden></section>
+    <section class="garmin-keep" data-coros-keep aria-label="Your COROS" hidden></section>
     <div class="billing-picker">
       <div class="billing-picker-label">Choose how you want to pay</div>
       <div class="billing-toggle" role="group" aria-label="Billing interval">
@@ -957,6 +960,7 @@ select.modal-field{appearance:auto;cursor:pointer}
     <p class="awaiting-text-sub">In the meantime, you can <a href="/esformlab/">try esFormLab</a> to start thinking about your form.</p>
     <p class="awaiting-text-sub"><a href="#" onclick="openCustomerPortal();return false;">Manage subscription &middot; cancel</a></p>
     <section class="garmin-keep" data-garmin-keep aria-label="Your Garmin Connect" hidden></section>
+    <section class="garmin-keep" data-coros-keep aria-label="Your COROS" hidden></section>
     <div class="feedback-footer">
       <button type="button" class="feedback-footer-btn" onclick="openFeedbackModal('contact')">✉ Contact Endurance Science Labs</button>
       <button type="button" class="feedback-footer-btn bug" onclick="openFeedbackModal('bug')">🐛 Report a bug</button>
@@ -1091,8 +1095,8 @@ select.modal-field{appearance:auto;cursor:pointer}
 <script src="/shared/run-load-model.js?v=29"></script>
 <script src="/shared/injury-patterns.js?v=8"></script>
 <script src="/shared/device-matrix.js?v=2"></script>
-<script src="/shared/run-dynamics-data.js?v=2"></script>
-<script src="/shared/run-dynamics.js?v=53"></script>
+<script src="/shared/run-dynamics-data.js?v=3"></script>
+<script src="/shared/run-dynamics.js?v=54"></script>
 
 <script>
 'use strict';
@@ -1357,6 +1361,7 @@ esLabs.onAuthChange(async user => {
     document.getElementById('app').style.display = 'block';
     await bootCoaching(user);
     handleGarminReturn();
+    handleCorosReturn();
   } else {
     bootSeq++;
     // Sign-out path (triggered by the shared nav's mobile menu or /account/).
@@ -1425,6 +1430,7 @@ async function loadUserDoc(user) {
     document.getElementById('athlete-paywall').style.display = 'none';
     document.getElementById('athlete-awaiting').style.display = 'none';
     renderCoachGarmin();
+    renderCoachCoros();
     loadAthleteList();
   } else {
     document.getElementById('coach-layout').style.display = 'none';
@@ -1558,7 +1564,9 @@ function watchUserDocForAccess() {
 function applyAthleteAccessState() {
   if (!currentUser || !userDoc || isCoach) return;
   renderGarminKeep();
+  renderCorosKeep();
   syncAthleteGarminCard();
+  syncAthleteCorosCard();
   const featuresMap = userDoc.features || {};
   const hasFeatureGrant = featuresMap.coaching === true;
   const hasSub = !!coachingSubTier;
@@ -2110,8 +2118,10 @@ async function loadAthleteDashboardInner(weekEl) {
             : '<button type="button" class="request-coaching-btn" onclick="requestCoaching(this)">Request coaching</button>'}
         </div>
       </div>
-      <section class="garmin-keep" data-garmin-keep aria-label="Your Garmin Connect" hidden></section>`;
+      <section class="garmin-keep" data-garmin-keep aria-label="Your Garmin Connect" hidden></section>
+      <section class="garmin-keep" data-coros-keep aria-label="Your COROS" hidden></section>`;
     renderGarminKeep();
+    renderCorosKeep();
     return;
   }
 
@@ -2941,10 +2951,13 @@ function renderSingleWeek(weekContainerId, dashContainerId, role) {
   }
   const garminKeep = garminKeepSlotHtml(role, showCoaching);
   html += garminKeep;
+  const corosKeep = corosKeepSlotHtml(role, showCoaching);
+  html += corosKeep;
 
   container.innerHTML = html;
   autoGrowAll(container);
   if (garminKeep) renderGarminKeep();
+  if (corosKeep) renderCorosKeep();
 
   if (pendingFocusSel) {
     let target = container.querySelector(pendingFocusSel);
@@ -3205,6 +3218,9 @@ function renderDashboard(containerId, role) {
   const garminHtml = garminCardShown(role, { acting, preview: garminPreviewUser(currentUser?.uid), live: GARMIN_CONNECT_LIVE, linked: !!viewed?.garminConnected })
     ? garminCardHtml(viewed) : '';
   if (role === 'athlete') athleteGarminCardSig = garminLinkSig(viewed);
+  const corosHtml = garminCardShown(role, { acting, preview: corosPreviewUser(currentUser?.uid), live: COROS_LIVE, linked: !!viewed?.corosConnected })
+    ? corosCardHtml(viewed) : '';
+  if (role === 'athlete') athleteCorosCardSig = corosLinkSig(viewed);
   if (!stravaConnected) {
     const isAthlete = role === 'athlete';
     const discAt = tsToDate(viewed?.stravaDisconnectedAt);
@@ -3240,6 +3256,7 @@ function renderDashboard(containerId, role) {
         </div>
         ${notice}
         ${garminHtml}
+        ${corosHtml}
       </div>
       <div class="dash-powered-by"><img class="pwrd-on-dark" src="/images/strava/api_logo_pwrdBy_strava_horiz_white.svg" alt="Powered by Strava"><img class="pwrd-on-light" src="/images/strava/api_logo_pwrdBy_strava_horiz_orange.svg" alt="Powered by Strava"></div>
     </div>`;
@@ -3411,6 +3428,7 @@ function renderDashboard(containerId, role) {
       ${pmcHtml}
 
       ${garminHtml}
+      ${corosHtml}
     </div>
     <div class="dash-powered-by"><img class="pwrd-on-dark" src="/images/strava/api_logo_pwrdBy_strava_horiz_white.svg" alt="Powered by Strava"><img class="pwrd-on-light" src="/images/strava/api_logo_pwrdBy_strava_horiz_orange.svg" alt="Powered by Strava"></div>
   </div>`;
@@ -4149,6 +4167,210 @@ async function handleGarminReturn() {
   } catch (e) {
     console.warn('finishGarminLink:', e && e.message);
     garminResultToast('error', '');
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  COROS
+// ══════════════════════════════════════════════════════════
+// COROS link (functions/coros.js, docs/coros.md). While false, only the admin,
+// the preview accounts and accounts that hold a link see the card.
+const COROS_LIVE = false;
+// Athletes trying the link before launch, by uid.
+const COROS_PREVIEW_UIDS = [];
+function corosPreviewUser(uid) {
+  return !!uid && (uid === ADMIN_UID || COROS_PREVIEW_UIDS.includes(uid));
+}
+
+// Shown where the Garmin Connect card is (garminCardShown). Text only: COROS's
+// terms don't allow its logo without written consent.
+function corosCardHtml(acct) {
+  const c = acct || {};
+  const connect = label => `<button type="button" class="esl-btn" onclick="connectCoros()">${label}</button>`;
+  const disconnect = '<button type="button" class="esl-btn esl-btn--outline" onclick="disconnectCoros(this)">Disconnect COROS</button>';
+  return `
+  <div class="strava-connect garmin-connect">
+    <div>
+      ${!c.corosConnected
+        ? `<p class="garmin-connect-text">Link COROS to send your runs to Training Analysis, including ground contact time, vertical oscillation and stride length. Your last 7 days come in right away.</p>
+           ${connect('Connect COROS')}`
+        : c.corosReconnect
+          ? `<p class="garmin-connect-text"><strong>COROS ended the link</strong>, so new runs are paused. Reconnect within 30 days to keep the runs it sent.</p>
+           <div class="coros-actions">${connect('Reconnect COROS')}${disconnect}</div>`
+          : `<p class="garmin-connect-text">COROS is linked. New runs appear in Training Analysis within about an hour of your watch syncing.</p>
+           ${disconnect}`}
+      <div class="strava-connect-note">COROS's approval covers all your COROS data. We only read your runs. Only you and your coach see them, and disconnecting deletes them. By connecting you agree to our <a href="/terms/" target="_blank" class="esl-link">Terms</a> and <a href="/privacy/" target="_blank" class="esl-link">Privacy Policy</a>.</div>
+      <div class="strava-connect-note">For older runs, import your COROS export in <a href="/training-analysis/" class="esl-link">Training Analysis</a> → Data &amp; settings.</div>
+    </div>
+  </div>`;
+}
+
+// The card in a titled panel of its own, for views with no Training Data card.
+function corosOwnCardHtml(acct) {
+  return `
+    <div class="dash-card">
+      <div class="dash-header"><h2 class="dash-title">Your COROS</h2></div>
+      <div class="dash-body">${corosCardHtml(acct)}</div>
+    </div>`;
+}
+
+function renderCoachCoros() {
+  const el = document.getElementById('coach-coros');
+  if (!el) return;
+  const show = isCoach && !!currentUser && garminCardShown('coach-home', {
+    acting: !!(esLabs.isActingAs && esLabs.isActingAs()),
+    preview: corosPreviewUser(currentUser.uid), live: COROS_LIVE, linked: !!userDoc?.corosConnected,
+  });
+  el.hidden = !show;
+  el.innerHTML = show ? corosOwnCardHtml(userDoc) : '';
+}
+
+// As renderGarminKeep: a linked athlete can end the link from every view.
+function renderCorosKeep() {
+  const show = !isCoach && !!currentUser && garminCardShown('no-training-card', {
+    acting: !!(esLabs.isActingAs && esLabs.isActingAs()), linked: !!userDoc?.corosConnected,
+  });
+  const sig = show ? corosLinkSig(userDoc) : 'none';
+  document.querySelectorAll('[data-coros-keep]').forEach(el => {
+    if (el.dataset.corosSig === sig) return;
+    el.dataset.corosSig = sig;
+    el.hidden = !show;
+    el.innerHTML = show ? corosOwnCardHtml(userDoc) : '';
+  });
+}
+function corosKeepSlotHtml(role, showCoaching) {
+  return role === 'athlete' && !showCoaching
+    ? '<section class="garmin-keep" data-coros-keep aria-label="Your COROS" hidden></section>' : '';
+}
+
+// What a COROS card shows of an account's link.
+function corosLinkSig(acct) {
+  return acct && acct.corosConnected ? (acct.corosReconnect ? 'reconnect' : 'linked') : 'none';
+}
+
+let athleteCorosCardSig = null; // corosLinkSig the athlete's Training Data card was last drawn with
+let corosDisconnecting = false; // a Disconnect press is in flight
+
+// Redraws the Training Data card when the server changes the link (see syncAthleteGarminCard).
+function syncAthleteCorosCard() {
+  if (isCoach || corosDisconnecting || corosLinkSig(userDoc) === athleteCorosCardSig) return;
+  const dash = document.getElementById('athlete-dashboard');
+  if (dash && dash.style.display !== 'none' && dash.innerHTML.trim() !== '') renderDashboard('athlete-dashboard', 'athlete');
+}
+
+function rerenderCorosViews() {
+  renderCoachCoros();
+  renderCorosKeep();
+  if (!isCoach) rerenderStravaViews('athlete');
+}
+
+// An open Training Analysis view, or its remembered copy, no longer matches what is stored.
+function refreshCorosRuns() {
+  const uid = currentUser && currentUser.uid;
+  if (!uid || !window.RunDynamics) return;
+  if (RunDynamics.forget) RunDynamics.forget(uid);
+  if (RunDynamics.reload) RunDynamics.reload(uid);
+}
+
+async function connectCoros() {
+  if (esLabs.isActingAs && esLabs.isActingAs()) {
+    esLabs.toast('COROS can only be linked by the athlete, from their own account.', { err: true });
+    return;
+  }
+  try {
+    const res = await firebase.functions().httpsCallable('createCorosAuthUrl')({});
+    window.location.href = res.data.url;
+  } catch (e) {
+    console.warn('createCorosAuthUrl:', e && e.message);
+    esLabs.toast('Couldn’t start the COROS link. Try again in a minute.', { err: true });
+  }
+}
+
+async function disconnectCoros(btn) {
+  if (esLabs.isActingAs && esLabs.isActingAs()) {
+    esLabs.toast('COROS can only be managed by the athlete, from their own account.', { err: true });
+    return;
+  }
+  if (!confirm('Disconnect COROS? Every run COROS sent to Endurance Science Labs will be deleted. Runs you uploaded yourself stay.')) return;
+  if (btn) btn.disabled = true;
+  corosDisconnecting = true;
+  try {
+    const res = await firebase.functions().httpsCallable('disconnectCoros')({});
+    corosDisconnecting = false;
+    const n = (res && res.data && res.data.deleted) || 0;
+    if (userDoc) { userDoc.corosConnected = false; delete userDoc.corosReconnect; }
+    rerenderCorosViews();
+    refreshCorosRuns();
+    esLabs.toast(`COROS disconnected. ${n} ${n === 1 ? 'run' : 'runs'} removed.`);
+  } catch (e) {
+    corosDisconnecting = false;
+    console.warn('disconnectCoros:', e && e.message);
+    if (btn) btn.disabled = false;
+    syncAthleteCorosCard();
+    esLabs.toast('Couldn’t disconnect COROS. Try again.', { err: true });
+  }
+}
+
+// Return from COROS's approval page, read and cleaned as readGarminReturn does:
+// ?coros=finish&state=..&key=.., finished by finishCorosLink once signed in.
+function readCorosReturn() {
+  try {
+    const q = new URLSearchParams(location.search);
+    const v = q.get('coros');
+    if (!v) return null;
+    const ret = { v, reason: q.get('reason') || '', state: q.get('state') || '', key: q.get('key') || '' };
+    ['coros', 'reason', 'state', 'key'].forEach(k => q.delete(k));
+    const rest = q.toString();
+    history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+    return ret;
+  } catch (e) { return null; }
+}
+let COROS_RETURN = readCorosReturn();
+
+function corosResultToast(result, reason) {
+  if (result === 'denied') return esLabs.toast('COROS wasn’t linked: access was declined on COROS.', { err: true });
+  if (result === 'scope') return esLabs.toast('COROS wasn’t linked: access to your data has to be allowed.', { err: true });
+  const msgs = {
+    inuse: 'That COROS account is already linked to another Endurance Science Labs account.',
+    account: 'This COROS link was started from a different Endurance Science Labs account. Sign in to that account, or connect again from this one.',
+    state: 'The COROS link expired or was already used. Try Connect again.',
+  };
+  // reason comes from the address bar: only our own keys count.
+  const known = result === 'error' && Object.prototype.hasOwnProperty.call(msgs, reason);
+  esLabs.toast(known ? msgs[reason] : 'COROS couldn’t be linked. Try again.', { err: true });
+}
+
+async function handleCorosReturn() {
+  const ret = COROS_RETURN;
+  COROS_RETURN = null;
+  if (!ret) return;
+  if (ret.v !== 'finish') return corosResultToast(ret.v, ret.reason);
+  if (esLabs.isActingAs && esLabs.isActingAs()) {
+    esLabs.toast('COROS can only be linked by the athlete, from their own account. Stop acting as them and connect again.', { err: true });
+    return;
+  }
+  let d = {};
+  try {
+    const res = await firebase.functions().httpsCallable('finishCorosLink')({ state: ret.state, key: ret.key });
+    d = (res && res.data) || {};
+  } catch (e) {
+    console.warn('finishCorosLink:', e && e.message);
+  }
+  if (d.result !== 'connected') return corosResultToast(d.result || 'error', d.reason);
+  if (userDoc) { userDoc.corosConnected = true; delete userDoc.corosReconnect; }
+  rerenderCorosViews();
+  esLabs.toast('COROS linked. Fetching your recent runs…');
+  // The link holds whatever happens here: the server looks again every 30 minutes.
+  try {
+    const res = await firebase.functions().httpsCallable('syncCoros', { timeout: 360000 })({});
+    const n = (res && res.data && res.data.added) || 0, ok = res && res.data && res.data.status === 'ok';
+    if (n) refreshCorosRuns();
+    esLabs.toast(n ? `${n} ${n === 1 ? 'run' : 'runs'} from COROS added to Training Analysis.`
+      : ok ? 'COROS is linked. No new runs from the last 7 days to add.'
+        : 'COROS is linked. Your runs will appear in Training Analysis soon.');
+  } catch (e) {
+    console.warn('syncCoros:', e && e.message);
+    esLabs.toast('COROS is linked. Your runs will appear in Training Analysis soon.');
   }
 }
 

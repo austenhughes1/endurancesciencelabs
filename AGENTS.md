@@ -11,7 +11,7 @@ endurancesciencelabs.com: a coaching site and athlete tools (esFormLab,
 esMetabolicLab, Training Analysis and Injury Patterns). Plain HTML, CSS and
 JavaScript with no build step. Behind it is the Firebase project
 `es-form-labs`: Auth, Firestore, and Cloud Functions in `functions/` (Strava
-sync and webhooks, Garmin Connect link and push intake, PDF reports, user
+sync and webhooks, Garmin Connect link and push intake, COROS link, PDF reports, user
 admin, payment hooks).
 
 ## Boundary
@@ -54,6 +54,9 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     .test.js checks them against the page's), garmin.js,
                     garmin-lib.js, garmin-series.js (activity series for listed
                     uids), es-mcp.js (MCP read path to them; docs/garmin-series.md),
+                    coros.js, coros-lib.js (COROS link: OAuth, 30-minute poll,
+                    purge; docs/coros.md), fit-parse.js (FIT parser, Garmin + COROS),
+                    fake-firestore.js (tests only),
                     form-session.js (the emails a paid one-on-one form session
                     sends over SMTP; the trigger is onFormSessionPayment in index.js),
                     event-report.js (the admin's event hand-off: sendEventReport
@@ -61,6 +64,7 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     email, made with no password; accountSetup backs the sign-in
                     screen's setup panel; docs/esformlab.md 12.4)
 firestore.rules.txt the Firestore rules, kept as text
+scripts/            register-coros-client.js (the owner runs it once)
 docs/               design notes
 ```
 
@@ -69,7 +73,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all twenty-three suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all twenty-six suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -82,8 +86,11 @@ node shared/run-dynamics-archive.test.js
 node shared/run-dynamics-garmin.test.js
 node shared/run-dynamics-data.test.js
 node coaching/garmin-connect.test.js
+node coaching/coros-connect.test.js
 node functions/garmin-lib.test.js
 node functions/garmin.test.js
+node functions/coros-lib.test.js
+node functions/coros.test.js
 node functions/garmin-series.test.js
 node functions/es-mcp.test.js
 node functions/form-session.test.js
@@ -108,7 +115,8 @@ Baseline (2026-12-03, without `npm install` in functions/): all green. 267, 17, 
 56, 830, 140, 64, 533, 116, 61, 93, 184, 777, 293, 186, 259, 132, 237, 112 and 197
 checks, in that order; the two event-report suites added that day run 117
 (functions) and 59 (esformlab) and sit after form-session and after page-flows. analytics
-(2026-12-08) runs first, 58 checks. The FIT, MCP-handshake and esFormLab PDF-render sections need
+(2026-12-08) runs first, 58 checks. The COROS suites (2026-12-08) run 22 (coaching), 37 (lib)
+and 74 checks; run-dynamics-garmin runs 59. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
 esformlab-report-data 130).

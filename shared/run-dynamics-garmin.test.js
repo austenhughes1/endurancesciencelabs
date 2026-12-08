@@ -167,6 +167,19 @@ function ids(docs) {
 function noteIds(list) { return (list || []).map(function (m) { return m.id; }); }
 
 var asyncSections = [];
+asyncSections.push(['an upload of a run the COROS link sent replaces it, and its notes move', async function () {
+  var upload = { id: '20261020063000_running', type: 'Running', ts: T + 5000, durSec: 2395, distMi: 5 };
+  var marks = function () { return [{ id: 'coros_9', lever: true, ts: T, mi: 5 }]; };
+  var docs = new Map([
+    ['users/u-a', { runLeverMarks: marks() }],
+    [ACT + 'coros_9', { id: 'coros_9', source: 'coros', ts: T, durSec: 2400, distMi: 5 }],
+    [ACT + 'coros_8', { id: 'coros_8', source: 'coros', ts: T + 864e5, durSec: 2400 }],
+  ]);
+  var res = await store(docs, { runLeverMarks: marks() }).backfill([upload]);
+  same('one copy of the run; the next day stays', ids(docs), ['20261020063000_running', 'coros_8']);
+  same('counts', [res.added, res.replaced, res.replacedGarmin, res.replacedCoros, res.dupes], [1, 0, 0, 1, 0]);
+  same('Lever mark moved', noteIds(docs.get('users/u-a').runLeverMarks), ['20261020063000_running']);
+}]);
 asyncSections.push(['an upload of a run Garmin Connect sent is stored, and the Garmin copy and its notes give way', async function () {
   var upload = { id: '20261020063000_running', type: 'Running', ts: T + 5000, durSec: 2395, distMi: 5, gct: 241 };
   var older = { id: '20261001070000_running', type: 'Running', ts: T - 19 * 864e5, durSec: 1800, distMi: 3 };

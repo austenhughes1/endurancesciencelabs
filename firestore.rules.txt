@@ -27,21 +27,23 @@ service cloud.firestore {
     // verifyActivePass() trust features + formAnalyzerPassUntil, the
     // coaching dashboard keys off role, coachUid decides who can read the
     // athlete, the Strava webhook resolves users by stravaAthleteId, and
-    // the garmin* flags show the Garmin Connect link state.
+    // the garmin* and coros* flags show the Garmin Connect and COROS link state.
     function protectedUserFields() {
       return ['role', 'features', 'formAnalyzerPassUntil', 'coachUid',
               'stravaAthleteId', 'stravaConnected',
-              'garminConnected', 'garminSharing', 'garminConnectedAt', 'garminDisconnectedAt'];
+              'garminConnected', 'garminSharing', 'garminConnectedAt', 'garminDisconnectedAt',
+              'corosConnected', 'corosReconnect', 'corosConnectedAt', 'corosDisconnectedAt'];
     }
 
     // A user doc created by anyone but the admin starts with no
-    // entitlements, the default role and no Strava or Garmin link.
+    // entitlements, the default role and no Strava, Garmin or COROS link.
     function isPlainNewUser(data) {
       return !data.keys().hasAny(['features', 'formAnalyzerPassUntil'])
           && data.get('role', 'athlete') == 'athlete'
           && data.get('stravaAthleteId', null) == null
           && data.get('stravaConnected', false) == false
-          && data.get('garminConnected', false) == false;
+          && data.get('garminConnected', false) == false
+          && data.get('corosConnected', false) == false;
     }
 
     // ── Computed ranges (male + female) ──────────────────────
@@ -107,7 +109,7 @@ service cloud.firestore {
 
       // ── Garmin activities subcollection ─────────────────────
       // Run docs from .fit imports (Training Analysis), the Strava
-      // sync and Garmin Connect. The athlete, their assigned coach, and the
+      // sync, Garmin Connect and the COROS link. The athlete, their assigned coach, and the
       // admin can all read and write (coach may backfill on behalf
       // of the athlete from the coaching dashboard).
       match /garminActivities/{activityId} {
@@ -294,6 +296,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /garminInbox/{id} {
+      allow read, write: if false;
+    }
+
+    // COROS link (functions/coros.js, admin SDK only): PKCE state and the
+    // COROS-account -> uid map. No client access.
+    match /corosAuth/{state} {
+      allow read, write: if false;
+    }
+    match /corosUsers/{key} {
       allow read, write: if false;
     }
 

@@ -290,16 +290,18 @@ function fetchRuns(){
 // for clock skew. Two runs on one day (a double) don't overlap, so both are kept.
 // Mirrors sameRunSpan in functions/index.js.
 function sameRunSpan(aTs,aDur,bTs,bDur){ var slack=60000; return aTs<=bTs+(bDur||0)*1000+slack && bTs<=aTs+(aDur||0)*1000+slack; }
+// A run a linked account sent (functions/garmin.js, functions/coros.js), not the athlete's own upload.
+function fromLink(x){ return x.source==='garmin' || x.source==='coros'; }
 function backfill(candidates){
   return actCol().get().then(function(snap){
     var candIds=new Set(candidates.map(function(c){return c.id;}));
-    var existing=new Set(), replace=[], near=[], garmin=[];
+    var existing=new Set(), replace=[], near=[], linked=[];
     snap.forEach(function(d){
       existing.add(d.id);
       var x=d.data();
       // watch-sourced docs by start time: a run stored under another id scheme (the old Activities.csv
       // importer used local start digits) is the same run when it starts within 60 s (never re-ids)
-      if(x.source!=='strava' && x.source!=='garmin'){ var t=x.ts&&x.ts.toMillis?x.ts.toMillis():+x.ts; if(isFinite(t)) near.push(t); }
+      if(x.source!=='strava' && !fromLink(x)){ var t=x.ts&&x.ts.toMillis?x.ts.toMillis():+x.ts; if(isFinite(t)) near.push(t); }
       // A watch export is the richer record (GCT, oscillation, descent) — drop
       // any Strava-synced doc for a run this import now covers (overlapping
       // span; a second run that day stays). Same-id docs need no delete: the
@@ -307,21 +309,21 @@ function backfill(candidates){
       // device doc covers, so these never come back.
       if(x.source==='strava' && !candIds.has(d.id)){ var st=x.ts&&x.ts.toMillis?x.ts.toMillis():+x.ts;
         if(isFinite(st) && candidates.some(function(c){ return sameRunSpan(c.ts,c.durSec,st,x.durSec); })) replace.push(d.ref); }
-      if(x.source==='garmin' && !candIds.has(d.id)){ var gt=x.ts&&x.ts.toMillis?x.ts.toMillis():+x.ts; if(isFinite(gt)) garmin.push({ref:d.ref, id:d.id, ts:gt, durSec:x.durSec}); }
+      if(fromLink(x) && !candIds.has(d.id)){ var gt=x.ts&&x.ts.toMillis?x.ts.toMillis():+x.ts; if(isFinite(gt)) linked.push({ref:d.ref, id:d.id, ts:gt, durSec:x.durSec, source:x.source}); }
     });
     var dupes=0, fresh=candidates.filter(function(c){
       if(existing.has(c.id)) return true;
       if(near.some(function(t){ return Math.abs(t-c.ts)<=60000; })){ dupes++; return false; }   // near-duplicate: no write
       return true;
     });
-    // The athlete's own upload wins over the copy of a run Garmin Connect sent: the upload is stored and
-    // the Garmin copy deleted (the server never writes it again while an upload holds the run), so
-    // disconnecting Garmin, which deletes what Garmin sent, leaves the upload. Lever marks and exclusions
-    // made on the Garmin copy move to the upload's run.
-    var moved=new Map();
-    garmin.forEach(function(g){
+    // The athlete's own upload wins over the copy of a run Garmin Connect or the COROS link sent: the
+    // upload is stored and the linked copy deleted (the server never writes it again while an upload
+    // holds the run), so disconnecting, which deletes what the link sent, leaves the upload. Lever marks
+    // and exclusions made on the linked copy move to the upload's run.
+    var moved=new Map(), nCoros=0;
+    linked.forEach(function(g){
       var c=fresh.filter(function(f){ return sameRunSpan(f.ts,f.durSec,g.ts,g.durSec); })[0];
-      if(c){ replace.push(g.ref); moved.set(g.id, c.id); }
+      if(c){ replace.push(g.ref); moved.set(g.id, c.id); if(g.source==='coros') nCoros++; }
     });
     var added=0; fresh.forEach(function(c){ if(!existing.has(c.id)) added++; });
     var ops=fresh.slice();
@@ -336,7 +338,7 @@ function backfill(candidates){
       });
     });
     return p.then(function(){ return moveRunNotes(moved); }).then(function(){
-      return {added:added, updated:fresh.length-added, replaced:replace.length-moved.size, replacedGarmin:moved.size, dupes:dupes};
+      return {added:added, updated:fresh.length-added, replaced:replace.length-moved.size, replacedGarmin:moved.size-nCoros, replacedCoros:nCoros, dupes:dupes};
     });
   });
 }
@@ -456,14 +458,14 @@ function updateProfileList(key, fn, rerender, okMsg){
     return true;
   }).catch(function(e){ console.error('profile save',e); return fail((e&&e.code)||'save failed'); });
 }
-// Lever marks and exclusions name runs by id. A new one for a run Garmin Connect sent is stored only
-// while that run is: a view opened before Garmin was disconnected still lists the runs the disconnect
+// Lever marks and exclusions name runs by id. A new one for a run Garmin Connect or COROS sent is stored
+// only while that run is: a view opened before the account was disconnected still lists the runs the disconnect
 // deleted, and must not write them back onto the profile. Resolves with the ids of those gone.
 function goneGarminRuns(tx, userRef, key, before, after){
   var gone=new Set();
   if(key!=='runLeverMarks' && key!=='runExcluded') return Promise.resolve(gone);
   var had=new Set(before.map(function(m){ return m&&String(m.id); })), ids=[];
-  after.forEach(function(m){ var id=m&&m.id!=null?String(m.id):''; if(/^garmin_/.test(id) && !had.has(id) && ids.indexOf(id)<0) ids.push(id); });
+  after.forEach(function(m){ var id=m&&m.id!=null?String(m.id):''; if(/^(garmin|coros)_/.test(id) && !had.has(id) && ids.indexOf(id)<0) ids.push(id); });
   return Promise.all(ids.map(function(id){
     return tx.get(userRef.collection('garminActivities').doc(id)).then(function(r){ if(!r.exists) gone.add(id); });
   })).then(function(){ return gone; });

@@ -11,6 +11,10 @@ const admin = require("firebase-admin");
 const crypto = require("crypto");
 const lib = require("./garmin-lib");
 const series = require("./garmin-series");
+// Files are parsed in memory. Nothing parsed is stored as it is: the run doc
+// takes session values, and the series doc (GARMIN_SERIES_UIDS only) 5-second
+// bins of the record values, never GPS positions.
+const { parseFit } = require("./fit-parse");
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -598,30 +602,6 @@ exports.garminPush = onRequest({ cors: false }, async (req, res) => {
   res.status(200).send("OK");
 });
 
-let fitParserP = null;
-function loadFitParser() {
-  if (!fitParserP) {
-    fitParserP = import("fit-file-parser").then((m) => {
-      let P = m.default || m;
-      if (P && P.default) P = P.default;
-      return P;
-    });
-  }
-  return fitParserP;
-}
-
-// Parses in memory: { records, laps, sessions, ... }, or {} when the file
-// can't be read. Nothing parsed is stored as it is: the run doc takes session
-// values, and the series doc (GARMIN_SERIES_UIDS only) 5-second bins of the
-// record values, never GPS positions.
-async function parseFit(buf) {
-  const FitParser = await loadFitParser();
-  return new Promise((resolve) => {
-    const fp = new FitParser({ force: true, mode: "list", speedUnit: "m/s", lengthUnit: "m" });
-    fp.parse(buf, (err, data) => resolve(err || !data ? {} : data));
-  });
-}
-
 async function uidForGarminUser(garminUserId) {
   const snap = await db.collection("garminUsers").doc(String(garminUserId)).get();
   return snap.exists ? snap.get("uid") : null;
@@ -658,7 +638,7 @@ function runUpdate(have, doc, fromFile) {
 // account. The link is read inside the transaction, so a purge (which ends the
 // link before it collects runs) either finds this run or stops it. An
 // overlapping Strava run is replaced. A new run is skipped if the athlete's own
-// watch upload already covers it; an existing one is updated by runUpdate. One
+// watch upload, or a run their COROS link sent, already covers it; an existing one is updated by runUpdate. One
 // transaction, so a summary and a file for the same run handled at the same
 // moment can't both write it as new.
 async function upsertGarminRun(uid, garminUserId, doc, fromFile) {

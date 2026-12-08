@@ -2212,7 +2212,7 @@ function lvApply(kind){
 
 /* ---------- import ----------
    Garmin = the account export (.zip); COROS = a .zip of .fit files (or one .fit). One path: candidate run
-   docs → RunData.backfill (dedupe, Strava/Garmin copies replaced) → reload → status. Progress goes to the
+   docs → RunData.backfill (dedupe, Strava/Garmin/COROS-link copies replaced) → reload → status. Progress goes to the
    strip's status line and the import box's note; the final outcome is also toasted. One import at a time. */
 function impStatus(html, done){
   ['importStatus','importNote'].forEach(function(id){ var e=$(id); if(e) e.innerHTML=html; });
@@ -2254,6 +2254,7 @@ function saveCandidates(candidates){
       verify.then(function(ok){
         var parts=[], stored=(res.updated||0)+(res.dupes||0); if(stored) parts.push(stored+' already stored'); if(res.replaced) parts.push(res.replaced+' Strava-synced replaced by watch data');
         if(res.replacedGarmin) parts.push(res.replacedGarmin+' sent by Garmin Connect replaced by this upload');
+        if(res.replacedCoros) parts.push(res.replacedCoros+' sent by COROS replaced by this upload');
         var head=res.added? '✓ '+plural(res.added,'new run') : '✓ No new runs';
         impDone('<span class="ok">'+head+'</span>'+(parts.length?' · '+parts.join(' · '):''),'ok');
         if(ok===false) console.warn('RunDynamics: elevation did not persist — check Firestore rules', sample&&sample.id);
@@ -2284,13 +2285,14 @@ function stravaBackfill(btn){
   }).then(function(){ BACKFILL_BUSY=false; var b=$('stravaBackfill'); if(b) b.disabled=false; });
 }
 function confirmDeleteAll(btn){
-  var nGarmin=RAW.filter(function(r){ return r.source==='garmin'; }).length;
+  var sent=function(src,name){ var n=RAW.filter(function(r){ return r.source===src; }).length, one=n===1;
+    return n?'\n\n'+n+(one?' run':' runs')+' sent by '+name+' '+(one?'is':'are')+' deleted too, and '+name+' won’t send '+(one?'it':'them')+' again.':''; };
   if(!confirm('Delete ALL of '+who()+' stored run history ('+plural(RAW.length,'run')+')?\n\n'+
     'This clears every imported activity so a fresh export can be re-imported clean — '+
     'use it if a bad activity got stuck in an earlier upload. '+
     'Settings, logged events, dismissed gaps and Lever marks are kept.'+
     (RD.sync.connected?'\n\nStrava-synced runs come back automatically within a day.':'')+
-    (nGarmin?'\n\n'+nGarmin+(nGarmin===1?' run':' runs')+' sent by Garmin Connect '+(nGarmin===1?'is':'are')+' deleted too, and Garmin Connect won’t send '+(nGarmin===1?'it':'them')+' again.':'')+
+    sent('garmin','Garmin Connect')+sent('coros','COROS')+
     '\n\nThis cannot be undone.')) return;
   if(DELETING) return;
   btn.disabled=true; DELETING=true;

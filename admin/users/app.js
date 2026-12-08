@@ -866,6 +866,8 @@ function muDeleteUser(el) {
     if (warn) console.warn('Strava revoke warning:', warn);
     var gWarn = res && res.data && res.data.garminWarning;
     if (gWarn) console.warn('Garmin unlink warning:', gWarn);
+    var cWarn = res && res.data && res.data.corosWarning;
+    if (cWarn) console.warn('COROS unlink warning:', cWarn);
     allUsers = allUsers.filter(function (x) { return x.id !== uid; });
     allUsers.forEach(function (x) { if (x.data.coachUid === uid) x.data.coachUid = null; });
     delete pendingReq[uid];

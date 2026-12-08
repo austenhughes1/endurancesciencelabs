@@ -41,6 +41,7 @@
     <li><strong>Coaching data</strong> — training plans, workout logs and notes, strength-training entries, race goals, and profile details (such as body weight and watch model) that you or your coach enter.</li>
     <li><strong>Strava data</strong> — only if you choose to connect your Strava account (see the Strava section below).</li>
     <li><strong>Garmin data</strong> — only if you choose to connect your Garmin account (see the Garmin section below).</li>
+    <li><strong>COROS data</strong> — only if you choose to connect your COROS account (see the COROS section below).</li>
     <li><strong>Uploaded device files</strong> — activity exports (Garmin or Coros FIT files) that you upload to Training Analysis, and the running metrics parsed from them.</li>
     <li><strong>Form-analysis data (esFormLab)</strong> — running videos you submit are analyzed in your browser; the analysis results, and the captured frames used to generate your PDF report, are associated with your account when you save or download a report.</li>
     <li><strong>Health and training data</strong> — information you choose to enter, such as injury and illness history, date of birth, sex, maximum heart rate, lactate and power-profile test results, coaching requests and feedback messages, and Shockwave or in-person test bookings.</li>
@@ -72,12 +73,23 @@
     <li>You can disconnect at any time in your coaching dashboard, or by removing Endurance Science Labs from the connected apps in your Garmin Connect settings. Either way, we delete the Garmin data we received and your tokens immediately upon disconnection.</li>
   </ul>
 
+  <h2>COROS data</h2>
+  <p>If you connect your COROS account, we collect your runs from COROS's official data service (COROS MCP), using the permission you grant on COROS's authorization screen. Specifically:</p>
+  <ul>
+    <li>COROS's permission covers all of your COROS data, including sleep, health and training plans. We read only your runs, starting 7 days before you connect. We never read the rest, and we never change anything in your COROS account.</li>
+    <li>For each run we keep its name, type, start time, duration, distance, pace, heart rate, elevation gain and loss, cadence, running dynamics (ground contact time and balance, vertical oscillation, vertical ratio and stride length) and training effect. The activity file (FIT) can contain your GPS route; we read it in memory and do not keep the file or the route.</li>
+    <li>We use this data only for Training Analysis (your training load and running form trends) and Injury Patterns.</li>
+    <li>Your COROS data is displayed <strong>only to you and your assigned coach</strong>. It is never shown to other athletes, never published, never sold, never used for advertising or to train AI or machine-learning models, and never shared with third parties.</li>
+    <li>COROS access tokens are stored server-side and are never accessible from the browser.</li>
+    <li>You can disconnect at any time in your coaching dashboard. We then end our access at COROS and delete your tokens and the runs COROS sent. If access ends on COROS's side instead, we stop collecting and delete those runs after 30 days unless you reconnect.</li>
+  </ul>
+
   <h2>Site traffic</h2>
   <p>We count visits with Umami, a web analytics service, to see which pages people use and how they find us. Specifically:</p>
   <ul>
     <li>We send Umami the page visited, the website or campaign link you came from, your screen size and browser language, and steps such as creating an account, adding a video, finishing a scan, opening a report, opening a booking calendar or checkout, and completing a purchase.</li>
     <li>Like any web request, it also carries your IP address and browser type. Umami uses them to estimate your location and to tell one visit from another; it does not store the IP address.</li>
-    <li>We never send your name, email, account ID, videos, results, or any health, training, Strava or Garmin data. We do not use cookies for this.</li>
+    <li>We never send your name, email, account ID, videos, results, or any health, training, Strava, Garmin or COROS data. We do not use cookies for this.</li>
     <li>To opt out, turn on Global Privacy Control or Do Not Track in your browser. We then send nothing to Umami.</li>
   </ul>
 
@@ -85,10 +97,10 @@
   <p>Data is stored in Google Firebase (Firestore and Firebase Authentication, hosted in the United States). Our payment processor is Stripe; our email provider is MailerLite; our site traffic provider is Umami. Each processes data under its own privacy terms and safeguards for international transfers (including standard contractual clauses where applicable).</p>
 
   <h2>Retention</h2>
-  <p>Account and coaching data are kept while your account is active. Strava data is deleted immediately when you disconnect Strava or deauthorize the app, and Garmin data when you disconnect Garmin. To delete your account and all associated data, email us and we will complete the deletion within 30 days.</p>
+  <p>Account and coaching data are kept while your account is active. Strava data is deleted immediately when you disconnect Strava or deauthorize the app, Garmin data when you disconnect Garmin, and COROS data when you disconnect COROS. To delete your account and all associated data, email us and we will complete the deletion within 30 days.</p>
 
   <h2>Legal bases</h2>
-  <p>We process your data to perform our contract with you (providing coaching and analysis services), with your consent (connecting Strava or Garmin, receiving marketing email), and under our legitimate interest in operating, improving and securing the service.</p>
+  <p>We process your data to perform our contract with you (providing coaching and analysis services), with your consent (connecting Strava, Garmin or COROS, receiving marketing email), and under our legitimate interest in operating, improving and securing the service.</p>
 
   <h2>Your rights</h2>
   <p>Under the GDPR and UK GDPR you may request access to, correction of, deletion of, or a portable copy of your personal data, and you may object to or restrict certain processing. Contact us at <a href="mailto:austen@endurancesciencelabs.com">austen@endurancesciencelabs.com</a> and we will respond within 30 days. You also have the right to lodge a complaint with your local supervisory authority.</p>

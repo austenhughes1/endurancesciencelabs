@@ -13,6 +13,8 @@ admin.initializeApp();
 const db = admin.firestore();
 // Garmin Connect (functions/garmin.js); its functions are re-exported at the end.
 const garmin = require("./garmin");
+// The COROS link (functions/coros.js), re-exported the same way.
+const coros = require("./coros");
 
 const STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token";
 const STRAVA_DEAUTHORIZE_URL = "https://www.strava.com/oauth/deauthorize";
@@ -2029,6 +2031,7 @@ exports.adminAssignCoach = onCall({ cors: true }, async (request) => {
 //    - Strava token revoked with Strava (best effort)
 //    - Garmin Connect link ended with Garmin (best effort) and
 //      its Garmin-user mapping removed
+//    - COROS link revoked at COROS (best effort) and its mapping removed
 //    - users/{uid} and all its subcollections
 //    - training plans where they are the athlete (+ workouts,
 //      lifting weeks, synced activities)
@@ -2072,6 +2075,7 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
   const stravaWarning = await revokeStravaToken(uid);
   // Before users/{uid} goes: ending the Garmin link needs the stored token.
   const garminWarning = await garmin.endGarminLinkForDeletion(uid);
+  const corosWarning = await coros.endCorosLinkForDeletion(uid);
 
   // Coach being deleted: unassign their athletes.
   const athletesSnap = await db.collection("users").where("coachUid", "==", uid).get();
@@ -2123,8 +2127,9 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
     athletesUnassigned: athletesSnap.size,
     stravaWarning,
     garminWarning,
+    corosWarning,
   };
 });
-Object.assign(exports, garmin);
+Object.assign(exports, garmin, coros);
 // Claude's read path to the Garmin series (functions/es-mcp.js).
 exports.esMcp = require("./es-mcp").esMcp;
