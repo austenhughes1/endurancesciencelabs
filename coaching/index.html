@@ -4177,7 +4177,7 @@ async function handleGarminReturn() {
 // the preview accounts and accounts that hold a link see the card.
 const COROS_LIVE = false;
 // Athletes trying the link before launch, by uid.
-const COROS_PREVIEW_UIDS = [];
+const COROS_PREVIEW_UIDS = ['dxrgwBaOToaSKQWVPz79sm5xPtu1', 'xkfmqqLXjKTIyXbhmd3tKAWcT6g1'];
 function corosPreviewUser(uid) {
   return !!uid && (uid === ADMIN_UID || COROS_PREVIEW_UIDS.includes(uid));
 }
