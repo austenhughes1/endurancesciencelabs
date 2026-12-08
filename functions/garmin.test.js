@@ -2181,6 +2181,27 @@ function runFitWithDataField() {
   msgs.push({ global: 18, fields: RUN_SESSION, dev: [[9, F32, -1.3], [10, F32, 2.25], [11, F32, 0]] });
   return fitFileOf(msgs);
 }
+// The same run from TBR Form Score 1.0, as its FIT fields are typed: Form
+// Score a uint8 with 255 for no score, Lap GCT a uint16, Lap Type 2 for a run
+// of one kind so far, Rec Drift and Easy Drift in the session.
+function runFitWithDataFieldV1() {
+  var defs = [[0, U8, 'Form Score', ''], [2, F32, 'Lap Form Score', ''], [3, U8, 'Lap Type', ''], [4, U16, 'Lap GCT', 'ms'],
+    [5, F32, 'Rep Drift', '/rep'], [6, F32, 'Easy Drift', '/10min'], [7, F32, 'Form Drift', '/10min'], [15, F32, 'Rec Drift', '/rec']];
+  var msgs = [{ global: 207, fields: [[3, U8, 0]] }].concat(defs.map(function (d) {
+    return { global: 206, fields: [[0, U8, 0], [1, U8, d[0]], [2, U8, d[1]], [3, STR, d[2], 32], [8, STR, d[3], 16]] };
+  }));
+  for (var t = 0; t < 10; t++) {
+    var r = recordMsg(t, { alt: 1600, hr: 150, cad: 86, speed: 3300, power: 300, vo: 80, gct: 240, bal: 49, step: 1200 });
+    r.dev = [[0, U8, t < 2 || t > 4 ? 255 : 90 + t]];
+    msgs.push(r);
+  }
+  [[2, 245, 91.5], [255, 65535, NaN]].forEach(function (l, i) {
+    msgs.push({ global: 19, fields: [[253, U32, FIT_T0 + 5 + 5 * i], [2, U32, FIT_T0 + 5 * i], [7, U32, 5000], [8, U32, 5000]],
+      dev: [[2, F32, l[2]], [3, U8, l[0]], [4, U16, l[1]]] });
+  });
+  msgs.push({ global: 18, fields: RUN_SESSION, dev: [[5, F32, NaN], [6, F32, -0.5], [7, F32, 1.5], [15, F32, 0.25]] });
+  return fitFileOf(msgs);
+}
 function rideFitWithRecords() {
   var msgs = [];
   for (var t = 0; t < 5; t++) msgs.push({ global: 20, fields: [[253, U32, FIT_T0 + t], [3, U8, 130], [4, U8, 90], [6, U16, 9000], [7, U16, 250 + 10 * t]] });
@@ -2259,6 +2280,16 @@ fitSection('a run file keeps a 5 s series for a listed account only, from the re
   eq('no GPS position anywhere in it', /position|lat|long/i.test(JSON.stringify(d)), false);
   eq('no data-field keys without the data field', [Object.keys(d.series).length, 'formDrift' in d.session], [9, false]);
   eq('inbox drained', inbox().length, 0);
+});
+
+fitSection('a run recorded with TBR Form Score 1.0: its no-value codes are null, its drifts are read by their new names', async function () {
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = runFitWithDataFieldV1();
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  var d = doc('users/u-s/garminSeries/9001');
+  eq('Form Score x100; 255 = no score, never averaged in', d.series.formScore, [9300, null]);
+  eq('lap type 2 kept; 255, 65535 and NaN are null', d.laps.map(function (l) { return [l.lapType, l.lapPodGct, l.lapFormScore]; }), [[2, 245, 91.5], [null, null, null]]);
+  eq('session drifts', [d.session.formDrift, d.session.repDrift, d.session.recoveryDrift, d.session.easyDrift], [1.5, null, 0.25, -0.5]);
 });
 
 fitSection("a run recorded with the Connect IQ data field keeps its developer fields, from the real FIT parser", async function () {

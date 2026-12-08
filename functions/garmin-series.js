@@ -102,8 +102,14 @@ function lapDevFields(l) {
     lapType: typeof type === "string" ? type.trim() || null : devNum(type),
   };
 }
+// TBR Form Score 1.0 renamed "Recovery Drift" to "Rec Drift" and added "Easy
+// Drift"; files from 4.6 and older carry the old name.
 function sessionDevFields(s) {
-  return { formDrift: devNum(s["Form Drift"]), repDrift: devNum(s["Rep Drift"]), recoveryDrift: devNum(s["Recovery Drift"]) };
+  const rec = devNum(s["Rec Drift"]);
+  return {
+    formDrift: devNum(s["Form Drift"]), repDrift: devNum(s["Rep Drift"]),
+    recoveryDrift: rec != null ? rec : devNum(s["Recovery Drift"]), easyDrift: devNum(s["Easy Drift"]),
+  };
 }
 
 // records (sorted, each with a finite .ms and its recordValues as .v) ->
@@ -247,7 +253,7 @@ function itemFields(item) {
 //
 // When the file carries a value from the Connect IQ data field anywhere, the
 // series has all of DEV_FIELDS, every lap the three lap values and the session
-// the three drifts, null where absent. Otherwise none of them are added.
+// the four drifts, null where absent. Otherwise none of them are added.
 function buildSeriesDoc(item, fitData, step) {
   step = step || STEPS[0];
   if (!item || item.activityId == null) return null;

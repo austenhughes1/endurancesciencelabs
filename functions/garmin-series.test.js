@@ -278,7 +278,7 @@ section('without the data field an activity stores exactly as before', function 
   var plain = gs.buildSeriesDoc(item(), data);
   eq('the nine series fields', Object.keys(plain.series), BASE_FIELDS);
   eq('laps: the six lap values', Object.keys(plain.laps[0]), ['startSec', 'durSec', 'distM', 'avgHr', 'avgSpeedCms', 'avgPower']);
-  eq('session: no drift keys', ['formDrift', 'repDrift', 'recoveryDrift'].filter(function (k) { return k in plain.session; }), []);
+  eq('session: no drift keys', ['formDrift', 'repDrift', 'recoveryDrift', 'easyDrift'].filter(function (k) { return k in plain.session; }), []);
 
   // Another app's developer fields, and the data field's names with nothing
   // in them, change nothing.
@@ -312,7 +312,7 @@ section("the data field's lap and session values", function () {
     [[243.4, 80.45, 1], [null, null, 'rep'], [null, null, null]]);
   eq('lap keys in order', Object.keys(d.laps[0]), ['startSec', 'durSec', 'distM', 'avgHr', 'avgSpeedCms', 'avgPower', 'lapPodGct', 'lapFormScore', 'lapType']);
   eq('session drifts; 0 and negative are values', [d.session.formDrift, d.session.repDrift, d.session.recoveryDrift], [-1.3, 2.25, 0]);
-  eq('the drifts follow the base session values', Object.keys(d.session).slice(-4), ['tss', 'formDrift', 'repDrift', 'recoveryDrift']);
+  eq('the drifts follow the base session values', Object.keys(d.session).slice(-5), ['tss', 'formDrift', 'repDrift', 'recoveryDrift', 'easyDrift']);
   function allNull(a) { return a.every(function (v) { return v === null; }); }
   var lapOnly = gs.buildSeriesDoc(item(), { records: data.records, laps: data.laps.slice(0, 1) });
   eq('a lap value alone brings the six series fields, all null', [Object.keys(lapOnly.series), lapOnly.n, gs.DEV_FIELDS.every(function (f) { return allNull(lapOnly.series[f]); })],

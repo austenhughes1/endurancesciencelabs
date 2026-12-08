@@ -274,8 +274,8 @@ const DESCRIPTIONS = {
     "(power W, speed cm/s, hr bpm, cadence spm (running) or rpm, alt dm, gct ms, vo mm, stepLen mm, gctBalL percent x100; null = no data, e.g. a timer pause). " +
     "Activities recorded with the athlete's Connect IQ data field also carry its values: in the series podGctL and podGctR (pod GCT left/right, ms), " +
     "podCad (pod cadence, spm), podSrc (the field's pod-source value as written, last value in the bin), formScore (Form Score x100) and swingPct " +
-    "(the field's \"Flight Time\", percent x100); on each lap lapPodGct (ms), lapFormScore and lapType; in the session formDrift, repDrift and " +
-    "recoveryDrift. Other activities have none of these keys.",
+    "(the field's \"Flight Time\", percent x100); on each lap lapPodGct (ms), lapFormScore and lapType (1 rep, 0 easy or recovery, 2 the run had one kind of " +
+    "running so far); in the session formDrift and easyDrift (points per 10 min), repDrift (per rep) and recoveryDrift (per recovery). Other activities have none of these keys.",
   get_series: "An activity's series only, optionally a subset of fields and re-binned to step 10 or 30 seconds (mean per bin; altitude and podSrc " +
     "last value). Default: every field the activity stores. podGctL, podGctR, podCad, podSrc, formScore and swingPct exist only on activities " +
     "recorded with the Connect IQ data field. Use this over get_activity for long activities.",

@@ -35,7 +35,7 @@ session      { avgHr, maxHr, avgPower, normPower, avgSpeedCms, totalAscentM,
                totalDescentM, avgCadence, avgGct, avgVo, avgStepLen, avgVratio,
                avgGctBalL, aerobicTE, anaerobicTE, trainingLoad,
                intensityFactor, thresholdPower, tss }   null where the FIT lacks it
-             with the data field also formDrift, repDrift, recoveryDrift
+             with the data field also formDrift, repDrift, recoveryDrift, easyDrift
 fromFile     true once the FIT has landed; false while only the summary has
 seriesOmitted true when even 30 s bins were too big (series null, n 0)
 createdAt    server timestamp
@@ -87,15 +87,20 @@ session under their FIT field name exactly as written, spaces included
 |---|---|---|
 | `pod_gct_l`, `pod_gct_r`, `pod_cad`, `pod_src`, `Form Score`, `Flight Time` | record | series `podGctL`, `podGctR`, `podCad`, `podSrc`, `formScore`, `swingPct` (units above) |
 | `Lap GCT`, `Lap Form Score`, `Lap Type` | lap | `lapPodGct` (ms; 0 is null), `lapFormScore`, `lapType` on each lap |
-| `Form Drift`, `Rep Drift`, `Recovery Drift` | session | `session.formDrift`, `repDrift`, `recoveryDrift` |
+| `Form Drift`, `Rep Drift`, `Rec Drift` (`Recovery Drift` up to 4.6), `Easy Drift` (from 1.0) | session | `session.formDrift`, `repDrift`, `recoveryDrift`, `easyDrift` |
 
 Lap and session values are stored as the data field wrote them. A float32
 comes out of the parser with noise (243.4 reads as 243.39999389…), so it is
 cut back to float32's 7 significant digits. An invalid float32 arrives as
-NaN and is stored as null. `lapType` is the number or text the field wrote.
+NaN and is stored as null. `lapType` is the number or text the field wrote:
+1 rep, 0 easy or recovery, and from TBR Form Score 1.0 also 2, the run had one
+kind of running so far. 1.0 writes 255 (`Form Score`, `Lap Type`) and 65535
+(`Lap GCT`) for no value; the parser drops both, so they are null here.
+1.0's `Lap Types` (every lap's final kind, 14 bytes) is not read: the parser
+returns only the first byte of a developer field array.
 
 All or nothing: if the file carries any value from the data field (in a
-record, a lap or the session), the doc gets all twelve, null where there is
+record, a lap or the session), the doc gets all thirteen, null where there is
 none. Otherwise none of the keys are added, and the doc is exactly what it
 was before the data field was supported. A pod GCT or cadence of 0, an empty
 `Lap Type` and NaN do not count as a value.

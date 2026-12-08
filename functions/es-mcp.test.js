@@ -358,7 +358,7 @@ sdkSection('an MCP client can connect, list the tools and call them', async func
       'podGctL', 'podGctR', 'podCad', 'podSrc', 'formScore', 'swingPct']);
     var actDesc = tools.find(function (t) { return t.name === 'get_activity'; }).description;
     eq('get_activity describes every data-field key', ['podGctL', 'podGctR', 'podCad', 'podSrc', 'formScore', 'swingPct', 'lapPodGct', 'lapFormScore', 'lapType',
-      'formDrift', 'repDrift', 'recoveryDrift'].filter(function (k) { return actDesc.indexOf(k) < 0; }), []);
+      'formDrift', 'repDrift', 'recoveryDrift', 'easyDrift'].filter(function (k) { return actDesc.indexOf(k) < 0; }), []);
     var wrong = await rpc(base, '/esMcp/wrong-key', 'initialize', {});
     eq('wrong key over HTTP: 404', [wrong.status, wrong.body], [404, 'Not found']);
   } finally {
