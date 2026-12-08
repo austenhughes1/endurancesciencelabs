@@ -3901,9 +3901,9 @@ function handleStravaReturn() {
 // ══════════════════════════════════════════════════════════
 //  GARMIN CONNECT
 // ══════════════════════════════════════════════════════════
-// Garmin Connect link. Shown to the preview accounts only until launch; set to
-// true to let every athlete and coach link Garmin Connect.
-const GARMIN_CONNECT_LIVE = false;
+// Garmin Connect link: every athlete and coach can link. Set to false to show
+// the card only to the preview accounts and to accounts that hold a link.
+const GARMIN_CONNECT_LIVE = true;
 // Preview accounts besides the admin: the owner's own test accounts, for trying
 // the athlete side before launch. Accounts the owner controls only.
 const GARMIN_PREVIEW_UIDS = [
