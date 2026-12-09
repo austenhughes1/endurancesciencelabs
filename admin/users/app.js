@@ -9,8 +9,10 @@
 //     closes a pending coaching request and tells the athlete (D8).
 //   - switch a user's role between athlete and coach (users/{uid}.role)
 //   - toggle feature access (users/{uid}.features.{feature})
-//   - disconnect a user's Strava (deauthorizeStrava with athleteUid —
-//     the function only honors athleteUid when the caller is the admin)
+//   - see which services a user has linked (Strava, Garmin, COROS) and
+//     disconnect their Strava (deauthorizeStrava with athleteUid — the
+//     function only honors athleteUid when the caller is the admin;
+//     Garmin and COROS have no admin unlink, so they show status only)
 //   - permanently delete a user (adminDeleteUser — removes their data
 //     and their sign-in account; refused while a Stripe sub is active)
 //
@@ -45,7 +47,7 @@ var COLUMNS = [
   { key: 'role',     label: 'Role',          sortable: true },
   { key: 'coach',    label: 'Coach &amp; coaching', sortable: true },
   { key: 'feats',    label: 'Access grants', sortable: false },
-  { key: 'strava',   label: 'Strava',        sortable: true },
+  { key: 'conns',    label: 'Connections',   sortable: true },
   { key: 'joined',   label: 'Joined',        sortable: true }
 ];
 var NCOLS = COLUMNS.length;
@@ -115,6 +117,12 @@ function loadUsers() {
           createdAt: u.createdAt, lastSignInAt: u.lastSignInAt,
           hasDoc: u.hasDoc, hasAuth: u.hasAuth, disabled: u.disabled,
           stravaConnected: u.stravaConnected === true,
+          // listAllUsers returns the whole users/{uid} doc, so the Garmin
+          // and COROS link fields ride along with no server change.
+          garminConnected: u.garminConnected === true,
+          garminSharing: u.garminSharing,
+          corosConnected: u.corosConnected === true,
+          corosReconnect: u.corosReconnect === true,
           // Optional server fields (D12 #12): listAllUsers returns
           // coachingTier "Full Access" | "Standard" | null, coachingStatus
           // ("active" | "trialing" | "past_due") and coachingRequestPending.
@@ -290,6 +298,11 @@ function statusChips(u) {
   return chips;
 }
 
+// Linked services, in column order.
+function connCount(d) {
+  return (d.stravaConnected ? 1 : 0) + (d.garminConnected ? 1 : 0) + (d.corosConnected ? 1 : 0);
+}
+
 // ── Filtering + sorting ──────────────────────────────────────────
 function visibleUsers() {
   var out = allUsers.filter(function (u) {
@@ -321,7 +334,7 @@ function sortValue(u) {
   switch (sort.key) {
     case 'role':     return isCoachRole(d) ? 'coach' : 'athlete';
     case 'coach':    return (coachMap[d.coachUid] || '￿').toLowerCase(); // unassigned sorts last
-    case 'strava':   return d.stravaConnected ? 0 : 1; // connected sorts first (asc)
+    case 'conns':    return -connCount(d); // most links sort first (asc)
     case 'joined':   return createdSeconds(d.createdAt) || 0;
     case 'name':
     default:         return (d.displayName || d.email || '').toLowerCase();
@@ -468,18 +481,28 @@ function renderBody() {
       : d.coachingTier === 'standard' ? 'Coaching via Standard subscription' : '';
     if (via) featsCell += '<div class="mu-feats-note">' + via + '</div>';
 
-    // Strava cell — connection badge + admin unlink (calls deauthorizeStrava
-    // on the athlete's behalf: revokes the token and deletes synced data)
-    var stravaCell;
+    // Connections cell: one line per linked service. Strava carries the
+    // admin unlink (deauthorizeStrava on the athlete's behalf revokes the
+    // token and deletes synced data); Garmin and COROS show status only.
+    var conns = '';
     if (d.stravaConnected) {
-      stravaCell = '<div class="mu-strava">'
-        + '<span class="esl-badge mu-strava-badge">' + STRAVA_LOGO_SVG + 'Connected</span>'
+      conns += '<div class="mu-conn">'
+        + '<span class="esl-badge mu-strava-badge">' + STRAVA_LOGO_SVG + 'Strava</span>'
         + '<button type="button" class="mu-strava-unlink esl-btn esl-btn--outline esl-btn--sm" data-uid="' + esc(uid) + '" '
         + 'aria-label="Unlink Strava for ' + esc(name) + '" title="Revoke this user’s Strava access and delete synced data">Unlink</button>'
         + '</div>';
-    } else {
-      stravaCell = '<span class="mu-coach-na">—</span>';
     }
+    if (d.garminConnected) {
+      conns += '<div class="mu-conn"><span class="esl-badge">Garmin</span>'
+        + (d.garminSharing === false ? '<span class="esl-badge esl-badge--warn" title="Linked, but the athlete turned off sharing in Garmin Connect">Sharing off</span>' : '')
+        + '</div>';
+    }
+    if (d.corosConnected) {
+      conns += '<div class="mu-conn"><span class="esl-badge">COROS</span>'
+        + (d.corosReconnect ? '<span class="esl-badge esl-badge--warn" title="COROS ended the link; their runs are deleted if they don’t reconnect within 30 days">Reconnect needed</span>' : '')
+        + '</div>';
+    }
+    var connsCell = conns ? '<div class="mu-conns">' + conns + '</div>' : '<span class="mu-coach-na">—</span>';
 
     // Joined cell
     var joined = createdSeconds(d.createdAt);
@@ -490,7 +513,7 @@ function renderBody() {
       + '<td>' + roleCell + '</td>'
       + '<td>' + coachCell + '</td>'
       + '<td>' + featsCell + '</td>'
-      + '<td>' + stravaCell + '</td>'
+      + '<td>' + connsCell + '</td>'
       + '<td>' + joinedCell + '</td>'
       + '</tr>';
   }).join('');
@@ -849,6 +872,7 @@ function muDeleteUser(el) {
     + '  • Their notifications and coaching requests\n'
     + '  • Their Strava connection (access is revoked)\n'
     + '  • Their Garmin Connect link (ended with Garmin)\n'
+    + '  • Their COROS link (ended with COROS)\n'
     + (u.data.role === 'coach' ? '  • Their athletes will become unassigned\n' : '')
     + '\nThis cannot be undone. Type ' + expected + ' to confirm.'
   );
