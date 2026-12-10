@@ -193,6 +193,47 @@ The maths (`functions/pod-metrics.js`, pinned in `pod-metrics.test.js`):
   the mean of the bins whose middle falls between its start and the next
   lap's.
 
+### Pod .fit files kept from imports
+
+Every Training Analysis import also keeps the `.fit` file of each activity
+recorded with foot pods, as it was uploaded. This covers a Garmin account
+export, a COROS `.zip` or a single `.fit`, and any sport. The rule is the one
+above: some record has a pod GCT or pod cadence above 0. A file recorded with
+the data field and a strap only is not kept. Everything else in an import
+stays in the browser, which stores run summaries only.
+
+- **Browser** (`shared/run-dynamics-data.js`). While it parses, `fitReader`
+  hands each pod file (`fitHasPod`) to `podKeeper`. That queue sends files to
+  the `keepPodFit` callable two at a time, with at most four waiting, so a
+  long export is never all in memory. It stops after an error every later
+  file would get too: `failed-precondition`, `permission-denied`,
+  `unauthenticated` or `not-found`. The status line counts the files kept,
+  already kept and not kept. A file not kept is kept by importing again.
+- **Server** (`functions/pod-fits.js`). `keepPodFit({ uid?, fit })` takes the
+  file as base64, up to 10 MiB. Who may send for whom follows the
+  `garminActivities` rule: the athlete, their coach of record or the admin.
+  The server parses the file again and keeps it only if the rule holds, at
+  `podFits/{uid}/{UTC start yyyymmddhhmmss}.fit` in the Firebase Storage
+  bucket `es-form-labs.firebasestorage.app`. Custom metadata records `uid`,
+  `startTs`, `keptBy` and `source: "import"`. It writes with
+  `ifGenerationMatch: 0`, so a kept file is never overwritten, and a
+  re-import answers `{ kept: true, already: true }`. If there is no bucket,
+  it answers `failed-precondition` and the import still saves its runs.
+- **Rules** (`storage.rules.txt`). No client may read or write the bucket;
+  only the admin SDK touches it.
+- **Deletion.** `adminDeleteUser` deletes an account's files (`deleteFor`)
+  before anything in Firestore, and stops if it can't. Neither "Delete all
+  run history" nor a Garmin disconnect removes them: the athlete uploaded
+  them, they weren't received from Garmin. The confirm says so.
+- **Setup, once.** Start Firebase Storage in the console in production mode.
+  Its API answered 404 for both default bucket names on 2026-12-10, so it was
+  never set up. Then deploy `keepPodFit` and `adminDeleteUser`.
+
+Tests: `functions/pod-fits.test.js` runs the real parser on made-up files
+built with `functions/fit-build.js`. It checks that the browser's
+`fitHasPod` and the server's `podInfo` agree on each file.
+`shared/run-dynamics-archive.test.js` covers the reader and the queue.
+
 ## Configuration
 
 Set both in `functions/.env`, next to `GARMIN_PUSH_KEY`. Neither value goes
@@ -206,7 +247,9 @@ into the repo.
   `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
 
 The functions need redeploying after either changes. The Firestore rules need
-deploying once, for the `garminSeries` block. Pod runs changed no rule.
+deploying once, for the `garminSeries` block. Pod runs changed no rule; the
+pod `.fit` files add `storage.rules.txt` (deny all), which is what production
+mode sets.
 
 Optional: Firestore indexes every distinct value in an array field by
 default. A single-field index exemption on the `garminSeries` collection

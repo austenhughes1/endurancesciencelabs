@@ -42,7 +42,8 @@ esmetaboliclab/     lactate and power profiles; js/lib/ engines, js/ui/ views,
                     tests/ is a browser validation page
 training-analysis/  Training Analysis and Injury Patterns page (?view=injury);
                     the view itself is shared/run-dynamics.js (its Pod runs section reads
-                    the callables listPodRuns / getPodRun, functions/pod-runs.js)
+                    the callables listPodRuns / getPodRun, functions/pod-runs.js; an
+                    import sends pod .fit files to keepPodFit, functions/pod-fits.js)
 running-dynamics/   redirect to /training-analysis/ for old links
 shared/             modules used across pages: site.js/.css, run-dynamics.js (view),
                     run-dynamics-data.js (its numbers, + .test.js), run-load-model.js
@@ -58,10 +59,12 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     path to them; docs/garmin-series.md), pod-metrics.js (pod-run
                     maths: flight time, GCT balance, run summary, charts; Form Score
                     is never recomputed), pod-runs.js (Training Analysis's Pod runs
-                    callables: the athlete, their coach, the admin),
+                    callables: the athlete, their coach, the admin), pod-fits.js
+                    (keepPodFit: an import's .fit files with pod data, kept in
+                    Cloud Storage podFits/{uid}/; adminDeleteUser deletes them),
                     coros.js, coros-lib.js (COROS link: OAuth, 30-minute poll,
                     purge; docs/coros.md), fit-parse.js (FIT parser, Garmin + COROS),
-                    fake-firestore.js (tests only),
+                    fake-firestore.js and fit-build.js (made-up FIT files; tests only),
                     form-session.js (the emails a paid one-on-one form session
                     sends over SMTP; the trigger is onFormSessionPayment in index.js),
                     event-report.js (the admin's event hand-off: sendEventReport
@@ -69,6 +72,7 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     email, made with no password; accountSetup backs the sign-in
                     screen's setup panel; docs/esformlab.md 12.4)
 firestore.rules.txt the Firestore rules, kept as text
+storage.rules.txt   the Cloud Storage rules (deny every client), kept as text
 scripts/            register-coros-client.js (the owner runs it once),
                     backfill-pod-runs.js (marks series docs stored before hasPod;
                     the owner runs it against es-form-labs)
@@ -80,7 +84,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all twenty-eight suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all twenty-nine suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -102,6 +106,7 @@ node functions/garmin-series.test.js
 node functions/pod-metrics.test.js
 node functions/es-mcp.test.js
 node functions/pod-runs.test.js
+node functions/pod-fits.test.js
 node functions/form-session.test.js
 node functions/event-report.test.js
 node esformlab/v2/build-page.js --check   # v2 script tags in esformlab/index.html current; page still fits v2
@@ -131,7 +136,8 @@ es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
 esformlab-report-data 130). 2026-12-10, every athlete's runs get a series:
 garmin-series runs 122, garmin 655 with `npm install`. 2026-12-10, Pod runs in Training
 Analysis: garmin-series runs 132; pod-metrics (after garmin-series) 67; pod-runs (after
-es-mcp) 55.
+es-mcp) 55. 2026-12-10, pod .fit files kept from imports: run-dynamics-archive runs 74;
+pod-fits (after pod-runs) 44, or 71 with `npm install`.
 
 ## Conventions
 

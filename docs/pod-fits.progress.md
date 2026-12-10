@@ -24,7 +24,7 @@ Branch: feat/pod-fits (from main at 38ae831).
       - admin acting as the athlete, and admin on /coaching/ → Training Analysis tab: payload uid is the
         athlete's, the caller the admin
       - export help copy (light) reads as written; no page, console or step errors in any run
-- [ ] Docs: docs/garmin-series.md section, AGENTS.md layout, suites, baseline
+- [x] Docs: docs/garmin-series.md section, AGENTS.md layout, suites, baseline
 - [ ] Owner: set up Firebase Storage, deploy, push (commands in the final report)
 
 ## Decisions
