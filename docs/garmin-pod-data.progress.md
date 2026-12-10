@@ -32,7 +32,13 @@ Branch feat/garmin-pod-data, from feat/pod-fits (d24079c live + 0d9af9e docs).
 - [x] Builder in garmin-series.js + garmin-series.test.js (160 checks; 3 mutations caught)
 - [x] Intake + purge in garmin.js + garmin.test.js (684 checks, 539 without the parser; 6 mutations caught)
 - [x] Rules block, privacy copy, docs/garmin-series.md, AGENTS.md (npm test exit 0)
-- [ ] Owner: deploy the four functions that write or purge it (onGarminInbox,
+- [x] (2026-12-10: deployed, Successful update for all four; pushed 4a128bd) Owner: deploy the four functions that write or purge it (onGarminInbox,
       disconnectGarmin, refreshGarminTokens, finishGarminLink; adminDeleteUser
       needs nothing, recursiveDelete covers it), rules (optional: same effect
       as the catch-all), push
+
+## After
+
+Owner, 2026-12-10: imports keep their .fit files (podFits/ in Cloud Storage);
+pod data from Garmin is in garminPodData. Two places is fine: whatever uses
+pod data later reads both.
