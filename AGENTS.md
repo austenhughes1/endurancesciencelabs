@@ -119,7 +119,8 @@ checks, in that order; the two event-report suites added that day run 117
 and 74 checks; run-dynamics-garmin runs 59. The FIT, MCP-handshake and esFormLab PDF-render sections need
 `npm install` in functions/; without it they print SKIPPED, and with it garmin,
 es-mcp and esformlab-report-data run more checks (garmin 644, es-mcp 74,
-esformlab-report-data 130).
+esformlab-report-data 130). 2026-12-10, every athlete's runs get a series:
+garmin-series runs 122, garmin 655 with `npm install`.
 
 ## Conventions
 

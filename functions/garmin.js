@@ -1,8 +1,8 @@
 // Garmin Connect link for Running Dynamics: OAuth (PKCE), push intake, the
 // inbox worker, disconnect, token upkeep and purge. Garmin runs land in
-// users/{uid}/garminActivities with source "garmin"; for the accounts in
-// GARMIN_SERIES_UIDS, every activity also lands in users/{uid}/garminSeries
-// (garmin-series.js).
+// users/{uid}/garminActivities with source "garmin"; every run also lands in
+// users/{uid}/garminSeries, and for the accounts in GARMIN_SERIES_UIDS so does
+// every other activity (garmin-series.js).
 "use strict";
 const { onRequest, onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
@@ -12,7 +12,7 @@ const crypto = require("crypto");
 const lib = require("./garmin-lib");
 const series = require("./garmin-series");
 // Files are parsed in memory. Nothing parsed is stored as it is: the run doc
-// takes session values, and the series doc (GARMIN_SERIES_UIDS only) 5-second
+// takes session values, and the series doc 5-second
 // bins of the record values, never GPS positions.
 const { parseFit } = require("./fit-parse");
 
@@ -818,7 +818,7 @@ async function handleGarminItem(kind, item, receivedAt) {
   }
   const user = await db.collection("users").doc(uid).get();
   if (user.get("garminSharing") === false) return;
-  const keepSeries = series.seriesUids().includes(uid);
+  const keepSeries = series.keepsSeries(uid, item.activityType);
   if (kind === "activities") {
     const doc = lib.runDocFromSummary(item);
     if (doc) await upsertGarminRun(uid, item.userId, doc, false);

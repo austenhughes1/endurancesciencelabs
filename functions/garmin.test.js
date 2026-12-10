@@ -2124,7 +2124,7 @@ section('garminPush queues non-run activities only for the accounts in GARMIN_SE
   eq('the lookup failing: an error, so Garmin sends it again', [res.code, inbox().length], [503, 0]);
 });
 
-fitSection('a run file keeps a 5 s series for a listed account only, from the real FIT parser', async function () {
+fitSection('a run file keeps a 5 s series for every linked account, listed or not, from the real FIT parser', async function () {
   linkedWithSeries();
   garmin.files[FILE_URL] = runFitWithRecords();
   garmin.files[S_RUN_URL] = runFitWithRecords();
@@ -2134,8 +2134,9 @@ fitSection('a run file keeps a 5 s series for a listed account only, from the re
   eq('each file downloaded once', calls, ['GET file', 'GET file']);
   eq('both runs land as before', [runIds('u-a'), runIds('u-s')], [['garmin_9001'], ['garmin_9001']]);
   eq('the run doc is unchanged by the series', doc('users/u-s/garminActivities/garmin_9001').gct, 245);
-  eq('no series for an account not listed', seriesIds('u-a'), []);
+  eq('a series for an account not listed', seriesIds('u-a'), ['9001']);
   eq('a series for the listed one', seriesIds('u-s'), ['9001']);
+  eq('the same series either way', doc('users/u-a/garminSeries/9001').series, doc('users/u-s/garminSeries/9001').series);
   var d = doc('users/u-s/garminSeries/9001');
   eq('identity', [d.activityId, d.sport, d.subType, d.title, d.deviceName, d.startTs], ['9001', 'running', 'running', 'Easy run', 'Forerunner 965', T0]);
   eq('step and n', [d.step, d.n], [5, 2]);
@@ -2187,6 +2188,29 @@ fitSection("a run recorded with the Connect IQ data field keeps its developer fi
   eq('session drifts', [d.session.formDrift, d.session.repDrift, d.session.recoveryDrift], [-1.3, 2.25, 0]);
   eq('the session otherwise as without it', [d.session.avgHr, d.session.avgGct, d.durSec], [150, 245, 2400]);
   eq('the run doc is unchanged by the data field', [doc('users/u-s/garminActivities/garmin_9001').gct, Object.keys(doc('users/u-s/garminActivities/garmin_9001')).filter(function (k) { return /pod|form|drift|swing/i.test(k); })], [245, []]);
+});
+
+fitSection("an account not listed keeps the Connect IQ data field's values on its runs too", async function () {
+  linked();
+  garmin.files[FILE_URL] = runFitWithDataField();
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [FILE_ITEM] }); await work(); });
+  var d = doc('users/u-a/garminSeries/9001');
+  eq('pod GCT left and right, pod cadence', [d.series.podGctL, d.series.podGctR, d.series.podCad], [[242, 247], [252, 257], [176, 176]]);
+  eq('Form Score and lap values', [d.series.formScore, d.laps[0].lapPodGct, d.laps[0].lapType], [[8020, 8070], 243.4, 1]);
+  eq('session drifts', [d.session.formDrift, d.session.repDrift], [-1.3, 2.25]);
+  eq('the run lands as before', runIds('u-a'), ['garmin_9001']);
+});
+
+section("an account not listed gets no series for a ride or swim, even one already queued", async function () {
+  linked();
+  await withSeriesUids('u-s', async function () { await push({ activities: [copy(RIDE_SUMMARY, { userId: 'g-111' })] }); await work(); });
+  eq('dropped at the push', [inbox().length, seriesIds('u-a')], [0, []]);
+  // A ride queued while the account was listed, handled after it was taken off.
+  store.set('garminInbox/queued-ride', { kind: 'activities', item: copy(RIDE_SUMMARY, { userId: 'g-111' }), receivedAt: Timestamp.now() });
+  await work();
+  eq('handled with no series and no run', [seriesIds('u-a'), runIds('u-a')], [[], []]);
+  await withSeriesUids('u-s', async function () { await push({ activities: [SUMMARY] }); await work(); });
+  eq("its run's summary makes a series doc", [seriesIds('u-a'), doc('users/u-a/garminSeries/9001').fromFile], [['9001'], false]);
 });
 
 fitSection("a listed account's ride lands as a series doc, not a run", async function () {

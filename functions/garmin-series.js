@@ -1,5 +1,5 @@
-// Compact activity series for the accounts in GARMIN_SERIES_UIDS (pure, no
-// Firebase). The inbox worker builds one from each pushed FIT file it parses
+// Compact activity series (pure, no Firebase): every linked athlete's runs,
+// and every sport for the accounts in GARMIN_SERIES_UIDS. The inbox worker builds one from each pushed FIT file it parses
 // in memory and stores it at users/{uid}/garminSeries/{activityId}; the FIT
 // itself is never kept, and neither are GPS positions. esMcp serves these
 // docs to Claude. Shape and units: docs/garmin-series.md.
@@ -19,11 +19,18 @@ const STEPS = [5, 10, 30];
 // Firestore's limit is 1 MiB a doc; a series above this is binned coarser.
 const MAX_DOC_BYTES = 800 * 1024;
 
-// The uids that get the series and all-sport intake, from the
-// comma-separated GARMIN_SERIES_UIDS. Empty when it is unset.
+// The uids whose every sport gets a series (all-sport intake), from the
+// comma-separated GARMIN_SERIES_UIDS. Empty when it is unset. Runs get one
+// for every linked athlete, listed or not.
 function seriesUids(env) {
   return String((env || process.env).GARMIN_SERIES_UIDS || "")
     .split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+// Whether an activity of this Garmin type, for this uid, gets a series doc:
+// any run, or any activity of a listed uid.
+function keepsSeries(uid, activityType, env) {
+  return !!lib.runTypeFor(activityType) || seriesUids(env).includes(uid);
 }
 
 // Garmin activityType -> "running" | "cycling" | "swimming" | the type
@@ -343,6 +350,6 @@ function mergeSeries(have, add, fromFile) {
 }
 
 module.exports = {
-  FIELDS, DEV_FIELDS, STEPS, MAX_DOC_BYTES, seriesUids, sportFor, buildSeriesDoc, rebin,
+  FIELDS, DEV_FIELDS, STEPS, MAX_DOC_BYTES, seriesUids, keepsSeries, sportFor, buildSeriesDoc, rebin,
   seriesFromSummary, mergeSeries, estimateBytes,
 };

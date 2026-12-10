@@ -41,6 +41,16 @@ section('sportFor maps Garmin activity types', function () {
   eq('none', [gs.sportFor(''), gs.sportFor(undefined)], [null, null]);
 });
 
+section('keepsSeries: every run, and every activity of a listed uid', function () {
+  var env = { GARMIN_SERIES_UIDS: 'u-s' };
+  eq('a run, not listed', gs.keepsSeries('u-a', 'RUNNING', env), true);
+  eq('a treadmill run, not listed', gs.keepsSeries('u-a', 'TREADMILL_RUNNING', env), true);
+  eq('a ride, not listed', gs.keepsSeries('u-a', 'ROAD_BIKING', env), false);
+  eq('no type, not listed', gs.keepsSeries('u-a', undefined, env), false);
+  eq('a ride, listed', gs.keepsSeries('u-s', 'ROAD_BIKING', env), true);
+  eq('a run, list unset', gs.keepsSeries('u-a', 'RUNNING', {}), true);
+});
+
 section('seriesUids reads the comma-separated allow-list', function () {
   eq('unset', gs.seriesUids({}), []);
   eq('spaces and empties dropped', gs.seriesUids({ GARMIN_SERIES_UIDS: ' u-1 , ,u-2,' }), ['u-1', 'u-2']);

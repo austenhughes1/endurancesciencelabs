@@ -1,9 +1,14 @@
 # Garmin series and the esMcp read path
 
-For the accounts listed in `GARMIN_SERIES_UIDS`, every activity Garmin pushes
-(any sport, not just runs) is kept as a compact 5-second series. Claude reads
-it through `esMcp`, an MCP server added to claude.ai as a custom connector.
-Nothing changes for other athletes.
+Every run Garmin pushes, for every linked athlete, is kept as a compact
+5-second series, with the Connect IQ data field's pod values when the run was
+recorded with it. For the accounts listed in `GARMIN_SERIES_UIDS`, every other
+activity (rides, swims, any sport) is kept the same way. Claude reads the
+first listed account's series through `esMcp`, an MCP server added to
+claude.ai as a custom connector; it serves no other account.
+
+Until 2026-12-10 only the listed accounts got series. Other athletes' runs
+from before then have a run doc and no series doc.
 
 The FIT file is still parsed in memory and thrown away. Only the binned
 series, laps and session values are stored. GPS positions are never stored.
@@ -136,8 +141,9 @@ removes them with `users/{uid}`. Clients have no access (`firestore.rules.txt`,
 Set both in `functions/.env`, next to `GARMIN_PUSH_KEY`. Neither value goes
 into the repo.
 
-- `GARMIN_SERIES_UIDS`: comma-separated ESL uids that get the series and the
-  all-sport intake. The first one is the account `esMcp` serves.
+- `GARMIN_SERIES_UIDS`: comma-separated ESL uids whose every sport gets a
+  series (all-sport intake); runs get one for everyone, listed or not. The
+  first one is the account `esMcp` serves.
 - `ES_MCP_KEY`: at least 32 random URL-safe characters. Shorter, and `esMcp`
   answers 404 to everything. To make one:
   `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
