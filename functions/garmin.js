@@ -2,7 +2,8 @@
 // inbox worker, disconnect, token upkeep and purge. Garmin runs land in
 // users/{uid}/garminActivities with source "garmin"; every run also lands in
 // users/{uid}/garminSeries, and for the accounts in GARMIN_SERIES_UIDS so does
-// every other activity (garmin-series.js).
+// every other activity (garmin-series.js). A file with pod data also lands
+// the data field's values for every record in users/{uid}/garminPodData.
 "use strict";
 const { onRequest, onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
@@ -432,7 +433,7 @@ async function garminUsersMappedTo(uid) {
 }
 
 // Deletes everything Garmin sent for one athlete: tokens, every source:"garmin"
-// run, every series doc, the Lever marks and exclusions made on those runs, the link flags,
+// run, every series and pod data doc, the Lever marks and exclusions made on those runs, the link flags,
 // queued items and the user mapping. Their own uploads stay. The tokens go
 // first: the worker writes a run only while they still name this Garmin
 // account, checked inside its transaction, so no run lands after the sweep
@@ -471,8 +472,9 @@ async function purgeGarminData(uid, garminUserId, opts) {
     }
   }
   const deleted = await deleteDocs(await runsCol(uid).where("source", "==", "garmin").get());
-  // References only: a series doc can be hundreds of KB.
+  // References only: a series or pod data doc can be hundreds of KB.
   await deleteDocs(await seriesCol(uid).select().get());
+  await deleteDocs(await podDataCol(uid).select().get());
   // A link made while this ran (an account switch) has set its own flags.
   const userRef = db.collection("users").doc(uid);
   await db.runTransaction(async (t) => {
@@ -609,6 +611,7 @@ async function uidForGarminUser(garminUserId) {
 
 function runsCol(uid) { return db.collection("users").doc(uid).collection("garminActivities"); }
 function seriesCol(uid) { return db.collection("users").doc(uid).collection("garminSeries"); }
+function podDataCol(uid) { return db.collection("users").doc(uid).collection("garminPodData"); }
 
 // Inside transaction t: whether uid still holds the link to this Garmin
 // account. A purge ends the link before it collects what Garmin sent, so a
@@ -674,6 +677,33 @@ async function upsertGarminSeries(uid, garminUserId, add, fromFile) {
     const merged = series.mergeSeries(snap.exists ? snap.data() : null, add, fromFile);
     if (!snap.exists) merged.createdAt = FieldValue.serverTimestamp();
     t.set(ref, merged, { merge: true });
+  });
+}
+
+// Write a file's pod data (garmin-series.js buildPodData), each part in its
+// own transaction under the same link check as a run, so a purge either finds
+// a part or stops it. The later parts go first and the first part last: it
+// holds the count, so a reader that finds it finds every part. A re-sent file
+// replaces what was stored; parts past its count, left by an earlier and
+// longer file, are deleted with the first part.
+async function upsertGarminPodData(uid, garminUserId, pod) {
+  const ref = (k) => podDataCol(uid).doc(series.podDataId(pod.activityId, k));
+  for (let k = pod.parts.length - 1; k >= 1; k--) {
+    const held = await db.runTransaction(async (t) => {
+      if (!(await holdsLinkIn(t, uid, garminUserId))) return false;
+      t.set(ref(k), pod.parts[k]);
+      return true;
+    });
+    if (!held) return;
+  }
+  await db.runTransaction(async (t) => {
+    if (!(await holdsLinkIn(t, uid, garminUserId))) return;
+    const snap = await t.get(ref(0));
+    const had = snap.exists ? Number(snap.get("parts")) || 1 : 0;
+    for (let k = pod.parts.length; k < had; k++) t.delete(ref(k));
+    t.set(ref(0), Object.assign({}, pod.parts[0], {
+      createdAt: (snap.exists && snap.get("createdAt")) || FieldValue.serverTimestamp(),
+    }));
   });
 }
 
@@ -838,9 +868,14 @@ async function handleGarminItem(kind, item, receivedAt) {
     const doc = lib.runDocFromFile(item, s);
     if (doc) await upsertGarminRun(uid, item.userId, doc, true);
     const add = keepSeries ? series.buildSeriesDoc(item, data) : null;
-    if (!add) return;
-    if (add.seriesOmitted) console.warn(`garmin series for uid ${uid}: too large at every step; stored session and laps only`);
-    await upsertGarminSeries(uid, item.userId, add, true);
+    if (add) {
+      if (add.seriesOmitted) console.warn(`garmin series for uid ${uid}: too large at every step; stored session and laps only`);
+      await upsertGarminSeries(uid, item.userId, add, true);
+    }
+    // A file with pod data also keeps the data field's values for every
+    // record; the file itself is still thrown away.
+    const pod = series.buildPodData(item, data);
+    if (pod) await upsertGarminPodData(uid, item.userId, pod);
   }
 }
 

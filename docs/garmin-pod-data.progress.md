@@ -30,7 +30,7 @@ Branch feat/garmin-pod-data, from feat/pod-fits (d24079c live + 0d9af9e docs).
 ## Pieces
 
 - [x] Builder in garmin-series.js + garmin-series.test.js (160 checks; 3 mutations caught)
-- [ ] Intake + purge in garmin.js + garmin.test.js (real parser)
+- [x] Intake + purge in garmin.js + garmin.test.js (684 checks, 539 without the parser; 6 mutations caught)
 - [ ] Rules block, privacy copy, docs/garmin-series.md, AGENTS.md
 - [ ] Owner: deploy onGarminInbox, disconnectGarmin, refreshGarminTokens,
       adminDeleteUser (+ rules, optional), push

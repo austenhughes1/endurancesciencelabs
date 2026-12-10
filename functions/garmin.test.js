@@ -2248,6 +2248,134 @@ section('a deregistration or a disconnect deletes the series docs with the runs'
   eq("another account's runs untouched", runIds('u-a').length + seriesIds('u-a').length, 0);
 });
 
+// ── Pod data at full resolution (users/{uid}/garminPodData) ──────
+
+function podIds(uid) {
+  var out = [];
+  store.forEach(function (d, p) { if (p.indexOf('users/' + uid + '/garminPodData/') === 0) out.push(p.slice(p.lastIndexOf('/') + 1)); });
+  return out.sort();
+}
+// n seconds of 1 Hz records written by the data field with a pod, and the
+// run's session. Made-up values.
+function podFitOf(n) {
+  var msgs = [{ global: 207, fields: [[3, U8, 0]] }].concat(DATA_FIELD.slice(0, 4).map(function (d) {
+    return { global: 206, fields: [[0, U8, 0], [1, U8, d[0]], [2, U8, d[1]], [3, STR, d[2], 32], [8, STR, d[3], 16]] };
+  }));
+  for (var t = 0; t < n; t++) {
+    msgs.push({ global: 20, fields: [[253, U32, FIT_T0 + t], [0, S32, 477000000], [1, S32, -1250000000], [3, U8, 150]],
+      dev: [[0, U16, 240 + t % 7], [1, U16, 250], [2, U16, 176], [3, U8, 2]] });
+  }
+  msgs.push({ global: 18, fields: RUN_SESSION });
+  return fitFileOf(msgs);
+}
+
+fitSection("a file with pod data keeps the data field's values for every record, from the real FIT parser", async function () {
+  linkedWithSeries();
+  garmin.files[FILE_URL] = runFitWithDataField();
+  garmin.files[S_RUN_URL] = runFitWithDataField();
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [FILE_ITEM, S_RUN_FILE] }); await work(); });
+  eq('one doc, for an account listed or not', [podIds('u-a'), podIds('u-s')], [['9001'], ['9001']]);
+  var d = doc('users/u-s/garminPodData/9001');
+  eq('identity, count and the series start', [d.activityId, d.startTs, d.part, d.parts, d.n, doc('users/u-s/garminSeries/9001').startTs], ['9001', T0, 0, 1, 10, T0]);
+  eq('every second', d.t, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  eq("the data field's six record fields, by FIT name", Object.keys(d.values), ['pod_gct_l', 'pod_gct_r', 'pod_cad', 'pod_src', 'Form Score', 'Flight Time']);
+  eq('pod GCT left ms', d.values.pod_gct_l, [240, 241, 242, 243, 244, 245, 246, 247, 248, 249]);
+  eq('pod GCT right ms; its 0 stays 0', d.values.pod_gct_r, [250, 251, 252, 0, 254, 255, 256, 257, 258, 259]);
+  eq('pod cadence and source as written', [d.values.pod_cad[0], d.values.pod_src], [176, [2, 2, 2, 2, 2, 2, 2, 2, 1, 1]]);
+  eq('Form Score as written (not x100), float32 noise gone', d.values['Form Score'], [80, 80.1, 80.2, 80.3, 80.4, 80.5, 80.6, 80.7, 80.8, 80.9]);
+  eq('Flight Time percent as written', d.values['Flight Time'][9], 12.5);
+  eq('stamped', d.createdAt instanceof Timestamp, true);
+  eq('no GPS, nothing of Garmin own values', /position|lat|long|heart|stance|speed|power/i.test(JSON.stringify(d)), false);
+  eq('the same doc for the account not listed', doc('users/u-a/garminPodData/9001').values, d.values);
+  eq('the run and the series land as before', [runIds('u-s'), seriesIds('u-s'), doc('users/u-s/garminSeries/9001').series.podGctL], [['garmin_9001'], ['9001'], [242, 247]]);
+});
+
+fitSection('a file without pod values keeps no pod data', async function () {
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = runFitWithRecords();
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  eq('no data field: none, the series as before', [podIds('u-s'), seriesIds('u-s')], [[], ['9001']]);
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = runFitWithDataFieldV1();
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  eq('the data field with a strap only (Form Score, no pod): none', [podIds('u-s'), doc('users/u-s/garminSeries/9001').series.formScore], [[], [9300, null]]);
+});
+
+fitSection('a file with pod values keeps its pod data whatever the sport, even with no series doc', async function () {
+  linked();
+  garmin.files[FILE_URL] = podFitOf(5);
+  // A walk queued while u-a was listed, handled after it was taken off.
+  store.set('garminInbox/queued-walk', { kind: 'activityFiles', item: copy(FILE_ITEM, { activityType: 'WALKING' }), receivedAt: Timestamp.now() });
+  await withSeriesUids('u-s', async function () { await work(); });
+  eq('no series, no run, the pod data kept', [seriesIds('u-a'), runIds('u-a'), podIds('u-a'), doc('users/u-a/garminPodData/9001').n], [[], [], ['9001'], 5]);
+});
+
+fitSection("pod data keeps the link check: sharing off, or a mapping the account no longer holds, stores none", async function () {
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = runFitWithDataField();
+  store.set('users/u-s', Object.assign({}, doc('users/u-s'), { garminSharing: false }));
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  eq('sharing off: nothing', podIds('u-s'), []);
+
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = runFitWithDataField();
+  store.set('users/u-s/private/garmin', Object.assign({}, doc('users/u-s/private/garmin'), { garminUserId: 'g-other' }));
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  eq('left-over mapping: nothing', podIds('u-s'), []);
+});
+
+fitSection('a long file is kept in parts; a shorter one sent again for the activity leaves no stale part', async function () {
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = podFitOf(7201);
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  eq('two parts', podIds('u-s'), ['9001', '9001_1']);
+  var p0 = doc('users/u-s/garminPodData/9001'), p1 = doc('users/u-s/garminPodData/9001_1');
+  eq('the first holds the count', [p0.part, p0.parts, p0.n, p1.part, p1.parts, p1.n], [0, 2, 7200, 1, undefined, 1]);
+  eq('the second runs on', [p1.t, p1.values.pod_gct_l, p1.startTs], [[7200], [240 + 7200 % 7], T0]);
+  eq('only the first is stamped', [p0.createdAt instanceof Timestamp, 'createdAt' in p1], [true, false]);
+
+  var first = Timestamp.fromMillis(1700000000000);
+  store.set('users/u-s/garminPodData/9001', Object.assign({}, p0, { createdAt: first }));
+  garmin.files[S_RUN_URL] = podFitOf(10);
+  await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  eq('sent again shorter: one part, the old second part gone', podIds('u-s'), ['9001']);
+  var again = doc('users/u-s/garminPodData/9001');
+  eq('replaced by the new file, first stamp kept', [again.parts, again.n, again.t.length, again.createdAt.toMillis()], [1, 10, 10, 1700000000000]);
+});
+
+fitSection('a disconnect between two parts leaves no pod data: the purge finds one part, the link check stops the other', async function () {
+  linkedWithSeries();
+  garmin.files[S_RUN_URL] = podFitOf(7201);
+  var realTx = db.runTransaction, fired = false, firstPartYet = null;
+  db.runTransaction = async function () {
+    var out = await realTx.apply(this, arguments);
+    if (!fired && store.has('users/u-s/garminPodData/9001_1')) {
+      fired = true;
+      firstPartYet = store.has('users/u-s/garminPodData/9001');
+      await disconnect('u-s');
+    }
+    return out;
+  };
+  try {
+    await withSeriesUids('u-s', async function () { await push({ activityFiles: [S_RUN_FILE] }); await work(); });
+  } finally { db.runTransaction = realTx; }
+  eq('the disconnect ran after the second part landed, before the first (it goes last)', [fired, firstPartYet], [true, false]);
+  eq('nothing left: no part, no series, no run', [podIds('u-s'), seriesIds('u-s'), runIds('u-s')], [[], [], []]);
+});
+
+section('a deregistration or a disconnect deletes the pod data with the runs; another account keeps its own', async function () {
+  linkedWithSeries();
+  ['u-s', 'u-a'].forEach(function (uid) {
+    store.set('users/' + uid + '/garminPodData/9001', { activityId: '9001', part: 0, parts: 2, n: 1, t: [0], values: { pod_gct_l: [240] } });
+    store.set('users/' + uid + '/garminPodData/9001_1', { activityId: '9001', part: 1, n: 1, t: [7200], values: { pod_gct_l: [241] } });
+  });
+  await push({ deregistrations: [{ userId: 'g-s' }] }); await work();
+  eq('deregistration: every part gone', podIds('u-s'), []);
+  eq("another account's pod data untouched", podIds('u-a'), ['9001', '9001_1']);
+  await disconnect('u-a');
+  eq('disconnect: every part gone', podIds('u-a'), []);
+});
+
 (async function () {
   for (var i = 0; i < sections.length; i++) {
     say(sections[i][0]);
