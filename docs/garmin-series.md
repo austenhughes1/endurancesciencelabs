@@ -16,8 +16,9 @@ There is no history: Garmin's Activity API only pushes, so the series start
 when this is deployed.
 
 Code: `functions/garmin-series.js` (building the doc),
-`functions/garmin.js` (push intake, inbox worker, purge) and
-`functions/es-mcp.js` (the MCP server).
+`functions/garmin.js` (push intake, inbox worker, purge),
+`functions/es-mcp.js` (the MCP server), and `functions/pod-metrics.js` +
+`functions/pod-runs.js` (Training Analysis's Pod runs, below).
 
 ## Data: `users/{uid}/garminSeries/{activityId}`
 
@@ -43,6 +44,11 @@ session      { avgHr, maxHr, avgPower, normPower, avgSpeedCms, totalAscentM,
              with the data field also formDrift, repDrift, recoveryDrift, easyDrift
 fromFile     true once the FIT has landed; false while only the summary has
 seriesOmitted true when even 30 s bins were too big (series null, n 0)
+hasPod       on every doc built from a file: true when the series has a pod GCT
+             or pod cadence value (a pod run), else false. Absent on docs stored
+             before 2026-12-10's Pod runs, and on summary-only docs
+pod          pod runs only: { gctL, gctR, cad, sym, flight, score }, the run's
+             averages for the Pod runs table (pod-metrics.js summary)
 createdAt    server timestamp
 ```
 
@@ -136,6 +142,57 @@ renewal deletes the series docs along with the Garmin runs. Account deletion
 removes them with `users/{uid}`. Clients have no access (`firestore.rules.txt`,
 `garminSeries`); only Cloud Functions read and write them.
 
+### Pod runs in Training Analysis
+
+Training Analysis has a **Pod runs** section (`shared/run-dynamics.js`): a
+table of an athlete's runs recorded with the data field and a foot pod, and
+one run's charts against elapsed time (pod GCT left and right with Garmin's
+GCT, pod cadence with Garmin's cadence, GCT balance with 50 marked and
+Garmin's balance, flight time, Form Score), laps shaded by `lapType`, and a
+lap table. A run recorded with the data field and a strap only (Form Score,
+no pod values) is not a pod run.
+
+Clients still can't read `garminSeries`: a doc is up to ~170 KB and the web
+SDK can't read only some of its fields. Two callables in
+`functions/pod-runs.js` serve the section, under the `garminActivities` rule
+(the athlete, their coach of record `users/{uid}.coachUid`, or the admin):
+
+| Callable | Input | Returns |
+|---|---|---|
+| `listPodRuns` | `uid?`, `from?`, `to?` (ms; default the last 90 days) | `{ rows, multi, athletes }`. With `uid`, that athlete's pod runs. Without, the caller's own, plus a coach's athletes' or, for the admin, every Garmin-linked athlete's; `multi` and `athletes` then drive the athlete column and filter. Rows only: it reads a projection with no series arrays. |
+| `getPodRun` | `uid`, `activityId` | `pod-metrics.js` `detail`: the charted series, the summary, the drifts and the laps, never the whole doc |
+
+The admin acting as an athlete passes that athlete's `uid`; the callable sees
+the admin's real sign-in and lets it through as admin. On their own
+`/training-analysis/` page a coach or the admin calls without `uid`
+(`podScope: 'athletes'`); the coaching tabs always pass the viewed athlete.
+
+A doc stored before `hasPod` is still listed: `listPodRuns` reads the pod
+series of every unmarked doc that carries the data field's session keys
+and computes its summary. `scripts/backfill-pod-runs.js` (counts only, or
+`--apply`) marks those docs once so lists stop reading their series.
+
+The maths (`functions/pod-metrics.js`, pinned in `pod-metrics.test.js`):
+
+- **GCT balance** = L ÷ (L + R) × 100 per bin; Garmin's is `gctBalL` / 100.
+- **Flight %** of each step = 100 × (1 − gct × cadence ÷ 60000), with gct the
+  mean of `podGctL` and `podGctR` (both needed) and `podCad`, only while
+  running as the data field gates it (cadence ≥ 140 spm, speed ≥ 2.0 m/s
+  where speed is known). **Flight per step**, ms = 60000 ÷ cadence − gct.
+- The stored `swingPct` ("Flight Time") is not flight: the data field divides
+  by 120000, so it is the swing share of one leg's stride (about 66–69 %). It
+  converts exactly: flight % = 2 × `swingPct` / 100 − 100. It is used only in
+  bins where pod GCT or pod cadence is missing, and the chart marks them.
+- **Form Score** is shown as stored (`formScore` / 100) and never recomputed.
+  The data field scores duty factor against a pace and grade model it fits to
+  the runner's per-second values during the run (refit every 30 s, per-second
+  running gates, a 180-second window, the best stretch of each kind of
+  running as 100), with GCT in its own source's units. 5-second bins can't
+  reproduce that, so a bin without a stored score stays empty.
+- Averages are the mean of the bins that have each value. A lap's flight % is
+  the mean of the bins whose middle falls between its start and the next
+  lap's.
+
 ## Configuration
 
 Set both in `functions/.env`, next to `GARMIN_PUSH_KEY`. Neither value goes
@@ -149,7 +206,7 @@ into the repo.
   `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
 
 The functions need redeploying after either changes. The Firestore rules need
-deploying once, for the `garminSeries` block.
+deploying once, for the `garminSeries` block. Pod runs changed no rule.
 
 Optional: Firestore indexes every distinct value in an array field by
 default. A single-field index exemption on the `garminSeries` collection

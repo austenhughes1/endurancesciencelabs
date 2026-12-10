@@ -12,7 +12,7 @@ that is cut off resumes from the first unchecked item.
 - [x] 4. The Pod runs section in `shared/run-dynamics.js` (table, filters, detail view, charts, lap table);
       `?v=` bumped on both pages; coach/admin scope from /training-analysis/
 - [x] 5. Harness check: athlete, coach, admin, act-as; light + dark; desktop + phone
-- [ ] 6. Docs: AGENTS.md (layout, suites, baseline), docs/garmin-series.md
+- [x] 6. Docs: AGENTS.md (layout, suites, baseline), docs/garmin-series.md
 
 ## Decisions
 
