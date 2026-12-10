@@ -402,5 +402,80 @@ section('hasPod and the pod summary (Training Analysis Pod runs)', function () {
   eq('series omitted: still flagged, averages from the coarsest bins', [omitted.seriesOmitted, omitted.hasPod, omitted.pod.gctL, omitted.pod.score], [true, true, 240, 90]);
 });
 
+// Firestore's stored size of a garminPodData doc, roughly: 8 bytes a number,
+// 1 a null, plus the rest as JSON.
+function podDocBytes(d) {
+  var b = 0;
+  [d.t].concat(Object.keys(d.values).map(function (f) { return d.values[f]; })).forEach(function (a) {
+    a.forEach(function (v) { b += v == null ? 1 : 8; });
+  });
+  return b + JSON.stringify(Object.assign({}, d, { t: null, values: null })).length;
+}
+// A record carrying all seven of the data field's values, made up.
+function podRec(t, extra) {
+  return rec(t, Object.assign({ heart_rate: 150, stance_time: 250, position_lat: 480000000, position_long: -1250000000,
+    pod_gct_l: 240 + t % 7, pod_gct_r: 244, pod_cad: 176, pod_src: 3, 'Form Score': 88, 'Flight Time': 12.300000190734863, tbr_evt: 0 }, extra || {}));
+}
+
+section('buildPodData: only a file with pod values keeps its pod data', function () {
+  eq('no activity id', gs.buildPodData(item({ activityId: undefined }), { records: [podRec(0)] }), null);
+  eq('no records', gs.buildPodData(item(), {}), null);
+  eq('Garmin values only', gs.buildPodData(item(), { records: [rec(0, { heart_rate: 150, stance_time: 250 })] }), null);
+  eq("the data field with a strap only: Form Score but no pod values",
+    gs.buildPodData(item(), { records: [rec(0, { 'Form Score': 88, 'Flight Time': 12.5, pod_gct_l: 0, pod_gct_r: 0, pod_cad: 0 })] }), null);
+  eq('one pod value above 0 is enough (pod cadence)', gs.buildPodData(item(), { records: [rec(0, { pod_gct_l: 0, pod_cad: 176 })] }).parts.length, 1);
+  eq('pod GCT right alone', gs.buildPodData(item(), { records: [rec(0, { pod_gct_r: 250 })] }).parts.length, 1);
+});
+
+section("buildPodData: every record's data-field values, as written, against the series' start", function () {
+  var records = [
+    podRec(12, { tbr_evt: 4 }),
+    rec(0, { heart_rate: 140 }),                        // before the data field wrote anything
+    podRec(1, { pod_gct_r: 0 }),                        // the pod reported no right foot: 0 as written
+    podRec(2, { pod_src: undefined, 'Flight Time': null }), // the parser drops an invalid code, reads an invalid float as null
+    podRec(3, { 'Form Score': undefined }),
+    podRec(11),                                         // after a 7 s pause
+    rec(5, { Power: 310, 'Leg Spring Stiffness': 9.1 }), // another app's developer fields
+    { timestamp: 'not a time', pod_gct_l: 999 },
+  ];
+  var d = gs.buildPodData(item(), { records: records });
+  var series = gs.buildSeriesDoc(item(), { records: records });
+  eq('the same start as the series doc', [d.activityId, d.startTs, series.startTs], ['4242', T0, T0]);
+  eq('one part', d.parts.length, 1);
+  var p = d.parts[0];
+  eq('identity and count', [p.activityId, p.startTs, p.part, p.parts, p.n], ['4242', T0, 0, 1, 5]);
+  eq('whole seconds since the start; records without a data-field value skipped, the pause kept', p.t, [1, 2, 3, 11, 12]);
+  eq('the seven fields by FIT name', Object.keys(p.values), ['pod_gct_l', 'pod_gct_r', 'pod_cad', 'pod_src', 'Form Score', 'Flight Time', 'tbr_evt']);
+  eq('pod GCT left', p.values.pod_gct_l, [241, 242, 243, 244, 245]);
+  eq('pod GCT right: 0 stays 0', p.values.pod_gct_r, [0, 244, 244, 244, 244]);
+  eq('pod source: absent is null', p.values.pod_src, [3, null, 3, 3, 3]);
+  eq('Form Score as written, not x100', p.values['Form Score'], [88, 88, null, 88, 88]);
+  eq('Flight Time: float32 noise gone, invalid null', p.values['Flight Time'], [12.3, null, 12.3, 12.3, 12.3]);
+  eq('event codes', p.values.tbr_evt, [0, 0, 0, 0, 4]);
+  eq('nothing from Garmin or another app, no GPS', /heart|stance|position|lat|long|Power|Spring/i.test(JSON.stringify(d)), false);
+});
+
+section('buildPodData: a field no record carries is left out (the TBRPod collection field)', function () {
+  var d = gs.buildPodData(item(), { records: [rec(0, { pod_gct_l: 240, pod_gct_r: 250 }), rec(1, { pod_gct_l: 241, pod_gct_r: 0 })] });
+  eq('left and right only', Object.keys(d.parts[0].values), ['pod_gct_l', 'pod_gct_r']);
+  eq('values', [d.parts[0].values.pod_gct_l, d.parts[0].values.pod_gct_r, d.parts[0].t], [[240, 241], [250, 0], [0, 1]]);
+});
+
+section('buildPodData: a long activity is split into parts of 7200 records, each under 1 MiB', function () {
+  eq('part ids', [gs.podDataId(4242, 0), gs.podDataId('4242', 1), gs.podDataId(4242, 2)], ['4242', '4242_1', '4242_2']);
+  eq('7200 records a part', gs.POD_PART_RECORDS, 7200);
+  var records = [];
+  for (var t = 0; t < 7200; t++) records.push(podRec(t));
+  eq('exactly one part of 7200', gs.buildPodData(item(), { records: records }).parts.map(function (p) { return p.n; }), [7200]);
+  for (t = 7200; t < 2 * 7200 + 1; t++) records.push(podRec(t));
+  var d = gs.buildPodData(item(), { records: records });
+  eq('three parts', d.parts.map(function (p) { return [p.part, p.n]; }), [[0, 7200], [1, 7200], [2, 1]]);
+  eq('the count on the first part only', d.parts.map(function (p) { return p.parts; }), [3, undefined, undefined]);
+  eq('time runs on across parts', [d.parts[1].t[0], d.parts[2].t[0], d.parts[2].startTs], [7200, 14400, T0]);
+  eq('values run on across parts', [d.parts[0].values.pod_gct_l.length, d.parts[2].values.pod_gct_l[0]], [7200, 240 + 14400 % 7]);
+  var bytes = podDocBytes(d.parts[0]);
+  eq('a full part is under 500 KB (Firestore allows 1 MiB)', [bytes < 500 * 1024, bytes > 400 * 1024], [true, true]);
+});
+
 console.log('\n' + checks + ' checks, ' + (checks - failures) + ' passed, ' + failures + ' failed');
 if (failures) process.exit(1);

@@ -2,7 +2,9 @@
 // and every sport for the accounts in GARMIN_SERIES_UIDS. The inbox worker builds one from each pushed FIT file it parses
 // in memory and stores it at users/{uid}/garminSeries/{activityId}; the FIT
 // itself is never kept, and neither are GPS positions. esMcp serves these
-// docs to Claude. Shape and units: docs/garmin-series.md.
+// docs to Claude. A file with pod data also keeps the data field's values
+// at full resolution (buildPodData, users/{uid}/garminPodData). Shape and
+// units: docs/garmin-series.md.
 "use strict";
 const lib = require("./garmin-lib");
 const pm = require("./pod-metrics");
@@ -307,6 +309,51 @@ function buildSeriesDoc(item, fitData, step) {
   return Object.assign(doc, { seriesOmitted: true }, pm.podFields(b ? b.series : null));
 }
 
+// The data field's record values that an activity with pod data keeps at full
+// resolution (users/{uid}/garminPodData), by FIT field name, as TBR Form Score
+// and the TBRPod collection field write them. Garmin's own values stay in the
+// series at 5 s; another app's developer fields are never kept.
+const POD_DATA_FIELDS = ["pod_gct_l", "pod_gct_r", "pod_cad", "pod_src", "Form Score", "Flight Time", "tbr_evt"];
+// Records per garminPodData doc: 2 h at 1 Hz, under 500 KB of Firestore's 1 MiB.
+const POD_PART_RECORDS = 7200;
+
+// The garminPodData doc id of part k of an activity: the activity id for the
+// first part, so most runs are one doc found by its id.
+function podDataId(activityId, k) {
+  return k ? `${activityId}_${k}` : String(activityId);
+}
+
+// An activity file's pod data: every record that carries one of
+// POD_DATA_FIELDS, each value as the data field wrote it (a number, or null
+// where the record lacks it; the parser drops an invalid integer code and
+// reads an invalid float as null; 0 stays 0), with t its whole seconds since
+// startTs, the series' start (its first record). null without an activity id
+// or when no record has a pod GCT or pod cadence above 0 (the Pod runs and
+// pod-fits.js rule). parts: the docs to store, POD_PART_RECORDS records each;
+// the first holds the count. A field no record carries is left out.
+function buildPodData(item, fitData) {
+  if (!item || item.activityId == null) return null;
+  const all = ((fitData || {}).records || [])
+    .map((rec) => ({ rec, ms: msOf(rec && rec.timestamp) }))
+    .filter((r) => r.rec && isFinite(r.ms))
+    .sort((a, b) => a.ms - b.ms);
+  if (!all.some((r) => pos(r.rec.pod_gct_l) || pos(r.rec.pod_gct_r) || pos(r.rec.pod_cad))) return null;
+  const t0 = all[0].ms;
+  const rows = all.filter((r) => POD_DATA_FIELDS.some((f) => devNum(r.rec[f]) != null));
+  const fields = POD_DATA_FIELDS.filter((f) => rows.some((r) => devNum(r.rec[f]) != null));
+  const activityId = String(item.activityId);
+  const count = Math.ceil(rows.length / POD_PART_RECORDS);
+  const parts = [];
+  for (let k = 0; k < count; k++) {
+    const slice = rows.slice(k * POD_PART_RECORDS, (k + 1) * POD_PART_RECORDS);
+    const values = {};
+    for (const f of fields) values[f] = slice.map((r) => devNum(r.rec[f]));
+    parts.push(Object.assign({ activityId, startTs: t0, part: k, n: slice.length },
+      k ? {} : { parts: count }, { t: slice.map((r) => Math.round((r.ms - t0) / 1000)), values }));
+  }
+  return { activityId, startTs: t0, parts };
+}
+
 // What an activity summary (no file yet) gives the series doc: identity,
 // duration and distance, and the session values a summary carries.
 function seriesFromSummary(item) {
@@ -359,4 +406,5 @@ function mergeSeries(have, add, fromFile) {
 module.exports = {
   FIELDS, DEV_FIELDS, STEPS, MAX_DOC_BYTES, seriesUids, keepsSeries, sportFor, buildSeriesDoc, rebin,
   seriesFromSummary, mergeSeries, estimateBytes,
+  POD_DATA_FIELDS, POD_PART_RECORDS, podDataId, buildPodData,
 };
