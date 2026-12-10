@@ -7,7 +7,7 @@ that is cut off resumes from the first unchecked item.
       run summary, chart series, lap rows) + `functions/pod-metrics.test.js`
 - [x] 2. Write-time flag: `hasPod` and the `pod` summary in `buildSeriesDoc`, kept by `mergeSeries`;
       garmin-series tests
-- [ ] 3. Callables `listPodRuns` / `getPodRun` (`functions/pod-runs.js`), exported from index.js;
+- [x] 3. Callables `listPodRuns` / `getPodRun` (`functions/pod-runs.js`), exported from index.js;
       `functions/pod-runs.test.js`; backfill script for the owner (`scripts/backfill-pod-runs.js`)
 - [ ] 4. The Pod runs section in `shared/run-dynamics.js` (table, filters, detail view, charts, lap table);
       `?v=` bumped on both pages; coach/admin scope from /training-analysis/

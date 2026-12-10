@@ -2133,3 +2133,6 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
 Object.assign(exports, garmin, coros);
 // Claude's read path to the Garmin series (functions/es-mcp.js).
 exports.esMcp = require("./es-mcp").esMcp;
+// Training Analysis's Pod runs: table rows and one run's charts from the
+// Garmin series (functions/pod-runs.js).
+Object.assign(exports, require("./pod-runs"));

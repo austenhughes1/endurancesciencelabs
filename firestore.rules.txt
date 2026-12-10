@@ -120,9 +120,12 @@ service cloud.firestore {
       }
 
       // ── Garmin series (functions/garmin-series.js) ──────────
-      // Compact per-activity record series for the accounts in
-      // GARMIN_SERIES_UIDS, written by the Garmin inbox worker and read by
-      // esMcp (admin SDK only). No client access, not even the athlete's.
+      // Compact per-activity record series (every athlete's Garmin runs;
+      // every sport for GARMIN_SERIES_UIDS), written by the Garmin inbox
+      // worker and read by esMcp and the Pod runs callables listPodRuns /
+      // getPodRun (admin SDK only; they apply the garminActivities rule
+      // above). No client access, not even the athlete's: a doc is up to
+      // ~170 KB and a client can't read only some of its fields.
       match /garminSeries/{activityId} {
         allow read, write: if false;
       }
