@@ -5,7 +5,8 @@
 // shared/run-dynamics.js, renders; everything here decides a number, reads
 // a file, or reads and writes Firestore:
 //   - formats and small parsers (dates are local days, paces m:ss)
-//   - the FIT and .zip import (COROS export, Garmin account export)
+//   - the FIT and .zip import (COROS export, Garmin account export), and the
+//     queue that sends its pod .fit files to be kept (podKeeper)
 //   - stored runs: load, upload with dedupe, delete all
 //   - profile saves: one key (verified, rolled back on failure) or one list
 //     (transactional, queued per field)
@@ -181,16 +182,37 @@ function runFromFitSession(s){
     ascentM:fitNum(s.total_ascent), descentM:fitNum(s.total_descent), steps:fitPos(s.total_strides), // 0 ascent/descent = valid flat run
   };
 }
-/* Parse one .fit ArrayBuffer -> run candidates (one per running session). */
-function parseFitBuffer(FitParser, buf){
+/* Whether a parsed .fit has pod data: some record carries a pod GCT or pod cadence above 0 (the TBR
+   Form Score data field's developer fields, which the parser keys by name). The rule Pod runs uses, and
+   the one functions/pod-fits.js checks again before keeping a file (pod-fits.test.js pins the two). */
+function fitHasPod(data){
+  return ((data&&data.records)||[]).some(function(r){ return !!r && (fitPos(r.pod_gct_l)!=null || fitPos(r.pod_gct_r)!=null || fitPos(r.pod_cad)!=null); });
+}
+/* Parse one .fit ArrayBuffer -> { runs: candidates (one per running session), pod: fitHasPod }. */
+function parseFitFile(FitParser, buf){
   return new Promise(function(resolve){
     var fp=new FitParser({ force:true, mode:'list', speedUnit:'m/s', lengthUnit:'m' });
     fp.parse(buf, function(err,data){
-      if(err||!data){ resolve([]); return; }
+      if(err||!data){ resolve({ runs:[], pod:false }); return; }
       var sessions=data.sessions||[];
-      resolve(sessions.map(runFromFitSession).filter(Boolean));
+      resolve({ runs:sessions.map(runFromFitSession).filter(Boolean), pod:fitHasPod(data) });
     });
   });
+}
+/* Parse one .fit ArrayBuffer -> run candidates. */
+function parseFitBuffer(FitParser, buf){ return parseFitFile(FitParser, buf).then(function(x){ return x.runs; }); }
+/* The reader an import runs on each .fit file: buf -> its runs. A file whose type says it is not an
+   activity is skipped unparsed. A file with pod data is handed to onPod(buf) (when given) whatever its
+   sport, and the import waits for the promise onPod returns: podKeeper's add, which resolves once the
+   file has room in the queue. */
+function fitReader(FitParser, onPod){
+  return function(buf){
+    var type=fitFileType(buf);
+    if(type!=null && type!==4) return Promise.resolve([]);   // only activity files hold runs
+    return parseFitFile(FitParser, buf).then(function(x){
+      return x.pod && onPod ? Promise.resolve(onPod(buf)).then(function(){ return x.runs; }) : x.runs;
+    });
+  };
 }
 /* The type in a FIT file's file_id message (4 = activity), or null when it can't be told from the
    first few messages. Read without parsing the file, so the thousands of watch-sync files in a
@@ -252,15 +274,13 @@ function fitArchiveRuns(JSZip, parseFit, arrayBuffer, onProgress){
     return runs;
   });
 }
-/* Parse a COROS .zip, a Garmin account export (.zip) or a bare .fit into deduped run candidates. */
-function parseCorosArchive(arrayBuffer, fileName, onProgress){
+/* Parse a COROS .zip, a Garmin account export (.zip) or a bare .fit into deduped run candidates.
+   onPod (optional): see fitReader. */
+function parseCorosArchive(arrayBuffer, fileName, onProgress, onPod){
   return loadFitLibs().then(function(L){
-    var lower=String(fileName||'').toLowerCase();
-    if(/\.fit$/.test(lower)) return parseFitBuffer(L.FitParser, arrayBuffer);
-    return fitArchiveRuns(L.JSZip, function(buf){
-      var type=fitFileType(buf);
-      return type!=null && type!==4 ? Promise.resolve([]) : parseFitBuffer(L.FitParser, buf);   // only activity files hold runs
-    }, arrayBuffer, onProgress);
+    var lower=String(fileName||'').toLowerCase(), read=fitReader(L.FitParser, onPod);
+    if(/\.fit$/.test(lower)) return read(arrayBuffer);
+    return fitArchiveRuns(L.JSZip, read, arrayBuffer, onProgress);
   }).then(function(list){
     var byId={}; list.forEach(function(c){ byId[c.id]=c; });   // dedup within the archive
     return Object.keys(byId).map(function(k){return byId[k];});
@@ -272,6 +292,62 @@ function corosErrMsg(e){
   if(/central directory|zip file|Corrupted zip|End of data/i.test(m)) return 'That .zip couldn’t be opened — download it again from the Garmin or COROS email.';
   if(m==='No .fit files found inside the .zip.') return 'No .fit files found inside the .zip. Use the .zip from Garmin’s Export Your Data email, or a COROS export saved as .FIT.';
   return m||'Could not read this file.';
+}
+
+/* ---------- Pod .fit files kept from imports ----------
+   An import keeps the .fit file of every activity recorded with foot pods (fitHasPod): the file is sent,
+   as it is, to the keepPodFit callable (functions/pod-fits.js), which reads it again and stores it in
+   Cloud Storage. Nothing else in an import leaves the browser. */
+var POD_FIT_MAX_BYTES=10*1024*1024;   // pod-fits.js MAX_BYTES
+// An ArrayBuffer -> base64, in slices (one String.fromCharCode call per 32 KB).
+function fitB64(buf){
+  var b=new Uint8Array(buf), s='';
+  for(var i=0;i<b.length;i+=0x8000) s+=String.fromCharCode.apply(null, b.subarray(i,i+0x8000));
+  return btoa(s);
+}
+/* The queue an import sends pod files through. send(buf) sends one file and resolves to the callable's
+   data ({kept, already}). Two are sent at a time and at most four wait, so a long export is never held in
+   memory: add(buf) resolves once the file is in the queue, and the import waits on it while the queue is
+   full. An error every later file would also get ends sending, and the rest are counted as failed:
+   failed-precondition (nowhere to keep files yet), permission-denied, unauthenticated, or not-found
+   (keepPodFit not deployed).
+   done() resolves to the counts { kept, already, failed } when every file added has been answered;
+   pending() is how many are still unanswered; onChange(counts) is called after each answer. */
+function podKeeper(send, onChange){
+  var counts={ kept:0, already:0, failed:0 }, waiting=[], active=0, stopped=false, roomQ=[], idleQ=[];
+  var MAX_ACTIVE=2, MAX_WAITING=4;
+  function settle(){
+    while(roomQ.length && waiting.length<MAX_WAITING) roomQ.shift()();
+    if(!active && !waiting.length) while(idleQ.length) idleQ.shift()(counts);
+  }
+  function answered(){ active--; if(onChange) onChange(counts); pump(); settle(); }
+  function pump(){
+    while(active<MAX_ACTIVE && waiting.length){
+      var buf=waiting.shift(); active++;
+      var sent=stopped ? Promise.reject({ code:'stopped' }) : new Promise(function(r){ r(send(buf)); });   // send runs now, with this buf
+      sent.then(function(d){
+        if(d && d.kept) counts[d.already?'already':'kept']++;
+        else if(!d || d.kept!==false) counts.failed++;   // kept:false = the server found no pod values: not counted
+      }, function(e){
+        counts.failed++;
+        if(/(failed-precondition|permission-denied|unauthenticated|not-found)$/.test(String(e&&e.code||''))) stopped=true;   // every later file would fail the same way
+      }).then(answered);
+    }
+  }
+  return {
+    counts: counts,
+    add: function(buf){
+      if(!buf || buf.byteLength>POD_FIT_MAX_BYTES){ counts.failed++; if(onChange) onChange(counts); return Promise.resolve(); }
+      waiting.push(buf); pump();
+      if(waiting.length<MAX_WAITING) return Promise.resolve();
+      return new Promise(function(r){ roomQ.push(r); });
+    },
+    pending: function(){ return active+waiting.length; },
+    done: function(){
+      if(!active && !waiting.length) return Promise.resolve(counts);
+      return new Promise(function(r){ idleQ.push(r); });
+    },
+  };
 }
 
 /* ---------- Stored runs: load, upload, delete ---------- */
@@ -812,11 +888,17 @@ var RunData = {
   fitNum: fitNum,
   fitPos: fitPos,
   runFromFitSession: runFromFitSession,
+  fitHasPod: fitHasPod,
+  parseFitFile: parseFitFile,
   parseFitBuffer: parseFitBuffer,
+  fitReader: fitReader,
   fitFileType: fitFileType,
   fitArchiveRuns: fitArchiveRuns,
   parseCorosArchive: parseCorosArchive,
   corosErrMsg: corosErrMsg,
+  POD_FIT_MAX_BYTES: POD_FIT_MAX_BYTES,
+  fitB64: fitB64,
+  podKeeper: podKeeper,
   actCol: actCol,
   docToRun: docToRun,
   sameRunSpan: sameRunSpan,

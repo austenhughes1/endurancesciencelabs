@@ -12,7 +12,18 @@ Branch: feat/pod-fits (from main at 38ae831).
       files, storage.rules.txt (deny all), suite functions/pod-fits.test.js
 - [x] Browser: the import sends pod files through a bounded queue (RunData.podKeeper), status line
       counts, copy in the import box, delete-all confirm and privacy page; archive suite
-- [ ] Harness check of the import flow (made-up export .zip, canned keepPodFit)
+- [x] Harness check of the import flow (made-up export .zip, canned keepPodFit), 2026-12-10
+      A made-up Garmin-export-shaped .zip (outer zip > UploadedFiles_0-_Part1.zip holding two pod runs,
+      a run with the data field but pods at 0, a plain run and a monitoring file):
+      - athlete, dark 1280: 4 new runs; exactly 2 keepPodFit calls, payload {uid, fit} only, and the
+        decoded bytes' SHA-256 equal the two pod files'; "✓ 4 new runs · 2 pod .fit files kept"
+      - status sequence: Reading… → Parsing 1/5…5/5 → Saving 4 runs… → Saving… · 1 kept → · 2 kept → ✓
+      - keepPodFit failed-precondition, light 390: runs saved; "2 pod .fit files not kept — import
+        again to keep them" in the error colour, wraps cleanly
+      - answered already, light 1280: "2 pod .fit files already kept"
+      - admin acting as the athlete, and admin on /coaching/ → Training Analysis tab: payload uid is the
+        athlete's, the caller the admin
+      - export help copy (light) reads as written; no page, console or step errors in any run
 - [ ] Docs: docs/garmin-series.md section, AGENTS.md layout, suites, baseline
 - [ ] Owner: set up Firebase Storage, deploy, push (commands in the final report)
 

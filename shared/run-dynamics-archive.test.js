@@ -200,9 +200,171 @@ section('corosErrMsg passes other messages through, and has a fallback', functio
   eq('empty', lib.corosErrMsg(null), 'Could not read this file.');
 });
 
+// ── Pod .fit files: which ones an import sends to be kept, and the queue that sends them ──
+
+section('fitHasPod: a pod GCT or pod cadence above 0 on some record', function () {
+  eq('pod GCT L', lib.fitHasPod({ records: [{ pod_gct_l: 240 }] }), true);
+  eq('pod GCT R', lib.fitHasPod({ records: [{}, { pod_gct_r: 250 }] }), true);
+  eq('pod cadence', lib.fitHasPod({ records: [{ pod_cad: 176 }] }), true);
+  eq('zeros (the data field with no pods)', lib.fitHasPod({ records: [{ pod_gct_l: 0, pod_gct_r: 0, pod_cad: 0, 'Form Score': 80 }] }), false);
+  eq('negative, NaN, text', lib.fitHasPod({ records: [{ pod_gct_l: -5, pod_gct_r: NaN, pod_cad: '176' }] }), false);
+  eq('no records', lib.fitHasPod({ sessions: [{}] }), false);
+  eq('nothing', lib.fitHasPod(null), false);
+});
+
+// A FitParser stand-in: parse(buf) answers with PARSED.get(buf), or an error when it has none.
+var PARSED = new Map();
+function FakeParser() {}
+FakeParser.prototype.parse = function (buf, cb) { var d = PARSED.get(buf); setImmediate(function () { cb(d ? null : new Error('bad'), d); }); };
+var RUN_SESSION = { sport: 'running', start_time: '2027-01-15T08:00:00Z', total_timer_time: 600, total_distance: 2000, avg_speed: 3.3 };
+function fileWith(data) { var b = new Uint8Array(20).buffer; PARSED.set(b, data); return b; }
+
+section('fitReader hands a pod file to onPod and waits for it; other files never', function () {
+  var log = [], release = null;
+  var podRun = fileWith({ sessions: [RUN_SESSION], records: [{ pod_cad: 176 }] });
+  var podWalk = fileWith({ sessions: [{ sport: 'walking', start_time: '2027-01-16T08:00:00Z' }], records: [{ pod_gct_l: 300 }] });
+  var plain = fileWith({ sessions: [RUN_SESSION], records: [{ cadence: 86 }] });
+  var broken = new Uint8Array(20).buffer;
+  var monitoring = fitBytes([def(0, 0, MANUFACTURER_THEN_TYPE), dat(0, [0xFF, 0x00, 32])]);
+  PARSED.set(monitoring, { records: [{ pod_cad: 170 }] });   // never parsed: its type says it is no activity
+  function onPod(buf) {
+    log.push(buf === podRun ? 'pod run' : buf === podWalk ? 'pod walk' : 'other');
+    return new Promise(function (r) { release = r; });
+  }
+  var read = lib.fitReader(FakeParser, onPod), settled = false;
+  var p = read(podRun).then(function (runs) { settled = true; return runs; });
+  return new Promise(function (r) { setTimeout(r, 5); }).then(function () {
+    eq('handed over', log, ['pod run']);
+    eq('the import waits until onPod resolves', settled, false);
+    release();
+    return p;
+  }).then(function (runs) {
+    eq('then its runs come back', runs.map(function (x) { return x.type; }), ['Running']);
+    var q = read(podWalk);
+    return tick().then(function () { release(); return q; });
+  }).then(function (runs) {
+    eq('a pod file of any sport is handed over, and has no runs', [log, runs], [['pod run', 'pod walk'], []]);
+    return Promise.all([read(plain), read(broken), read(monitoring)]);
+  }).then(function (r) {
+    eq('no pod values, a file that fails to parse, a monitoring file: never handed over', log.length, 2);
+    eq('their runs as before', r.map(function (x) { return x.length; }), [1, 0, 0]);
+    return lib.fitReader(FakeParser)(fileWith({ sessions: [RUN_SESSION], records: [{ pod_cad: 176 }] }));
+  }).then(function (runs) {
+    eq('without onPod a pod file just gives its runs', runs.length, 1);
+  });
+});
+
+// A send() stand-in: each call waits until the test answers it.
+function sender() {
+  var calls = [], inFlight = 0, most = 0;
+  function send(buf) {
+    inFlight++; most = Math.max(most, inFlight);
+    return new Promise(function (ok, no) {
+      var c = { buf: buf, answered: false };
+      c.ok = function (d) { if (c.answered) return; c.answered = true; inFlight--; ok(d); };
+      c.no = function (e) { if (c.answered) return; c.answered = true; inFlight--; no(e); };
+      calls.push(c);
+    });
+  }
+  return { send: send, calls: calls, most: function () { return most; } };
+}
+function tick() { return new Promise(function (r) { setTimeout(r, 1); }); }
+function buf(n) { var b = new ArrayBuffer(n || 8); return b; }
+
+section('podKeeper sends two at a time and holds at most four waiting', function () {
+  var s = sender(), changes = 0;
+  var k = lib.podKeeper(s.send, function () { changes++; });
+  var added = [], bufs = [];
+  for (var i = 0; i < 7; i++) bufs.push(buf());
+  // add all seven the way an import does: the next only after the last add resolved
+  var adding = bufs.reduce(function (chain, b, i) {
+    return chain.then(function () { return k.add(b); }).then(function () { added.push(i); });
+  }, Promise.resolve());
+  return tick().then(function () {
+    eq('two sent', s.calls.length, 2);
+    eq('five added; the sixth fills the queue, so the import waits on it', added, [0, 1, 2, 3, 4]);
+    eq('pending', k.pending(), 6);
+    s.calls[0].ok({ kept: true, already: false });
+    return tick();
+  }).then(function () {
+    eq('one answered: the import goes on', added, [0, 1, 2, 3, 4, 5]);
+    eq('the next one sent', s.calls.length, 3);
+    s.calls[1].ok({ kept: true, already: true });
+    s.calls[2].ok({ kept: false });
+    return adding.then(tick);
+  }).then(function () {
+    eq('all seven added', added.length, 7);
+    var finished = false;
+    k.done().then(function () { finished = true; });
+    return tick().then(function () {
+      eq('done waits for the rest', finished, false);
+      s.calls.slice(3).forEach(function (c) { c.ok({ kept: true, already: false }); });   // the two in flight
+      return tick();
+    }).then(function () {
+      s.calls.slice(3).forEach(function (c) { c.ok({ kept: true, already: false }); });   // the last two, sent since
+      return k.done();
+    });
+  }).then(function (c) {
+    eq('every file sent once, in order', s.calls.map(function (x) { return bufs.indexOf(x.buf); }), [0, 1, 2, 3, 4, 5, 6]);
+    eq('never more than two at once', s.most(), 2);
+    eq('counts: kept, already, and a file the server found no pod values in is not counted', c, { kept: 5, already: 1, failed: 0 });
+    eq('onChange after each answer', changes, 7);
+    eq('nothing pending', k.pending(), 0);
+  });
+});
+
+section('podKeeper: failures are counted, and no bucket yet stops the sending', function () {
+  var s = sender(), k = lib.podKeeper(s.send);
+  var big = new ArrayBuffer(lib.POD_FIT_MAX_BYTES + 1);
+  return k.add(big).then(function () {
+    eq('too large: failed without sending', [k.counts.failed, s.calls.length], [1, 0]);
+    return k.add(buf()).then(function () { return k.add(buf()); }).then(function () { return k.add(buf()); });
+  }).then(tick).then(function () {
+    s.calls[0].no({ code: 'functions/internal' });
+    s.calls[1].no({ code: 'functions/failed-precondition' });
+    return tick();
+  }).then(function () {
+    return k.add(buf());
+  }).then(function () { return k.done(); }).then(function (c) {
+    eq('after failed-precondition nothing more is sent', s.calls.length, 2);
+    eq('everything not kept counted as failed', c, { kept: 0, already: 0, failed: 5 });
+    return lib.podKeeper(s.send).done();
+  }).then(function (c) {
+    eq('an import with no pod files: done at once', c, { kept: 0, already: 0, failed: 0 });
+    var k2 = lib.podKeeper(function () { throw new Error('offline'); });
+    return k2.add(buf()).then(function () { return k2.done(); });
+  }).then(function (c) {
+    eq('a send that throws is a failure, not a crash', c.failed, 1);
+    var codes = ['functions/permission-denied', 'functions/unauthenticated', 'functions/not-found', 'functions/internal', 'functions/deadline-exceeded'];
+    return codes.reduce(function (chain, code) {
+      return chain.then(function (out) {
+        var n = 0, k3 = lib.podKeeper(function () { n++; return Promise.reject({ code: code }); });
+        return k3.add(buf()).then(tick).then(function () { return k3.add(buf()); }).then(function () { return k3.done(); })
+          .then(function () { return out.concat([code.slice(10) + ' ' + n]); });
+      });
+    }, Promise.resolve([]));
+  }).then(function (sent) {
+    eq('files sent after a first file fails: stop only where every later one would fail too', sent,
+      ['permission-denied 1', 'unauthenticated 1', 'not-found 1', 'internal 2', 'deadline-exceeded 2']);
+  });
+});
+
+section('fitB64 is plain base64 of the bytes, in slices', function () {
+  var bytes = new Uint8Array(100000);
+  for (var i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + 7) & 0xFF;
+  eq('100 kB', lib.fitB64(bytes.buffer), Buffer.from(bytes).toString('base64'));
+  eq('empty', lib.fitB64(new ArrayBuffer(0)), '');
+});
+
+// A section whose promise never settles would let node exit 0 with nothing left to run: fail instead.
+var finished = false;
+process.on('exit', function () {
+  if (!finished) { console.log('\nINCOMPLETE: a section never finished'); process.exitCode = 1; }
+});
 sections.reduce(function (chain, s) {
   return chain.then(function () { console.log(s.name); return s.fn(); });
 }, Promise.resolve()).then(function () {
+  finished = true;
   console.log('\n' + checks + ' checks, ' + (checks - failures) + ' passed, ' + failures + ' failed');
   process.exit(failures ? 1 : 0);
 }, function (e) {

@@ -786,7 +786,7 @@ var RANGE_BAD_MSG='Pick a valid date range — From must be before To.';
 var RD=RunData.S, DAY=RunData.DAY, MONTHS=RunData.MONTHS, FILTER_DEFAULTS=RunData.FILTER_DEFAULTS, EV_NO_FUTURE=RunData.EV_NO_FUTURE;
 var hmsToSec=RunData.hmsToSec, parseDate=RunData.parseDate, ymd=RunData.ymd, dayEnd=RunData.dayEnd, fmtPace=RunData.fmtPace, fmtDay=RunData.fmtDay,
   fmtSpan=RunData.fmtSpan, fmtMD=RunData.fmtMD, daysAgo=RunData.daysAgo, fmtRel=RunData.fmtRel, canonJSON=RunData.canonJSON,
-  parseCorosArchive=RunData.parseCorosArchive, corosErrMsg=RunData.corosErrMsg, actCol=RunData.actCol, backfill=RunData.backfill,
+  parseCorosArchive=RunData.parseCorosArchive, corosErrMsg=RunData.corosErrMsg, actCol=RunData.actCol, backfill=RunData.backfill, podKeeper=RunData.podKeeper,
   deleteAllRuns=RunData.deleteAllRuns, persist=RunData.persist, revertKey=RunData.revertKey, updateProfileList=RunData.updateProfileList,
   loadProfile=RunData.loadProfile, fetchStravaLever=RunData.fetchStravaLever, leverPct=RunData.leverPct, easyPaceSec=RunData.easyPaceSec,
   weightKg=RunData.weightKg, deviceId=RunData.deviceId, hasAccessory=RunData.hasAccessory, workoutPaceSec=RunData.workoutPaceSec,
@@ -817,7 +817,7 @@ var LAYER={sheet:null, modal:null, trigger:null, modalTrigger:null};   // the op
 var LV={filter:'all', sel:new Set(), rows:[], toastT:null};
 var DIS_T=0, DIS_SEQ=0, EV_SEQ=0, DIS_STATUS=[];
 var TOAST_T=0, TOAST_BACK=null;
-var IMPORT_BUSY=false, IMPORT_EXTRA='';
+var IMPORT_BUSY=false, IMPORT_EXTRA='', IMPORT_STEP='';   // IMPORT_STEP: what the running import is doing, for its status line
 var RO=null, RO_T=0, CHART_W={};
 var LAST_GOOD={};
 var DOC_KEYS=false;     // the document-level key listener is added once
@@ -2030,11 +2030,12 @@ function importHTML(open){
     '<details class="rdx-more" id="exportHelp"'+(open?' open':'')+'><summary>How to export '+who()+' run history</summary>'+
       '<div class="rdx-more-body">'+
         '<p>Export from '+who()+' watch platform with the steps below, then drop the file in the import box above. '+
-          'Everything is read in your browser and de-duplicated by start time, so re-uploads only add what is new — and importing from more than one source is fine.</p>'+
+          'Everything is read in your browser and de-duplicated by start time, so re-uploads only add what is new — and importing from more than one source is fine. '+
+          'One exception: an activity recorded with foot pods (the TBR Form Score data field) also has its <code>.fit</code> file kept with '+who()+' account, unchanged, so its pod data is never lost.</p>'+
         '<p><b>Garmin, whole history</b> — one <code>.zip</code>, delivered by email:</p><ol>'+
         '<li>Open <a href="https://www.garmin.com/en-US/account/datamanagement/exportdata" target="_blank" rel="noopener">Garmin Account → Data Management → Export Your Data</a> and sign in.</li>'+
         '<li>Click <b>Request Data Export</b>. Garmin emails a <b>download link</b> when the export is ready (this can take a few days).</li>'+
-        '<li>Download the <code>.zip</code> and drop it in the import box above as it is — no need to unzip it. Only the runs are imported; nothing else in the export leaves your computer.</li>'+
+        '<li>Download the <code>.zip</code> and drop it in the import box above as it is — no need to unzip it. Only the runs are imported, and the <code>.fit</code> file of each activity recorded with foot pods is kept; nothing else in the export leaves your computer.</li>'+
         '<li>If your computer unzipped the download for you (Safari does), open the folder, go to <b>DI_CONNECT › DI-Connect-Uploaded-Files</b> and drop each <code>UploadedFiles</code> .zip there, one at a time.</li>'+
       '</ol>'+
         '<p><b>COROS Training Hub</b> — a <code>.zip</code> of per-activity <code>.fit</code> files, delivered by email:</p><ol>'+
@@ -2278,7 +2279,30 @@ function lvApply(kind){
 /* ---------- import ----------
    Garmin = the account export (.zip); COROS = a .zip of .fit files (or one .fit). One path: candidate run
    docs → RunData.backfill (dedupe, Strava/Garmin/COROS-link copies replaced) → reload → status. Progress goes to the
-   strip's status line and the import box's note; the final outcome is also toasted. One import at a time. */
+   strip's status line and the import box's note; the final outcome is also toasted. One import at a time.
+   While it parses, the .fit file of every activity recorded with foot pods is sent to be kept
+   (RunData.podKeeper → keepPodFit, functions/pod-fits.js); the import ends when those are answered too. */
+// The queue that sends this import's pod .fit files to keepPodFit, for the athlete on screen, or null on a
+// page without Cloud Functions.
+function podKeeperFor(onChange){
+  if(!UID || !(window.firebase && firebase.functions)) return null;
+  var call=firebase.functions().httpsCallable('keepPodFit',{timeout:120000}), uid=UID;
+  return podKeeper(function(buf){ return call({ uid:uid, fit:RunData.fitB64(buf) }).then(function(r){ return r.data; }); }, onChange);
+}
+// " · 3 pod .fit files kept" and the like, for the import's status line; '' when the import had none.
+function podKeepTxt(c){
+  if(!c) return '';
+  var p=[], f=function(n){ return plural(n,'pod .fit file'); };
+  if(c.kept) p.push(f(c.kept)+' kept');
+  if(c.already) p.push(f(c.already)+' already kept');
+  if(c.failed) p.push('<span class="err">'+f(c.failed)+' not kept — import again to keep '+(c.failed===1?'it':'them')+'</span>');
+  return p.length?' · '+p.join(' · '):'';
+}
+// The running import's status line: its step (step null keeps the current one) and its pod .fit counts.
+function impStep(step, keeper){
+  if(step!=null) IMPORT_STEP=step;
+  impStatus('<span class="rdx-spin"></span>'+IMPORT_STEP+podKeepTxt(keeper&&keeper.counts));
+}
 function impStatus(html, done){
   ['importStatus','importNote'].forEach(function(id){ var e=$(id); if(e) e.innerHTML=html; });
   var st=$('importStatus'); if(done && st) toast(st.textContent, done==='err'?{kind:'err'}:null);
@@ -2288,14 +2312,18 @@ function readFile(f, extra){
   var name=String(f.name||'').toLowerCase();
   if(!/\.zip$|\.fit$/.test(name)){ impStatus('<span class="err">Unsupported file — drop a Garmin or COROS .zip or a single .fit file.'+(/\.csv$/.test(name)?' Activities.csv is no longer imported: use Garmin’s whole-history export (steps below).':'')+'</span>'+(extra||''),'err'); return; }
   setImportBusy(true); IMPORT_EXTRA=extra||'';
-  impStatus('<span class="rdx-spin"></span>Reading '+esc(f.name)+'…');
+  impStep('Reading '+esc(f.name)+'…');
   var rd=new FileReader();
   rd.onerror=function(){ impDone('<span class="err">Could not read file.'+(f.size>1e9?' This export may be too large to open in a browser — unzip it and drop the .zip files inside it one at a time.':'')+'</span>','err'); };
   rd.onload=function(){
+    var keeper=podKeeperFor(function(){ if(IMPORT_BUSY) impStep(null, keeper); });
     parseCorosArchive(rd.result, f.name, function(done,total,part,parts){
-      impStatus('<span class="rdx-spin"></span>Parsing .fit files… '+done+'/'+total+(part?' (part '+part+' of '+parts+')':''));
-    }).then(function(candidates){ saveCandidates(candidates); })
-      .catch(function(e){ console.error(e); impDone('<span class="err">'+esc(corosErrMsg(e))+'</span>','err'); });
+      impStep('Parsing .fit files… '+done+'/'+total+(part?' (part '+part+' of '+parts+')':''), keeper);
+    }, keeper&&keeper.add).then(function(candidates){ saveCandidates(candidates, keeper); })
+      .catch(function(e){
+        console.error(e);
+        keepDone(keeper).then(function(k){ impDone('<span class="err">'+esc(corosErrMsg(e))+'</span>'+podKeepTxt(k),'err'); });
+      });
   };
   rd.readAsArrayBuffer(f);
 }
@@ -2304,9 +2332,14 @@ function setImportBusy(on){
   var d=$('drop'); if(d){ d.classList.toggle('busy',IMPORT_BUSY); if(IMPORT_BUSY) d.setAttribute('aria-disabled','true'); else d.removeAttribute('aria-disabled'); }
 }
 function impDone(html, kind){ var x=IMPORT_EXTRA; IMPORT_EXTRA=''; setImportBusy(false); impStatus(html+x, kind); }
-function saveCandidates(candidates){
-  if(!candidates||!candidates.length){ impDone('<span class="err">No running activities found in this file.</span>','err'); return; }
-  impStatus('<span class="rdx-spin"></span>Saving '+plural(candidates.length,'run')+'…');
+// The import's pod .fit counts once every file sent is answered (null with no keeper).
+function keepDone(keeper){ return keeper?keeper.done():Promise.resolve(null); }
+function saveCandidates(candidates, keeper){
+  if(!candidates||!candidates.length){
+    keepDone(keeper).then(function(k){ impDone('<span class="err">No running activities found in this file.</span>'+podKeepTxt(k),'err'); });
+    return;
+  }
+  impStep('Saving '+plural(candidates.length,'run')+'…', keeper);
   var my=MOUNT, focusedDrop=!!($('drop')&&$('drop').contains(document.activeElement));
   backfill(candidates).then(function(res){
     return loadFromFirestore().then(function(){
@@ -2316,18 +2349,20 @@ function saveCandidates(candidates){
       if(focusedDrop && !$('drop')){ var b=$('btnData'); if(b) b.focus({preventScroll:true}); }
       var sample=candidates.filter(function(c){return c.ascentM!=null;})[0];
       var verify=sample?actCol().doc(sample.id).get().then(function(d){return d.exists&&d.data().ascentM!=null;}).catch(function(){ return null; }):Promise.resolve(null);
-      verify.then(function(ok){
+      if(keeper && keeper.pending()) impStep('Keeping pod .fit files…', keeper);
+      Promise.all([verify, keepDone(keeper)]).then(function(v){
+        var ok=v[0], kept=v[1];
         var parts=[], stored=(res.updated||0)+(res.dupes||0); if(stored) parts.push(stored+' already stored'); if(res.replaced) parts.push(res.replaced+' Strava-synced replaced by watch data');
         if(res.replacedGarmin) parts.push(res.replacedGarmin+' sent by Garmin Connect replaced by this upload');
         if(res.replacedCoros) parts.push(res.replacedCoros+' sent by COROS replaced by this upload');
         var head=res.added? '✓ '+plural(res.added,'new run') : '✓ No new runs';
-        impDone('<span class="ok">'+head+'</span>'+(parts.length?' · '+parts.join(' · '):''),'ok');
+        impDone('<span class="ok">'+head+'</span>'+(parts.length?' · '+parts.join(' · '):'')+podKeepTxt(kept),'ok');
         if(ok===false) console.warn('RunDynamics: elevation did not persist — check Firestore rules', sample&&sample.id);
       });
     });
   }).catch(function(e){
     console.error(e);
-    impDone('<span class="err">Save failed: '+esc(e&&e.code||e&&e.message||e)+'</span>','err');
+    keepDone(keeper).then(function(k){ impDone('<span class="err">Save failed: '+esc(e&&e.code||e&&e.message||e)+'</span>'+podKeepTxt(k),'err'); });
   });
 }
 // Backfill = the daily Strava gap-fill without the 2-year cutoff (the server pages the whole history, 200
@@ -2355,7 +2390,7 @@ function confirmDeleteAll(btn){
   if(!confirm('Delete ALL of '+who()+' stored run history ('+plural(RAW.length,'run')+')?\n\n'+
     'This clears every imported activity so a fresh export can be re-imported clean — '+
     'use it if a bad activity got stuck in an earlier upload. '+
-    'Settings, logged events, dismissed gaps and Lever marks are kept.'+
+    'Settings, logged events, dismissed gaps, Lever marks and the pod .fit files kept from imports stay.'+
     (RD.sync.connected?'\n\nStrava-synced runs come back automatically within a day.':'')+
     sent('garmin','Garmin Connect')+sent('coros','COROS')+
     '\n\nThis cannot be undone.')) return;
@@ -2955,7 +2990,7 @@ function mount(container, opts){
   var my=++MOUNT; RunData.open({ db:DB, uid:UID, notify:toast, onRevert:onRevertKey });
   UI=Object.assign(uiDefaults(), VIEWSTATE[UID]||{}); var reopen=UI.__sheet||null; delete UI.__sheet;
   EVF=null; LAYER={sheet:null, modal:null, trigger:null, modalTrigger:null}; LV={filter:'all', sel:new Set(), rows:[], toastT:null};
-  DIS_T=0; DIS_SEQ=0; DIS_STATUS=[]; GAP_DROPS=[]; clearTimeout(TOAST_T); TOAST_BACK=null; IMPORT_BUSY=false; IMPORT_EXTRA='';
+  DIS_T=0; DIS_SEQ=0; DIS_STATUS=[]; GAP_DROPS=[]; clearTimeout(TOAST_T); TOAST_BACK=null; IMPORT_BUSY=false; IMPORT_EXTRA=''; IMPORT_STEP='';
   RAW=[]; LOAD_PARAMS=null;
   container.classList.add('rdx');
   container.innerHTML=shellHTML();
