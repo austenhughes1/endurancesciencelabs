@@ -25,7 +25,11 @@ Branch: feat/pod-fits (from main at 38ae831).
         athlete's, the caller the admin
       - export help copy (light) reads as written; no page, console or step errors in any run
 - [x] Docs: docs/garmin-series.md section, AGENTS.md layout, suites, baseline
-- [ ] Owner: set up Firebase Storage, deploy, push (commands in the final report)
+- [x] Owner: set up Firebase Storage, deploy, push (2026-12-10). Checked from outside: main is
+  d24079c; /training-analysis/ and /coaching/ serve run-dynamics-data.js?v=5 and run-dynamics.js?v=56;
+  the privacy page has the new sentence; keepPodFit answers 401 signed out; an anonymous list of
+  es-form-labs.firebasestorage.app is refused 403 (404 before the setup). Not checked: a real
+  import keeping a file (it would write production data; the owner's to try).
 
 ## Decisions
 
