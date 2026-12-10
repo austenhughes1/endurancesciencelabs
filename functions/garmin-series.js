@@ -5,6 +5,7 @@
 // docs to Claude. Shape and units: docs/garmin-series.md.
 "use strict";
 const lib = require("./garmin-lib");
+const pm = require("./pod-metrics");
 
 // The series fields that come from the athlete's Connect IQ data field (FIT
 // developer fields). An activity recorded without it stores none of them.
@@ -261,6 +262,9 @@ function itemFields(item) {
 // When the file carries a value from the Connect IQ data field anywhere, the
 // series has all of DEV_FIELDS, every lap the three lap values and the session
 // the four drifts, null where absent. Otherwise none of them are added.
+// Every file doc has hasPod: true when the series has a pod GCT or pod
+// cadence value, and then also pod, the run's averages for Training
+// Analysis's Pod runs table (pod-metrics.js). A summary never carries either.
 function buildSeriesDoc(item, fitData, step) {
   step = step || STEPS[0];
   if (!item || item.activityId == null) return null;
@@ -292,12 +296,15 @@ function buildSeriesDoc(item, fitData, step) {
     session: Object.assign(sessionFields(s, running), dev ? sessionDev : {}),
     fromFile: true,
   });
+  // hasPod (every file doc) and, for a pod run, its averages (pod-metrics.js),
+  // from the series as stored; with the series omitted, from the coarsest one.
+  let b = null;
   for (const st of STEPS.filter((x) => x >= step)) {
-    const b = binRecords(records, st, t0, fields);
-    const candidate = Object.assign({}, doc, { step: st, n: b.n, series: b.series });
+    b = binRecords(records, st, t0, fields);
+    const candidate = Object.assign({}, doc, { step: st, n: b.n, series: b.series }, pm.podFields(b.series));
     if (estimateBytes(candidate) <= MAX_DOC_BYTES) return candidate;
   }
-  return Object.assign(doc, { seriesOmitted: true });
+  return Object.assign(doc, { seriesOmitted: true }, pm.podFields(b ? b.series : null));
 }
 
 // What an activity summary (no file yet) gives the series doc: identity,

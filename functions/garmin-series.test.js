@@ -374,5 +374,33 @@ section("mergeSeries keeps the data field's values either way round", function (
   eq("a file over a summary brings them, and keeps the summary's heart rate", [after.series.formScore, after.session.formDrift, after.session.avgHr], [[8000], 1.25, 149]);
 });
 
+section('hasPod and the pod summary (Training Analysis Pod runs)', function () {
+  var podRecs = [
+    rec(0, { cadence: 88, speed: 3.3, pod_gct_l: 250, pod_gct_r: 240, pod_cad: 176, pod_src: 3, 'Form Score': 95, 'Flight Time': 67.2 }),
+    rec(5, { cadence: 90, speed: 3.4, pod_gct_l: 240, pod_gct_r: 240, pod_cad: 180, pod_src: 3, 'Form Score': 92, 'Flight Time': 68 }),
+  ];
+  var pod = gs.buildSeriesDoc(item(), { records: podRecs });
+  eq('a pod run is flagged', pod.hasPod, true);
+  eq('with its averages', pod.pod, { gctL: 245, gctR: 240, cad: 178, sym: 50.51, flight: 28.1, score: 93.5 });   // flight: (28.13 + 28.0) / 2
+  var strap = gs.buildSeriesDoc(item(), { records: [rec(0, { cadence: 88, stance_time: 250, 'Form Score': 90 })] });
+  eq('the data field with a strap only: not a pod run, no summary', [strap.hasPod, 'pod' in strap, strap.series.formScore], [false, false, [9000]]);
+  var plain = gs.buildSeriesDoc(item(), { records: [rec(0, { heart_rate: 140 })] });
+  eq('no data field: hasPod false', [plain.hasPod, 'pod' in plain], [false, false]);
+  var ride = gs.buildSeriesDoc(item({ activityType: 'CYCLING' }), { records: [rec(0, { power: 200 })] });
+  eq('a ride: hasPod false', ride.hasPod, false);
+  eq('a summary has neither', ['hasPod' in gs.seriesFromSummary(SUMMARY), 'pod' in gs.seriesFromSummary(SUMMARY)], [false, false]);
+  var later = gs.mergeSeries(pod, gs.seriesFromSummary(SUMMARY), false);
+  eq('a summary after the file keeps them', [later.hasPod, later.pod], [true, pod.pod]);
+  var after = gs.mergeSeries(gs.mergeSeries(null, gs.seriesFromSummary(SUMMARY), false), pod, true);
+  eq('a file over a summary brings them', [after.hasPod, after.pod.score], [true, 93.5]);
+  var noPodAfter = gs.mergeSeries(gs.mergeSeries(null, gs.seriesFromSummary(SUMMARY), false), plain, true);
+  eq('hasPod false is stored too', noPodAfter.hasPod, false);
+  var long = [];
+  for (var t = 0; t < 60 * 3600; t++) long.push(rec(t, { heart_rate: 150, cadence: 88, power: 300, speed: 3.3, altitude: 1600, stance_time: 250,
+    vertical_oscillation: 90, step_length: 1100, stance_time_balance: 50.1, pod_gct_l: 240, pod_gct_r: 240, pod_cad: 176, pod_src: 3, 'Form Score': 90, 'Flight Time': 67 }));
+  var omitted = gs.buildSeriesDoc(item(), { records: long });
+  eq('series omitted: still flagged, averages from the coarsest bins', [omitted.seriesOmitted, omitted.hasPod, omitted.pod.gctL, omitted.pod.score], [true, true, 240, 90]);
+});
+
 console.log('\n' + checks + ' checks, ' + (checks - failures) + ' passed, ' + failures + ' failed');
 if (failures) process.exit(1);
