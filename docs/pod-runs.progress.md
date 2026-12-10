@@ -9,9 +9,9 @@ that is cut off resumes from the first unchecked item.
       garmin-series tests
 - [x] 3. Callables `listPodRuns` / `getPodRun` (`functions/pod-runs.js`), exported from index.js;
       `functions/pod-runs.test.js`; backfill script for the owner (`scripts/backfill-pod-runs.js`)
-- [ ] 4. The Pod runs section in `shared/run-dynamics.js` (table, filters, detail view, charts, lap table);
+- [x] 4. The Pod runs section in `shared/run-dynamics.js` (table, filters, detail view, charts, lap table);
       `?v=` bumped on both pages; coach/admin scope from /training-analysis/
-- [ ] 5. Harness check: athlete, coach, admin, act-as; light + dark; desktop + phone
+- [x] 5. Harness check: athlete, coach, admin, act-as; light + dark; desktop + phone
 - [ ] 6. Docs: AGENTS.md (layout, suites, baseline), docs/garmin-series.md
 
 ## Decisions
@@ -26,3 +26,12 @@ that is cut off resumes from the first unchecked item.
   cadence = podCad; only while running as the data field gates it (cadence ≥ 140 spm, speed ≥ 2.0 m/s
   where speed is known). Elsewhere, the field's own value converted: 2 × swingPct / 100 − 100.
 - Rules stay closed: clients read pod runs only through the callables.
+
+## Harness check (2026-12-10)
+
+Made-up pod runs built with functions/pod-metrics.js, served as canned listPodRuns / getPodRun answers
+(`--callables`). Checked with no page errors: athlete (table, detail, hover) dark + light at 1280 and 390;
+coach and admin on /training-analysis/ (athlete column + filter, filter to one athlete); admin acting as an
+athlete (call carries the athlete's uid, no athlete column); coaching tab Training Analysis (viewed
+athlete's uid, "This athlete's" copy); empty state; no Garmin link (section hidden, no call); sorting,
+custom range, chart keyboard readout across all five charts, Back returns focus to the run's row.

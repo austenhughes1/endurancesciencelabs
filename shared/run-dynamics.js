@@ -14,6 +14,8 @@
 //             each setback, the athlete's events, training gaps). Both have
 //             the status strip, the Data and Settings sheets and About.
 //     admin : the real admin: adds the Today card's demo scenarios
+//     podScope : 'athletes' on a coach's or the admin's own page: Pod runs lists their athletes' (or
+//             everyone's) pod runs with an athlete column; default 'self', the athlete's own
 //   RunDynamics.reload(uid) / RunDynamics.forget(uid): see the bottom.
 //
 // Layout (Direction A, owner-approved 2026-11-08): each section answers one
@@ -644,6 +646,66 @@ html[data-theme="light"] .rdx-strava-o{display:inline-block}
   .rdx-types>.rdx-chip,.rdx-demobar .rdx-chip{display:inline-flex;align-items:center;min-height:40px}
   .rdx-toast-box .rdx-toast-x,.rdx-modal-x{width:40px;min-width:40px;height:40px}
 }
+/* Pod runs (TBR Form Score data field + foot pods). Left / right lines: --left / --right's hues, stepped per theme to pass the chart-colour checks */
+.rdx{--rdx-pod-l:#12b89a;--rdx-pod-r:#ef6a33}
+html[data-theme="light"] .rdx{--rdx-pod-l:#078a73;--rdx-pod-r:#cc4f18}
+.rdx-pod-ctl{align-items:flex-end}
+.rdx-pod-ctl select{min-width:180px}
+.rdx-pod-count{font-size:12px;color:var(--muted2);margin:0 0 8px}
+.rdx-pod-busy{opacity:.55;transition:opacity .15s}
+.rdx-pod-table th,.rdx-pod-table td{font-family:var(--mono);font-size:12px}
+.rdx-pod-table thead th,.rdx-pod-laps thead th,.rdx-pod-mins thead th{font-family:var(--ui)}
+.rdx-pod-table thead th{padding:0!important}
+.rdx-pod-sort{display:flex;flex-direction:column;align-items:flex-end;gap:1px;width:100%;padding:10px;font:inherit;font-weight:600;color:inherit;text-align:right;background:none;border:0;cursor:pointer}
+.rdx-pod-table thead th:first-child .rdx-pod-sort,.rdx-pod-txth .rdx-pod-sort{align-items:flex-start;text-align:left}
+.rdx-pod-table th,.rdx-pod-table td{padding-left:10px;padding-right:10px}
+.rdx-pod-laps .rdx-pod-txth{text-align:left}
+.rdx-pod-sort:hover{color:var(--text)}
+.rdx-pod-u{display:block;font-family:var(--ui);font-size:11px;font-weight:500;color:var(--muted2)}
+.rdx-pod-chart-hd .rdx-pod-u{display:inline;margin-left:6px;font-size:12px}
+.rdx-pod-arrow{font-size:10px;line-height:1;min-height:10px;color:var(--rdx-accent-ink)}
+.rdx-pod-table tbody tr{cursor:pointer}
+.rdx-pod-open{display:flex;flex-direction:column;align-items:flex-start;padding:0;font:600 13px/1.35 var(--ui);color:var(--text);background:none;border:0;cursor:pointer;text-align:left}
+.rdx-pod-open:hover{color:var(--rdx-accent-ink)}
+.rdx-pod-clock{font-weight:400;font-size:12px;color:var(--muted2)}
+.rdx-pod-txt{font-family:var(--ui)!important;text-align:left!important}
+.rdx-pod-none{max-width:var(--w-prose,760px)}
+.rdx-pod-none-hd{margin:0;font-size:15px;font-weight:700;color:var(--text)}
+.rdx-pod-none .rdx-note{margin-top:6px}
+.rdx-pod-how{margin-top:12px}
+.rdx-pod-back{margin:0 0 10px -12px}
+.rdx-pod-run{margin-bottom:14px}
+.rdx-pod-run-hd{margin:0;font-size:15px;font-weight:700;line-height:1.35;color:var(--text)}
+.rdx-pod-run-hd:focus{outline:none}
+.rdx-pod-run-sub{margin:2px 0 0;font-size:13px;color:var(--muted2)}
+.rdx-pod-tiles .rdx-tile-val{font-size:20px}
+.rdx-pod-drifts{margin-top:10px}
+.rdx-pod-drifts b{font-family:var(--mono);color:var(--text)}
+.rdx-pod-lapleg{margin:16px 0 0}
+.rdx-pod-charts{display:grid;gap:12px;margin-top:10px}
+.rdx-pod-chart-hd{margin:0 0 6px;font-size:15px;font-weight:700;line-height:1.3;color:var(--text)}
+.rdx-pod-box{position:relative}
+.rdx-pod-cnote{margin:4px 0 2px;font-size:12px}
+.rdx-pod-sub-hd{margin:22px 0 8px;font-size:15px;font-weight:700;color:var(--text)}
+.rdx-chart-svg .rdx-pod-rep{fill:color-mix(in srgb,var(--gold,#f5c842) 12%,transparent)}
+.rdx-chart-svg .rdx-pod-easy{fill:color-mix(in srgb,var(--muted2) 6%,transparent)}
+.rdx-chart-svg .rdx-pod-lapln{stroke:var(--border2);stroke-width:1}
+.rdx-chart-svg .rdx-pod-even{stroke:var(--muted2);stroke-width:1}
+.rdx-pod-lapsw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid var(--border2)}
+.rdx-pod-lapsw.rdx-pod-rep{background:color-mix(in srgb,var(--gold,#f5c842) 24%,transparent)}
+.rdx-pod-lapsw.rdx-pod-easy{background:color-mix(in srgb,var(--muted2) 14%,transparent)}
+.rdx-pod-lapsw.rdx-pod-one{background:transparent}
+.rdx-pod-refsw{height:2px;opacity:.55}
+.rdx-pod-evensw{height:1px;background:var(--muted2)}
+.rdx-pod-key{display:inline-block;width:12px;height:2px;border-radius:1px;margin-right:6px;vertical-align:middle}
+.rdx-pod-tip{min-width:160px}
+.rdx-pod-mins{max-height:420px;overflow-y:auto}
+.rdx-pod-mins thead th{position:sticky;top:0;z-index:1}
+@media(max-width:599px){
+  .rdx-pod-ctl .rdx-ctl,.rdx-pod-ctl select{width:100%}
+  .rdx-pod-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rdx-pod-sort{padding:7px 8px}
+}
 `;
 function injectCSS(){
   if(document.getElementById('rdx-styles')) return;
@@ -746,7 +808,8 @@ function uiDefaults(){ return {
   period:'90', aFrom:'', aTo:'', cmp:'prev', bFrom:'', bTo:'',   // Form period and what it's compared with
   metric:'', metric2:'', smooth:true, points:false, hideOut:true, scopeOpen:false, allOpen:false,
   heroMore:false, heroHelp:false, aboutOpen:false,
-  patStats:true, gapsOpen:false, sbMore:false, alsoAll:false, disOpen:false, evMore:false, noPaceOpen:false
+  patStats:true, gapsOpen:false, sbMore:false, alsoAll:false, disOpen:false, evMore:false, noPaceOpen:false,
+  podRange:'3', podFrom:'', podTo:'', podSort:'date', podDir:-1, podWho:'all', podSel:null, podMore:false, podMin:false   // Pod runs
 }; }
 var UI=uiDefaults(), VIEWSTATE={};
 var EVF=null;           // the open event form: {where:'list'|'past'|'gap'|'dialog', t0, editId, type, start, end, note} — re-opened as typed after a re-render
@@ -1027,8 +1090,10 @@ function shellHTML(){
     '<section class="rdx-section" id="sec-events" aria-labelledby="evHead"></section>'+
     '<div class="rdx-section" id="sec-gaps"></div>'
   )+
-  '<section class="rdx-section" id="sec-about" aria-labelledby="aboutHd"></section>'+
   '</div>'+
+  // Pod runs sits outside #secMain: a coach or the admin sees their athletes' pod runs with no runs of their own
+  (training?'<section class="rdx-section" id="sec-pods" aria-labelledby="podHd" hidden></section>':'')+
+  '<section class="rdx-section" id="sec-about" aria-labelledby="aboutHd" hidden></section>'+
   '<div id="rdxSheet"></div><div id="rdxModal"></div>'+
   '<div class="rdx-toast" id="rdxToast" role="status" aria-live="polite"></div>';
 }
@@ -2358,6 +2423,7 @@ function renderLoaded(){
   RunData.remember(RAW);
   var has=RAW.length>0, main=$('secMain'), empty=$('sec-empty');
   if(main) main.hidden=!has;
+  var about=$('sec-about'); if(about) about.hidden=!has;
   if(empty){ empty.hidden=has; if(has) empty.innerHTML=''; else renderEmpty(); }
   if(!has){ LAYER.sheet=null; LAYER.modal=null; refresh(); return; }
   if(!UI.from||!UI.to||UI.range!=='custom') setRange(UI.range);
@@ -2433,6 +2499,13 @@ function onClick(e){
     case 'lv-filter': LV.filter=k; renderLeverList(); var nb=ROOT.querySelector('[data-f="lvf'+k+'"]'); if(nb) nb.focus(); break;
     case 'lv-apply': lvApply(k); break;
     case 'delete-all': confirmDeleteAll(b); break;
+    case 'pod-range': UI.podRange=b.getAttribute('data-r');
+      if(UI.podRange==='custom' && (!UI.podFrom||!UI.podTo)){ var pt=new Date(); UI.podTo=ymd(pt); UI.podFrom=ymd(new Date(pt.getTime()-89*DAY)); }
+      withFocus(renderPodSec); podLoad(); if(UI.podRange==='custom'){ var pf=$('podFrom'); if(pf) pf.focus(); } break;
+    case 'pod-sort': if(UI.podSort===k) UI.podDir=-UI.podDir; else { UI.podSort=k; UI.podDir=(k==='who'||k==='type'||k==='pace'||k==='gct')?1:-1; } withFocus(renderPodBody); break;
+    case 'pod-open': podOpen(b.getAttribute('data-uid'), b.getAttribute('data-id'), true); break;
+    case 'pod-back': podBack(); break;
+    case 'pod-retry': if(UI.podSel) podOpen(UI.podSel.uid, UI.podSel.id, true); else podLoad(); break;
   }
 }
 function excludeRuns(runs){ var n=plural(runs.length,'run');
@@ -2453,6 +2526,11 @@ function onChange(e){
   if(id==='trMetric'){ UI.metric=t.value; if(UI.metric2===UI.metric) UI.metric2=''; withFocus(renderFormSec); return; }
   if(id==='trMetric2'){ UI.metric2=t.value; withFocus(renderFormSec); return; }
   if(id==='evType' && EVF){ EVF.type=t.value; if(t.value==='race') EVF.end=''; EVF.err=''; if(LAYER.modal==='event') renderLayer(); else renderInjury(); return; }
+  if(id==='podWho'){ UI.podWho=t.value; renderPodBody(); return; }
+  if(id==='podFrom'||id==='podTo'){ UI[id]=t.value; var a2=$('podFrom'), z2=$('podTo'); fieldOk(a2); fieldOk(z2);
+    if(id==='podFrom') z2.min=t.value; else a2.max=t.value;
+    if(!podRangeMs()){ t.classList.add('rdx-df-err'); t.setAttribute('aria-invalid','true'); renderPodBody(); return; }
+    podLoad(); return; }
   if(id==='lvOff'){ lvSaveDefault(); return; }
   if(id==='lvDef'){ lvSaveDefault(); return; }
   if(t.classList.contains('rdx-lv-all')){ if(t.checked) LV.rows.forEach(function(r){ LV.sel.add(r.id); }); else LV.sel.clear(); lvSync(); return; }
@@ -2492,13 +2570,372 @@ function maybeSyncStrava(){
 // Debounced 150ms; only a ≥8px width change redraws, so a redraw's own height change can't loop.
 function watchSize(container){
   var cb=function(){ clearTimeout(RO_T); RO_T=setTimeout(function(){
-    if(ROOT!==container || !RAW.length) return;
+    if(ROOT!==container) return;
+    var pc=$('podCharts'); if(pc && POD.detail && Object.keys(POD.geo).some(function(id){ var G=POD.geo[id]; return Math.abs(G.box.clientWidth-(CHART_W[G.box.id]||0))>=8; })) renderPodCharts();
+    if(!RAW.length) return;
     var lb=$('loadBox'), tb=$('trendBox');
     if(lb && Math.abs(lb.clientWidth-(CHART_W.loadBox||0))>=8) renderLoadChart();
     if(tb && Math.abs(tb.clientWidth-(CHART_W.trendBox||0))>=8) renderTrendChart(periodRanges());
   },150); };
   if(window.ResizeObserver){ RO=new ResizeObserver(cb); RO.observe(container); }
   else { RO={ disconnect:function(){ window.removeEventListener('resize',cb); } }; window.addEventListener('resize',cb); }
+}
+
+/* ---------- Pod runs ----------
+   Garmin runs recorded with the TBR Form Score data field and foot pods. Clients can't read the series docs
+   (firestore.rules.txt), so functions/pod-runs.js serves them: listPodRuns gives table rows, getPodRun one
+   run's chart series and laps. A table of runs; a row opens that run's charts. The athlete sees their own
+   (role 'coach': the viewed athlete's). On their own /training-analysis/ page a coach sees their athletes'
+   and the admin everyone's (mount opts.podScope 'athletes'), with an athlete column and filter. Shown when
+   the athlete has Garmin linked, or always in that scope. Training view only.
+   Form Score is shown as the data field stored it, never recomputed (functions/pod-metrics.js says why). */
+var POD_SCOPE='self';
+var POD=podState(), POD_CACHE={};
+function podState(){ return { seq:0, dseq:0, rows:null, multi:false, athletes:[], loading:false, err:null, detail:null, detailErr:null, geo:{}, cur:-1 }; }
+var MILE_M=1609.344;
+var POD_RANGES=[['1','1M'],['3','3M'],['12','1Y'],['all','All'],['custom','Custom']];
+var POD_LAP={ rep:['Rep','rdx-pod-rep'], easy:['Easy or recovery','rdx-pod-easy'], one:['One kind of running','rdx-pod-one'] };
+var POD_COLS=[
+  {k:'date', l:'Date'}, {k:'who', l:'Athlete', multi:true, txt:true}, {k:'type', l:'Type', txt:true},
+  {k:'dist', l:'Distance', u:'mi'}, {k:'time', l:'Time'}, {k:'pace', l:'Pace', u:'/mi'},
+  {k:'gct', l:'Pod GCT L / R', u:'ms', t:'Ground contact time per foot from the pods, averaged over the run'},
+  {k:'cad', l:'Pod cadence', u:'spm'},
+  {k:'sym', l:'GCT balance', u:'% left', t:'Left foot’s share of contact time: L ÷ (L + R) × 100. 50 is even'},
+  {k:'flight', l:'Flight', u:'% of step', t:'Share of each step with neither foot on the ground'},
+  {k:'score', l:'Form Score', t:'Mean of the score the data field showed during the run'},
+  {k:'easy', l:'Easy drift', u:'/10 min', t:'Form Score points per 10 min of easy running (a one-kind run’s drift is stored here)'},
+  {k:'form', l:'Form drift', u:'/10 min', t:'Form Score points per 10 min of rep running'},
+  {k:'rep', l:'Rep drift', u:'/rep', t:'Form Score points per rep'},
+  {k:'rec', l:'Rec drift', u:'/rec', t:'Form Score points per recovery'}
+];
+function podVisible(){ return VIEW==='training' && (POD_SCOPE==='athletes' || !!(RD.profile && RD.profile.garminConnected)); }
+function podCall(name, data){
+  if(!window.firebase || !firebase.functions) return Promise.reject(new Error('Cloud Functions aren’t loaded on this page.'));
+  return firebase.functions().httpsCallable(name,{timeout:60000})(data).then(function(r){ return r.data; });
+}
+function podErr(e){ return (e && e.message) || String(e || 'unknown error'); }
+// {from, to} in ms (to excluded), or null for a custom range that runs backwards.
+function podRangeMs(){
+  var now=Date.now(), r=UI.podRange;
+  if(r==='all') return { from:0, to:now+DAY };
+  if(r==='custom'){ var a=parseDate(UI.podFrom), z=parseDate(UI.podTo);
+    if(!a||!z||dayEnd(z).getTime()<a.getTime()) return null;
+    return { from:a.getTime(), to:dayEnd(z).getTime()+1 }; }
+  return { from:now-Math.round(parseInt(r,10)*30.44)*DAY, to:now+DAY };
+}
+function podNum(v,dp){ return v==null?'–':(+v).toFixed(dp); }
+function podSigned(v){ if(v==null) return '–'; var x=Math.round(v*10)/10; return x===0?'0.0':(x>0?'+':'−')+Math.abs(x).toFixed(1); }
+function podPaceSec(dur,dist){ return (dur>0&&dist>0)?dur/(dist/MILE_M):null; }
+function podMi(m){ return m==null?'–':(m/MILE_M).toFixed(2); }
+function podClock(ts){ return new Date(ts).toLocaleTimeString([], { hour:'numeric', minute:'2-digit' }); }
+function podType(t){ return t==='treadmill'?'Treadmill':'Outdoor'; }
+function podName(uid){ if(uid===UID) return POD_SCOPE==='athletes'?'You':''; var a=POD.athletes.filter(function(x){ return x.uid===uid; })[0]; return a?a.name:'Athlete'; }
+function podMulti(){ return POD_SCOPE==='athletes' && POD.multi; }
+// elapsed seconds -> "1:05:20" / "42:05"
+function podElapsed(s){ s=Math.max(0,Math.round(s)); var h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0'); }
+
+/* entry: after the profile loads (garminConnected); a remount starts over */
+function podInit(){
+  var sec=$('sec-pods'); if(!sec) return;
+  if(!podVisible()){ sec.hidden=true; sec.innerHTML=''; return; }
+  sec.hidden=false;
+  renderPodSec();
+  podLoad();
+}
+function podLoad(){
+  var rg=podRangeMs();
+  if(!rg){ renderPodBody(); return; }
+  var my=++POD.seq, uid=UID, container=ROOT;
+  POD.loading=true; POD.err=null; renderPodBody();
+  var data={ from:rg.from, to:rg.to }; if(POD_SCOPE!=='athletes') data.uid=UID;
+  podCall('listPodRuns', data).then(function(d){
+    if(my!==POD.seq || ROOT!==container || uid!==UID) return;
+    d=d||{}; POD.loading=false; POD.rows=Array.isArray(d.rows)?d.rows:[]; POD.multi=!!d.multi; POD.athletes=Array.isArray(d.athletes)?d.athletes:[];
+    if(UI.podWho!=='all' && !POD.athletes.some(function(a){ return a.uid===UI.podWho; })) UI.podWho='all';
+    if(UI.podSel && !POD.detail) podOpen(UI.podSel.uid, UI.podSel.id, false);
+    else withFocus(renderPodSec);
+  }).catch(function(e){
+    if(my!==POD.seq || ROOT!==container) return;
+    console.warn('RunDynamics: pod runs failed', e);
+    POD.loading=false; POD.err=podErr(e); renderPodBody();
+  });
+}
+
+/* the section: header + filters (table only), then the table or one run */
+function renderPodSec(){
+  var sec=$('sec-pods'); if(!sec) return;
+  var open=!!UI.podSel, multi=podMulti(), custom=UI.podRange==='custom';
+  var sub=POD_SCOPE==='athletes'
+    ? (multi?'Runs recorded with the TBR Form Score data field and a foot pod, '+(ADMIN?'from every athlete with Garmin linked':'yours and your athletes’')+'.':'Your runs recorded with the TBR Form Score data field and a foot pod.')
+    : who('Your')+' runs recorded with the TBR Form Score data field and a foot pod: contact time per foot, cadence, balance, flight time and Form Score.';
+  var ctl=open?'':'<div class="rdx-sec-ctl rdx-pod-ctl">'+
+      (multi?'<div class="rdx-ctl"><label for="podWho">Athlete</label><select id="podWho"><option value="all">All athletes</option>'+
+        POD.athletes.map(function(a){ return '<option value="'+esc(a.uid)+'"'+(UI.podWho===a.uid?' selected':'')+'>'+esc(a.uid===UID?'You':a.name)+'</option>'; }).join('')+'</select></div>':'')+
+      '<div class="rdx-seg" role="group" aria-label="Pod runs range">'+
+        POD_RANGES.map(function(r){ var on=UI.podRange===r[0];
+          return '<button type="button" data-act="pod-range" data-r="'+r[0]+'" data-f="podrange'+r[0]+'" class="'+(on?'on':'')+'" aria-pressed="'+on+'">'+r[1]+'</button>'; }).join('')+
+      '</div></div>';
+  sec.innerHTML='<div class="rdx-sec-hd"><div class="rdx-sec-hd-txt"><h2 class="rdx-sec-title" id="podHd" tabindex="-1">Pod runs</h2>'+
+      '<p class="rdx-sec-sub">'+esc(sub)+'</p>'+(open?'':'<div id="gcPod"></div>')+'</div>'+ctl+'</div>'+
+    (!open&&custom?'<div class="rdx-dates"><div class="rdx-ctl"><label for="podFrom">From</label><input type="date" id="podFrom" value="'+esc(UI.podFrom)+'"'+(UI.podTo?' max="'+esc(UI.podTo)+'"':'')+'></div>'+
+      '<div class="rdx-ctl"><label for="podTo">To</label><input type="date" id="podTo" value="'+esc(UI.podTo)+'"'+(UI.podFrom?' min="'+esc(UI.podFrom)+'"':'')+'></div></div>':'')+
+    '<div id="podBody"></div>';
+  renderPodBody();
+}
+function renderPodBody(){
+  var el=$('podBody'); if(!el) return;
+  if(UI.podSel){ renderPodDetail(el); return; }
+  var gc=$('gcPod');
+  if(!podRangeMs()){ el.innerHTML='<p class="rdx-note">'+RANGE_BAD_MSG+'</p>'; if(gc) gc.innerHTML=''; return; }
+  if(POD.err){ el.innerHTML='<p class="rdx-perr" role="alert">Pod runs didn’t load: '+esc(POD.err)+' <button type="button" class="rdx-link" data-act="pod-retry">Try again</button></p>'; return; }
+  if(POD.rows==null){ el.innerHTML='<div class="rdx-empty" role="status"><span class="rdx-spin"></span>Loading pod runs…</div>'; return; }
+  var rows=podShown();
+  if(gc) gc.innerHTML=garminCredit(rows.map(function(r){ return { source:'garmin', deviceName:r.deviceName }; }), true);
+  if(!rows.length){
+    var whom=UI.podWho!=='all'?' from '+(UI.podWho===UID?'you':podName(UI.podWho)):'';
+    el.innerHTML='<div class="rdx-card rdx-pod-none'+(POD.loading?' rdx-pod-busy':'')+'"><p class="rdx-pod-none-hd">'+(UI.podRange==='all'?'No pod runs'+whom+' yet.':'No pod runs'+whom+' in this range.')+'</p>'+
+      '<p class="rdx-note">Pod runs appear here when a run is recorded with the TBR Form Score data field and a foot pod.</p></div>';
+    return;
+  }
+  var multi=podMulti(), cols=POD_COLS.filter(function(c){ return !c.multi||multi; });
+  var head='<tr>'+cols.map(function(c){
+    var on=UI.podSort===c.k, dir=on?(UI.podDir<0?'descending':'ascending'):'none';
+    return '<th scope="col" aria-sort="'+dir+'"'+(c.txt?' class="rdx-pod-txth"':'')+(c.t?' title="'+esc(c.t)+'"':'')+'><button type="button" class="rdx-pod-sort" data-act="pod-sort" data-k="'+c.k+'" data-f="podsort'+c.k+'">'+
+      esc(c.l)+(c.u?'<span class="rdx-pod-u">'+esc(c.u)+'</span>':'')+'<span class="rdx-pod-arrow" aria-hidden="true">'+(on?(UI.podDir<0?'▾':'▴'):'')+'</span></button></th>';
+  }).join('')+'</tr>';
+  var body=rows.map(function(r){
+    var dr=r.drifts||{}, key=esc(r.uid)+'" data-id="'+esc(r.activityId), f='podrow'+esc(r.uid)+'-'+esc(r.activityId);
+    var cell={
+      date:'<th scope="row"><button type="button" class="rdx-pod-open" data-act="pod-open" data-uid="'+key+'" data-f="'+f+'">'+esc(fmtDay(r.startTs))+'<span class="rdx-pod-clock">'+esc(podClock(r.startTs))+'</span></button></th>',
+      who:'<td class="rdx-pod-txt">'+esc(podName(r.uid))+'</td>',
+      type:'<td class="rdx-pod-txt">'+podType(r.type)+'</td>',
+      dist:'<td>'+podMi(r.distM)+'</td>', time:'<td>'+(r.durSec?RunData.fmtDur(r.durSec):'–')+'</td>',
+      pace:'<td>'+fmtPace(podPaceSec(r.durSec,r.distM))+'</td>',
+      gct:'<td>'+podNum(r.gctL,0)+' / '+podNum(r.gctR,0)+'</td>', cad:'<td>'+podNum(r.cad,0)+'</td>',
+      sym:'<td>'+podNum(r.sym,1)+'</td>', flight:'<td>'+podNum(r.flight,1)+'</td>', score:'<td>'+podNum(r.score,1)+'</td>',
+      easy:'<td>'+podSigned(dr.easy)+'</td>', form:'<td>'+podSigned(dr.form)+'</td>', rep:'<td>'+podSigned(dr.rep)+'</td>', rec:'<td>'+podSigned(dr.recovery)+'</td>'
+    };
+    return '<tr data-act="pod-open" data-uid="'+key+'">'+cols.map(function(c){ return cell[c.k]; }).join('')+'</tr>';
+  }).join('');
+  el.innerHTML='<p class="rdx-pod-count">'+plural(rows.length,'pod run')+' · select one to see its charts</p>'+
+    '<div class="rdx-tablewrap rdx-pod-tablewrap'+(POD.loading?' rdx-pod-busy':'')+'"><table class="rdx-table rdx-pod-table"><caption class="rdx-sr">Pod runs, sorted by '+esc((POD_COLS.filter(function(c){ return c.k===UI.podSort; })[0]||POD_COLS[0]).l)+'</caption><thead>'+head+'</thead><tbody>'+body+'</tbody></table></div>'+
+    podHowHTML();
+}
+function podShown(){
+  var k=UI.podSort, dir=UI.podDir<0?-1:1;
+  var rows=(POD.rows||[]).filter(function(r){ return UI.podWho==='all' || r.uid===UI.podWho; });
+  var val=function(r){ var d=r.drifts||{};
+    switch(k){ case 'date': return r.startTs; case 'who': return podName(r.uid).toLowerCase(); case 'type': return r.type;
+      case 'dist': return r.distM; case 'time': return r.durSec; case 'pace': return podPaceSec(r.durSec,r.distM);
+      case 'gct': return (r.gctL!=null&&r.gctR!=null)?(r.gctL+r.gctR)/2:(r.gctL!=null?r.gctL:r.gctR);
+      case 'easy': return d.easy; case 'form': return d.form; case 'rep': return d.rep; case 'rec': return d.recovery;
+      default: return r[k]; } };
+  return rows.map(function(r,i){ return { r:r, v:val(r), i:i }; }).sort(function(a,b){
+    if(a.v==null||b.v==null) return a.v==null&&b.v==null?a.i-b.i:(a.v==null?1:-1);   // empty values last either way
+    return (a.v<b.v?-1:a.v>b.v?1:0)*dir || a.i-b.i;
+  }).map(function(x){ return x.r; });
+}
+function podHowHTML(){
+  return '<details class="rdx-more rdx-pod-how" data-ui="podMore"'+(UI.podMore?' open':'')+'><summary>How to read pod runs</summary><div class="rdx-more-body">'+
+    '<p><b>Pod GCT</b> is ground contact time per foot from the foot pods, in ms. <b>GCT balance</b> is the left foot’s share of contact time, L ÷ (L + R) × 100: 50 is even, above 50 the left foot stays down longer.</p>'+
+    '<p><b>Flight</b> is the share of each step with neither foot on the ground: 100 × (1 − GCT × cadence ÷ 60,000), from the pods’ GCT (both feet) and cadence while running. Where a pod value is missing, the data field’s own Flight Time is used instead, converted from its share of the stride to flight per step.</p>'+
+    '<p><b>Form Score</b> is the score the data field showed during the run. 100 is the best stretch of the same kind of running (reps, easy, or one kind) in that run, so it compares a run with itself, not with other runs. It is shown as the field recorded it and is not recalculated here.</p>'+
+    '<p><b>Drifts</b> are the data field’s end-of-run trends in Form Score points: per 10 min of easy running, per 10 min of rep running (Form drift), per rep and per recovery. Below zero, form faded as the run went on.</p>'+
+    '</div></details>';
+}
+
+/* one run */
+function podOpen(uid, id, focus){
+  id=String(id); UI.podSel={ uid:uid, id:id };
+  var key=uid+'/'+id, my=++POD.dseq;
+  POD.detailErr=null; POD.detail=POD_CACHE[key]||null; POD.cur=-1;
+  renderPodSec();
+  if(focus) podFocusTop();
+  if(POD.detail) return;
+  podCall('getPodRun', { uid:uid, activityId:id }).then(function(d){
+    if(my!==POD.dseq || !UI.podSel || UI.podSel.uid!==uid || UI.podSel.id!==id) return;
+    POD_CACHE[key]=d; POD.detail=d; renderPodSec(); if(focus) podFocusTop();
+  }).catch(function(e){
+    if(my!==POD.dseq) return;
+    console.warn('RunDynamics: pod run failed', e);
+    POD.detailErr=podErr(e); renderPodBody();
+  });
+}
+function podFocusTop(){ var s=$('sec-pods'), h=$('podRunHd')||$('podHd'); if(s) smoothScroll(s); if(h) h.focus({ preventScroll:true }); }
+function podBack(){
+  var sel=UI.podSel; UI.podSel=null; POD.detail=null; POD.detailErr=null; POD.cur=-1; POD.geo={};
+  renderPodSec();
+  var b=sel&&ROOT.querySelector('[data-f="podrow'+sel.uid+'-'+sel.id+'"]'); if(b) b.focus(); else { var h=$('podHd'); if(h) h.focus(); }
+}
+function renderPodDetail(el){
+  var back='<button type="button" class="rdx-btn rdx-btn-ghost rdx-btn-sm rdx-pod-back" data-act="pod-back">← All pod runs</button>';
+  if(POD.detailErr){ el.innerHTML=back+'<p class="rdx-perr" role="alert">This run didn’t load: '+esc(POD.detailErr)+' <button type="button" class="rdx-link" data-act="pod-retry">Try again</button></p>'; return; }
+  var d=POD.detail;
+  if(!d){ el.innerHTML=back+'<div class="rdx-empty" role="status"><span class="rdx-spin"></span>Loading the run…</div>'; return; }
+  var p=d.pod||{}, dr=d.drifts||{}, name=podMulti()&&d.uid!==UID?podName(d.uid):'';
+  var tile=function(lbl,val,unit){ return '<div class="rdx-tile"><div class="rdx-tile-lbl">'+lbl+'</div><div class="rdx-tile-val">'+val+(unit?'<span class="rdx-tile-unit">'+unit+'</span>':'')+'</div></div>'; };
+  var drifts=[['Easy drift',dr.easy,'/10 min'],['Form drift',dr.form,'/10 min'],['Rep drift',dr.rep,'/rep'],['Rec drift',dr.recovery,'/rec']]
+    .filter(function(x){ return x[1]!=null; }).map(function(x){ return x[0]+' <b>'+podSigned(x[1])+'</b> '+x[2]; });
+  var types={}; (d.laps||[]).forEach(function(l){ if(l.type&&l.type!=='one') types[l.type]=1; });
+  var lapLeg=['rep','easy'].filter(function(t){ return types[t]; }).map(function(t){ return '<span class="rdx-legend-item"><span class="rdx-pod-lapsw '+POD_LAP[t][1]+'"></span>'+POD_LAP[t][0]+' laps</span>'; }).join('');
+  el.innerHTML=back+
+    '<div class="rdx-pod-run"><h3 class="rdx-pod-run-hd" id="podRunHd" tabindex="-1">'+esc(fmtDay(d.startTs))+' · '+esc(podClock(d.startTs))+' · '+podType(d.type)+(name?' · '+esc(name):'')+'</h3>'+
+      (d.title?'<p class="rdx-pod-run-sub">'+esc(d.title)+'</p>':'')+
+      garminCredit([{ source:'garmin', deviceName:d.deviceName }], true)+'</div>'+
+    '<div class="rdx-tiles rdx-pod-tiles">'+
+      tile('Distance',podMi(d.distM),'mi')+tile('Time',d.durSec?esc(RunData.fmtDur(d.durSec)):'–')+tile('Pace',fmtPace(podPaceSec(d.durSec,d.distM)),'/mi')+
+      tile('Pod GCT L / R',podNum(p.gctL,0)+' / '+podNum(p.gctR,0),'ms')+tile('Pod cadence',podNum(p.cad,0),'spm')+
+      tile('GCT balance',podNum(p.sym,1),'% left')+tile('Flight',podNum(p.flight,1),'% of step')+tile('Form Score',podNum(p.score,1))+
+    '</div>'+
+    (drifts.length?'<p class="rdx-note rdx-pod-drifts">'+drifts.join(' · ')+'</p>':'')+
+    (lapLeg?'<div class="rdx-legend rdx-pod-lapleg">'+lapLeg+'</div>':'')+
+    '<div class="rdx-pod-charts" id="podCharts"></div>'+
+    '<h4 class="rdx-pod-sub-hd">Laps</h4>'+podLapTable(d)+
+    '<details class="rdx-more" data-ui="podMin"'+(UI.podMin?' open':'')+'><summary>Values per minute</summary><div class="rdx-more-body">'+podMinuteTable(d)+'</div></details>'+
+    podHowHTML();
+  renderPodCharts();
+}
+function podLapTable(d){
+  var laps=d.laps||[];
+  if(!laps.length) return '<p class="rdx-note">No laps were stored for this run.</p>';
+  return '<div class="rdx-tablewrap"><table class="rdx-table rdx-pod-laps"><thead><tr><th scope="col">Lap</th><th scope="col" class="rdx-pod-txth">Type</th><th scope="col">Distance<span class="rdx-pod-u">mi</span></th>'+
+    '<th scope="col">Pace<span class="rdx-pod-u">/mi</span></th><th scope="col">Pod GCT<span class="rdx-pod-u">ms</span></th><th scope="col" title="As the data field wrote it for the lap">Form Score</th><th scope="col">Flight<span class="rdx-pod-u">% of step</span></th></tr></thead><tbody>'+
+    laps.map(function(l){ var t=POD_LAP[l.type];
+      return '<tr><th scope="row">'+l.lap+'</th><td class="rdx-pod-txt">'+(t?'<span class="rdx-pod-lapsw '+t[1]+'"></span>'+t[0]:'–')+'</td><td>'+podMi(l.distM)+'</td><td>'+fmtPace(podPaceSec(l.durSec,l.distM))+'</td>'+
+        '<td>'+podNum(l.podGct,0)+'</td><td>'+podNum(l.formScore,1)+'</td><td>'+podNum(l.flight,1)+'</td></tr>'; }).join('')+
+    '</tbody></table></div>';
+}
+// The charts' table view: each minute's mean (each stored bin when the series is coarser than a minute).
+function podMinuteTable(d){
+  var s=d.series||{}, step=d.step||5, per=Math.max(1,Math.round(60/step)), n=d.n||0, rows=[];
+  var mean=function(a,i0){ var t=0,c=0; for(var i=i0;i<Math.min(n,i0+per);i++){ var v=a&&a[i]; if(v!=null){ t+=v; c++; } } return c?t/c:null; };
+  for(var i=0;i<n;i+=per) rows.push('<tr><th scope="row">'+podElapsed(i*step)+'</th><td>'+podNum(mean(s.gctL,i),0)+'</td><td>'+podNum(mean(s.gctR,i),0)+'</td><td>'+podNum(mean(s.cad,i),0)+'</td>'+
+    '<td>'+podNum(mean(s.sym,i),1)+'</td><td>'+podNum(mean(s.flight,i),1)+'</td><td>'+podNum(mean(s.score,i),1)+'</td></tr>');
+  if(!rows.length) return '<p class="rdx-note">No series was stored for this run.</p>';
+  return '<div class="rdx-tablewrap rdx-pod-mins"><table class="rdx-table"><thead><tr><th scope="col">Elapsed</th><th scope="col">GCT L<span class="rdx-pod-u">ms</span></th><th scope="col">GCT R<span class="rdx-pod-u">ms</span></th>'+
+    '<th scope="col">Pod cadence<span class="rdx-pod-u">spm</span></th><th scope="col">GCT balance<span class="rdx-pod-u">% left</span></th><th scope="col">Flight<span class="rdx-pod-u">% of step</span></th><th scope="col">Form Score</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+}
+
+/* charts: five small multiples against elapsed time, one y-axis each, laps shaded by kind, one crosshair */
+function podChartDefs(d){
+  var s=d.series||{}, src=s.flightSrc||[];
+  var only=function(want){ return (s.flight||[]).map(function(v,i){ return src[i]===want?v:null; }); };
+  return [
+    { id:'gct', title:'Ground contact time', unit:'ms', dp:0, lines:[
+      { name:'Garmin GCT', ref:true, v:s.gctGarmin }, { name:'Left pod', c:'var(--rdx-pod-l)', v:s.gctL }, { name:'Right pod', c:'var(--rdx-pod-r)', v:s.gctR } ] },
+    { id:'cad', title:'Cadence', unit:'spm', dp:0, lines:[ { name:'Garmin cadence', ref:true, v:s.cadGarmin }, { name:'Pod cadence', c:'var(--rdx-s1)', v:s.cad } ] },
+    { id:'sym', title:'GCT balance', unit:'% left', dp:1, even:50, lines:[ { name:'Garmin balance', ref:true, v:s.symGarmin }, { name:'Pod balance', c:'var(--rdx-s1)', v:s.sym } ] },
+    { id:'flight', title:'Flight time', unit:'% of each step', dp:1, flightMs:s.flightMs, lines:[
+      { name:'From the pods', c:'var(--rdx-s1)', v:only('pod') }, { name:'Data field’s value, where a pod value is missing', c:'var(--rdx-s1)', faint:true, v:only('field') } ] },
+    { id:'score', title:'Form Score', unit:'as the data field showed it', dp:1, max:100, lines:[ { name:'Form Score', c:'var(--rdx-s1)', v:s.score } ],
+      note:'100 is the best stretch of this kind of running in this run. Gaps are stretches the field didn’t score (calibrating, paused, walking or steep).' }
+  ].map(function(c){ c.lines=c.lines.filter(function(l){ return (l.v||[]).some(function(x){ return x!=null; }); }); return c; });
+}
+function podNiceStep(span,ticks){ var raw=span/Math.max(1,ticks), p=Math.pow(10,Math.floor(Math.log10(raw))), m=raw/p; return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p; }
+function renderPodCharts(){
+  var box=$('podCharts'), d=POD.detail; if(!box||!d) return;
+  var defs=podChartDefs(d), n=d.n||0, step=d.step||5, T=n*step;
+  POD.geo={};
+  if(!n){ box.innerHTML='<div class="rdx-chart-empty">No series was stored for this run, only its laps.</div>'; return; }
+  box.innerHTML=defs.map(function(c){
+    var multi=c.lines.length>1;
+    return '<div class="rdx-chartwrap rdx-pod-chart"><h4 class="rdx-pod-chart-hd">'+esc(c.title)+'<span class="rdx-pod-u">'+esc(c.unit)+'</span></h4>'+
+      (multi||c.even!=null?'<div class="rdx-legend">'+c.lines.map(function(l){ return '<span class="rdx-legend-item"><span class="rdx-legend-sw'+(l.ref?' rdx-pod-refsw':'')+'" style="background:'+(l.ref?'var(--muted2)':l.c)+(l.faint?';opacity:.45':'')+'"></span>'+esc(l.name)+'</span>'; }).join('')+
+        (c.even!=null?'<span class="rdx-legend-item"><span class="rdx-legend-sw rdx-pod-evensw"></span>50 = even</span>':'')+'</div>':'')+
+      '<div class="rdx-chartbox rdx-pod-box" id="podC-'+c.id+'"></div>'+(c.note?'<p class="rdx-note rdx-pod-cnote">'+esc(c.note)+'</p>':'')+'</div>';
+  }).join('');
+  defs.forEach(function(c){ podDrawChart(c, d, n, step, T); });
+}
+function podDrawChart(c, d, n, step, T){
+  var box=$('podC-'+c.id); if(!box) return;
+  if(!c.lines.length){ box.innerHTML='<div class="rdx-chart-empty">Not recorded in this run.</div>'; return; }
+  var W=Math.max(300,Math.min(1100,box.clientWidth||720)), H=W<500?150:170, padL=44, padR=12, padT=10, padB=24, innerW=W-padL-padR, innerH=H-padT-padB;
+  var lo=Infinity, hi=-Infinity;
+  c.lines.forEach(function(l){ l.v.forEach(function(v){ if(v!=null){ if(v<lo) lo=v; if(v>hi) hi=v; } }); });
+  if(c.even!=null){ var half=Math.max(2,Math.ceil(Math.max(Math.abs(hi-c.even),Math.abs(lo-c.even))*2)/2); lo=c.even-half; hi=c.even+half; }
+  else { var pad=Math.max((hi-lo)*0.08, c.dp?0.5:2); lo-=pad; hi+=pad; if(c.max!=null) hi=Math.min(hi,c.max); }
+  var ys=podNiceStep(hi-lo,3), y0=Math.floor(lo/ys)*ys, y1=Math.ceil(hi/ys)*ys; if(c.max!=null && y1>c.max) y1=c.max;
+  var xOf=function(sec){ return padL+sec/T*innerW; }, yOf=function(v){ return padT+innerH-(v-y0)/(y1-y0)*innerH; };
+  var xb=[]; for(var k=0;k<n;k++) xb.push(xOf((k+0.5)*step));
+  // laps: shaded by kind, a hairline at each lap start
+  var laps='';
+  (d.laps||[]).forEach(function(l,i){
+    if(l.startSec==null||l.endSec==null) return;
+    var a=xOf(Math.max(0,l.startSec)), b=xOf(Math.min(T,l.endSec)), t=POD_LAP[l.type];
+    if(t && l.type!=='one' && b>a) laps+='<rect class="'+t[1]+'" x="'+a.toFixed(1)+'" y="'+padT+'" width="'+(b-a).toFixed(1)+'" height="'+innerH+'"><title>Lap '+l.lap+' · '+t[0]+'</title></rect>';
+    if(i>0 && l.startSec>0 && l.startSec<T) laps+='<line class="rdx-pod-lapln" x1="'+a.toFixed(1)+'" x2="'+a.toFixed(1)+'" y1="'+padT+'" y2="'+(padT+innerH)+'"/>';
+  });
+  var grid='';
+  for(var g=y0; g<=y1+1e-9; g+=ys){ var yy=yOf(g).toFixed(1);
+    grid+='<line class="rdx-grid" x1="'+padL+'" x2="'+(W-padR)+'" y1="'+yy+'" y2="'+yy+'"/><text x="'+(padL-6)+'" y="'+(+yy+4)+'" text-anchor="end">'+(+g.toFixed(c.dp&&ys<1?1:0))+'</text>'; }
+  var xt='', mins=T/60, tstep=[1,2,5,10,15,20,30,60].filter(function(m){ return mins/m<=(W<500?4:8); })[0]||120;
+  for(var m=0;m<=mins+1e-9;m+=tstep){ var x=xOf(m*60); xt+='<text x="'+x.toFixed(1)+'" y="'+(H-6)+'" text-anchor="'+(m===0?'start':x>W-30?'end':'middle')+'">'+(m===0?'0 min':m)+'</text>'; }
+  var even=c.even!=null?'<line class="rdx-pod-even" x1="'+padL+'" x2="'+(W-padR)+'" y1="'+yOf(c.even).toFixed(1)+'" y2="'+yOf(c.even).toFixed(1)+'"/>':'';
+  var paths=c.lines.map(function(l){
+    var dd='', dots='', open=false;
+    for(var i=0;i<n;i++){ var v=l.v[i];
+      if(v==null){ open=false; continue; }
+      var p=xb[i].toFixed(1)+','+yOf(v).toFixed(1);
+      if(!open){ dd+='M'+p; open=true; if(i+1>=n||l.v[i+1]==null) dots+='<circle cx="'+xb[i].toFixed(1)+'" cy="'+yOf(v).toFixed(1)+'" r="1.6" style="fill:'+(l.ref?'var(--muted2)':l.c)+'"/>'; }
+      else dd+='L'+p; }
+    var st=l.ref?'stroke:var(--muted2);opacity:.55':'stroke:'+l.c+(l.faint?';opacity:.45':'');
+    return '<g class="'+(l.ref?'rdx-pod-ref':'')+'"'+(l.faint?' opacity=".45"':'')+'><path d="'+dd+'" fill="none" style="'+st+'" stroke-width="'+(l.ref?1.5:2)+'" stroke-linejoin="round" stroke-linecap="round"/>'+dots+'</g>';
+  }).join('');
+  var main=c.lines.filter(function(l){ return !l.ref&&!l.faint; }), avg=function(a){ var t=0,k2=0; a.forEach(function(v){ if(v!=null){ t+=v; k2++; } }); return k2?t/k2:null; };
+  var aria=c.title+' ('+c.unit+') over '+podElapsed(T)+' of the run: '+main.map(function(l){ var a=avg(l.v); return l.name+' averaged '+(a==null?'–':a.toFixed(c.dp)); }).join(', ')+'. Use the left and right arrow keys to read each '+step+' seconds.';
+  var xh='<g class="rdx-xh" visibility="hidden"><line class="rdx-xh-ln" y1="'+padT+'" y2="'+(padT+innerH)+'"/>'+c.lines.map(function(l,i){ return '<circle class="rdx-xh-dot" data-l="'+i+'" r="4" style="fill:'+(l.ref?'var(--muted2)':l.c)+'"/>'; }).join('')+'</g>';
+  box.innerHTML='<svg class="rdx-chart-svg rdx-pod-svg" viewBox="0 0 '+W+' '+H+'" role="img" tabindex="0" aria-label="'+esc(aria)+'">'+laps+grid+even+paths+xt+xh+'</svg>'+
+    '<div class="rdx-chart-tip rdx-pod-tip" role="status"></div>';
+  CHART_W[box.id]=box.clientWidth;
+  POD.geo[c.id]={ box:box, c:c, W:W, padL:padL, innerW:innerW, xb:xb, yOf:yOf, n:n, step:step };
+  podWire(box, c.id);
+}
+// One crosshair across the five charts; the tooltip shows in the chart under the pointer (or focus).
+function podShow(i, from){
+  var ids=Object.keys(POD.geo); if(!ids.length) return;
+  var g0=POD.geo[ids[0]]; i=Math.max(0,Math.min(g0.n-1,i)); POD.cur=i;
+  ids.forEach(function(id){
+    var G=POD.geo[id], svg=G.box.querySelector('svg'), xh=svg&&svg.querySelector('.rdx-xh'); if(!xh) return;
+    var x=G.xb[i].toFixed(1), ln=xh.querySelector('line'); ln.setAttribute('x1',x); ln.setAttribute('x2',x);
+    Array.prototype.forEach.call(xh.querySelectorAll('circle'), function(dot){ var l=G.c.lines[+dot.getAttribute('data-l')], v=l&&l.v[i];
+      if(v==null){ dot.setAttribute('visibility','hidden'); return; } dot.setAttribute('visibility','visible'); dot.setAttribute('cx',x); dot.setAttribute('cy',G.yOf(v).toFixed(1)); });
+    xh.setAttribute('visibility','visible');
+    var tip=G.box.querySelector('.rdx-pod-tip');
+    if(id!==from){ tip.classList.remove('on'); return; }
+    var t=(i+0.5)*G.step, lap=(POD.detail.laps||[]).filter(function(l){ return l.startSec!=null && t>=l.startSec && t<l.endSec; })[0];
+    var rows=G.c.lines.map(function(l){ var v=l.v[i]; return v==null?'':'<div class="rdx-tip-val"><span class="rdx-pod-key" style="background:'+(l.ref?'var(--muted2)':l.c)+(l.faint?';opacity:.45':'')+'"></span><b>'+v.toFixed(G.c.dp)+'</b> '+esc(l.name)+'</div>'; }).join('');
+    var ms=G.c.flightMs&&G.c.flightMs[i];
+    tip.innerHTML='<div class="rdx-tip-top">'+podElapsed(i*G.step)+'–'+podElapsed((i+1)*G.step)+(lap?' · Lap '+lap.lap+(POD_LAP[lap.type]?' · '+POD_LAP[lap.type][0]:''):'')+'</div>'+
+      (rows||'<div class="rdx-tip-ctx">No value here</div>')+(ms!=null?'<div class="rdx-tip-ctx">'+Math.round(ms)+' ms of flight per step</div>':'');
+    tip.classList.add('on');
+    var r=G.box.getBoundingClientRect(), sr=svg.getBoundingClientRect(), px=sr.left-r.left+G.xb[i]*sr.width/G.W, left=px+12;
+    if(left+tip.offsetWidth>r.width) left=px-tip.offsetWidth-12;
+    tip.style.left=Math.max(0,left)+'px'; tip.style.top='8px';
+  });
+}
+function podHide(){
+  POD.cur=-1;
+  Object.keys(POD.geo).forEach(function(id){ var G=POD.geo[id], xh=G.box.querySelector('.rdx-xh'), tip=G.box.querySelector('.rdx-pod-tip');
+    if(xh) xh.setAttribute('visibility','hidden'); if(tip) tip.classList.remove('on'); });
+}
+function podWire(box, id){
+  var svg=box.querySelector('svg');
+  var at=function(e){ var G=POD.geo[id], sr=svg.getBoundingClientRect(); if(!G||!sr.width) return -1;
+    var x=(e.clientX-sr.left)*G.W/sr.width; if(x<G.padL-8||x>G.padL+G.innerW+8) return -1;
+    return Math.max(0,Math.min(G.n-1,Math.floor((x-G.padL)/G.innerW*G.n))); };
+  box.onmousemove=function(e){ var i=at(e); if(i<0) podHide(); else podShow(i,id); };
+  box.onmouseleave=podHide;
+  box.onpointerdown=function(e){ if(e.pointerType==='mouse') return; var i=at(e); if(i<0) podHide(); else podShow(i,id); };
+  box.onkeydown=function(e){
+    var G=POD.geo[id]; if(e.target!==svg||!G) return;
+    var k=e.key, big=e.shiftKey?Math.max(1,Math.round(60/G.step)):1, i=POD.cur<0?0:POD.cur;
+    if(k==='ArrowLeft') i=POD.cur<0?0:i-big; else if(k==='ArrowRight') i=POD.cur<0?0:i+big;
+    else if(k==='Home') i=0; else if(k==='End') i=G.n-1;
+    else if(k==='Escape'){ if(POD.cur>=0){ e.stopPropagation(); podHide(); } return; }
+    else return;
+    e.preventDefault(); podShow(i,id);
+  };
+  svg.addEventListener('blur', podHide);
 }
 
 /* ---------- public entry point ---------- */
@@ -2514,6 +2951,7 @@ function mount(container, opts){
   if(ROOT && UID && RAW.length){ VIEWSTATE[UID]=JSON.parse(JSON.stringify(UI)); VIEWSTATE[UID].__sheet=LAYER.sheet; }   // the athlete we're leaving
   ROOT=container; DB=opts.db; UID=opts.uid; ROLE=opts.role||'athlete'; ADMIN=!!opts.admin; DEMO=null;
   VIEW=opts.view==='injury'?'injury':'training';
+  POD_SCOPE=opts.podScope==='athletes'?'athletes':'self'; POD=podState();
   var my=++MOUNT; RunData.open({ db:DB, uid:UID, notify:toast, onRevert:onRevertKey });
   UI=Object.assign(uiDefaults(), VIEWSTATE[UID]||{}); var reopen=UI.__sheet||null; delete UI.__sheet;
   EVF=null; LAYER={sheet:null, modal:null, trigger:null, modalTrigger:null}; LV={filter:'all', sel:new Set(), rows:[], toastT:null};
@@ -2534,6 +2972,7 @@ function mount(container, opts){
     if(ROOT!==container || my!==MOUNT) return;   // a newer mount superseded this one
     if(st) st.innerHTML='';
     renderLoaded();
+    podInit();
     if(reopen && RAW.length && !LAYER.sheet) openSheet(reopen);   // a sheet open before a tab or athlete switch opens again
     maybeSyncStrava();
   }).catch(function(e){

@@ -49,8 +49,8 @@ a{color:var(--accent-ink)}
 <script src="/shared/run-load-model.js?v=29"></script>
 <script src="/shared/injury-patterns.js?v=8"></script>
 <script src="/shared/device-matrix.js?v=2"></script>
-<script src="/shared/run-dynamics-data.js?v=3"></script>
-<script src="/shared/run-dynamics.js?v=54"></script>
+<script src="/shared/run-dynamics-data.js?v=4"></script>
+<script src="/shared/run-dynamics.js?v=55"></script>
 <script>
 'use strict';
 /* The whole Run Dynamics view lives in /shared/run-dynamics.js — this page
@@ -93,8 +93,15 @@ function mountView(){
   if(!rdUser || rdAccess!=='ok') return;
   RunDynamics.mount(document.getElementById('rdx-mount'), {
     db: esLabs.db, uid: rdUser.uid, role: 'athlete', view: rdView,
-    admin: (rdUser.uid === esLabs.ADMIN_UID)
+    admin: (rdUser.uid === esLabs.ADMIN_UID), podScope: podScope()
   });
+}
+// Pod runs: a coach or the admin on their own account also sees their athletes' (the admin everyone's).
+// Acting as someone shows exactly what that person sees: their own (a callable runs as the real admin, so
+// a coach's list can't be shown while acting as them).
+function podScope(){
+  if(esLabs.isActingAs && esLabs.isActingAs()) return 'self';
+  return (rdUser.uid === esLabs.ADMIN_UID || (rdDoc && rdDoc.role === 'coach')) ? 'athletes' : 'self';
 }
 // each view comes back where it was left: the module re-renders its cached data synchronously on a
 // remount, so the old scroll position can be put back straight away
