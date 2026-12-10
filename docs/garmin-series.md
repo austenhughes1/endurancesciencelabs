@@ -11,7 +11,9 @@ Until 2026-12-10 only the listed accounts got series. Other athletes' runs
 from before then have a run doc and no series doc.
 
 The FIT file is still parsed in memory and thrown away. Only the binned
-series, laps and session values are stored. GPS positions are never stored.
+series, laps and session values are stored, and for a file with pod data the
+data field's own values at full resolution (`garminPodData`, below). GPS
+positions are never stored.
 There is no history: Garmin's Activity API only pushes, so the series start
 when this is deployed.
 
@@ -138,7 +140,8 @@ landed, a later summary only fills fields that are still empty. An empty
 title never replaces a stored one. This is the same rule as for run docs.
 
 Deleting: a disconnect, a Garmin deregistration, or a link Garmin refuses at
-renewal deletes the series docs along with the Garmin runs. Account deletion
+renewal deletes the series docs, and the pod data docs, along with the Garmin
+runs. Account deletion
 removes them with `users/{uid}`. Clients have no access (`firestore.rules.txt`,
 `garminSeries`); only Cloud Functions read and write them.
 
@@ -233,6 +236,61 @@ Tests: `functions/pod-fits.test.js` runs the real parser on made-up files
 built with `functions/fit-build.js`. It checks that the browser's
 `fitHasPod` and the server's `podInfo` agree on each file.
 `shared/run-dynamics-archive.test.js` covers the reader and the queue.
+
+### Pod data at full resolution: `users/{uid}/garminPodData`
+
+The series bins the data field's values to 5 s. For a file Garmin sends with
+pod data, the inbox worker also keeps those values for every record the watch
+wrote, usually every second. The file itself is still thrown away. Garmin's
+own values (heart rate, speed, Garmin's GCT and the rest) stay at 5 s in the
+series, and no GPS position is kept.
+
+- **Which files.** The Pod runs rule: some record has a pod GCT or pod cadence
+  above 0. Any activity whose file reaches the worker qualifies, whether or
+  not it gets a series: every athlete's runs, and every sport for
+  `GARMIN_SERIES_UIDS`.
+- **Which values** (`POD_DATA_FIELDS` in `functions/garmin-series.js`). The
+  record fields TBR Form Score and the TBRPod collection field write, by
+  their FIT names: `pod_gct_l`, `pod_gct_r` (ms), `pod_cad` (spm),
+  `pod_src`, `Form Score`, `Flight Time` (%) and `tbr_evt`. Another app's
+  developer fields (Stryd and the like) are never kept.
+- **As written.** Each value is a number or null. The parser drops an
+  invalid integer code and reads an invalid float as null. A 0 stays 0, so a
+  pod reporting no foot is not the same as a missing record. A float32 is cut
+  to 7 significant digits. `Form Score` is the data field's number, not the
+  series' x100.
+- **Shape.** `{ activityId, startTs, part, n, t, values, createdAt }`, where:
+  - `t` is each record's whole seconds since `startTs`. That is the series
+    doc's `startTs` (its first record), so second `t` falls in series bin
+    `floor(t / step)`. A pause shows as a jump in `t`.
+  - `values` maps each FIT name to an array aligned with `t`. A field no
+    record carries is left out (the TBRPod collection field writes only the
+    two GCTs).
+  - Only records carrying at least one of these fields are included.
+- **Parts.** 7,200 records a doc (two hours at 1 Hz, about 460 KB).
+  - The first part's id is the activity id and it holds `parts`. Later parts
+    are `{activityId}_1`, `{activityId}_2` and so on.
+  - The worker writes the later parts first and the first part last, so a
+    reader that finds the first part finds them all.
+  - A file sent again replaces what was stored, and the first part's write
+    deletes any parts left over from a longer earlier file. `createdAt`
+    keeps the first write's time.
+- **Link check.** Each part is written in its own transaction under the same
+  `holdsLinkIn` check as runs and series. A disconnect's purge either finds a
+  part or stops it.
+- **Deletion and access.** As for the series: the purge (disconnect,
+  deregistration, a refused link, an account switch) deletes every part, and
+  account deletion removes them with `users/{uid}`. No client access
+  (`firestore.rules.txt`, `garminPodData`). Nothing reads them yet; the Pod
+  runs charts use the 5 s series.
+
+There is no history: only files pushed after this was deployed. Older pod
+runs are kept as `.fit` files when the athlete imports them (above).
+
+Tests: `functions/garmin-series.test.js` (the builder: rule, values, parts,
+size) and `functions/garmin.test.js` (the worker on made-up files through the
+real parser: the link check, parts, a re-sent file, a disconnect landing
+between two parts, deletion).
 
 ## Configuration
 

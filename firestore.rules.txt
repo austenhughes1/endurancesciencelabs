@@ -130,6 +130,15 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // ── Pod data at full resolution (functions/garmin-series.js) ──
+      // The data field's values for every record of a Garmin file with pod
+      // data, written by the Garmin inbox worker and deleted with the link,
+      // like the series. No client access, as for garminSeries. (The
+      // catch-all below already denies it; this states it.)
+      match /garminPodData/{docId} {
+        allow read, write: if false;
+      }
+
       // ── Private data (Strava tokens etc) ────────────────────
       // Only Cloud Functions (admin SDK) can access — never the client.
       match /private/{docId} {

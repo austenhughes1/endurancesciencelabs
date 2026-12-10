@@ -55,7 +55,9 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     copies of esFormLab's tables and rules, no dependencies; its
                     .test.js checks them against the page's), garmin.js,
                     garmin-lib.js, garmin-series.js (every athlete's Garmin runs as
-                    5-s series; every sport for listed uids), es-mcp.js (MCP read
+                    5-s series; every sport for listed uids; a file with pod data
+                    also keeps the data field's values for every record,
+                    users/{uid}/garminPodData), es-mcp.js (MCP read
                     path to them; docs/garmin-series.md), pod-metrics.js (pod-run
                     maths: flight time, GCT balance, run summary, charts; Form Score
                     is never recomputed), pod-runs.js (Training Analysis's Pod runs
@@ -137,7 +139,8 @@ esformlab-report-data 130). 2026-12-10, every athlete's runs get a series:
 garmin-series runs 122, garmin 655 with `npm install`. 2026-12-10, Pod runs in Training
 Analysis: garmin-series runs 132; pod-metrics (after garmin-series) 67; pod-runs (after
 es-mcp) 55. 2026-12-10, pod .fit files kept from imports: run-dynamics-archive runs 74;
-pod-fits (after pod-runs) 44, or 71 with `npm install`.
+pod-fits (after pod-runs) 44, or 71 with `npm install`. 2026-12-10, pod data at full
+resolution from Garmin files: garmin-series runs 160; garmin 684 with `npm install`.
 
 ## Conventions
 
