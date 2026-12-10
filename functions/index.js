@@ -15,6 +15,9 @@ const db = admin.firestore();
 const garmin = require("./garmin");
 // The COROS link (functions/coros.js), re-exported the same way.
 const coros = require("./coros");
+// The pod .fit files kept from imports (functions/pod-fits.js): keepPodFit is
+// exported at the end; adminDeleteUser deletes them.
+const podFits = require("./pod-fits");
 
 const STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token";
 const STRAVA_DEAUTHORIZE_URL = "https://www.strava.com/oauth/deauthorize";
@@ -2032,6 +2035,7 @@ exports.adminAssignCoach = onCall({ cors: true }, async (request) => {
 //    - Garmin Connect link ended with Garmin (best effort) and
 //      its Garmin-user mapping removed
 //    - COROS link revoked at COROS (best effort) and its mapping removed
+//    - the pod .fit files kept from their imports (Cloud Storage)
 //    - users/{uid} and all its subcollections
 //    - training plans where they are the athlete (+ workouts,
 //      lifting weeks, synced activities)
@@ -2076,6 +2080,13 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
   // Before users/{uid} goes: ending the Garmin link needs the stored token.
   const garminWarning = await garmin.endGarminLinkForDeletion(uid);
   const corosWarning = await coros.endCorosLinkForDeletion(uid);
+  // Not best effort: a failure stops the deletion here, and the admin retries.
+  let podFitsDeleted;
+  try {
+    podFitsDeleted = await podFits.deleteFor(uid);
+  } catch (e) {
+    throw new HttpsError("internal", `The pod .fit files kept from their imports could not be deleted, so the account was not (${e.message}). Try again.`);
+  }
 
   // Coach being deleted: unassign their athletes.
   const athletesSnap = await db.collection("users").where("coachUid", "==", uid).get();
@@ -2121,7 +2132,7 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
     authDeleted = false;
   }
 
-  console.log(`adminDeleteUser: deleted ${uid} (docs=${topLevelRefs.length}, athletesUnassigned=${athletesSnap.size}, auth=${authDeleted})`);
+  console.log(`adminDeleteUser: deleted ${uid} (docs=${topLevelRefs.length}, podFits=${podFitsDeleted}, athletesUnassigned=${athletesSnap.size}, auth=${authDeleted})`);
   return {
     success: true,
     athletesUnassigned: athletesSnap.size,
@@ -2135,4 +2146,9 @@ Object.assign(exports, garmin, coros);
 exports.esMcp = require("./es-mcp").esMcp;
 // Training Analysis's Pod runs: table rows and one run's charts from the
 // Garmin series (functions/pod-runs.js).
-Object.assign(exports, require("./pod-runs"));
+const podRuns = require("./pod-runs");
+exports.listPodRuns = podRuns.listPodRuns;
+exports.getPodRun = podRuns.getPodRun;
+// The .fit files with pod data that Training Analysis imports keep
+// (functions/pod-fits.js).
+exports.keepPodFit = podFits.keepPodFit;

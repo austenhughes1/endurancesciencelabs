@@ -1,0 +1,17 @@
+// Cloud Storage rules for es-form-labs.firebasestorage.app, kept as text like
+// firestore.rules.txt. These are the rules Firebase sets when Storage is
+// started in production mode: no client may read or write anything.
+//
+// The bucket holds the pod .fit files kept from Training Analysis imports
+// (podFits/{uid}/{start}.fit). Only Cloud Functions write and delete them,
+// with the admin SDK, which these rules don't apply to: keepPodFit and
+// adminDeleteUser (functions/pod-fits.js). Opening a path to clients would
+// expose athletes' health data; serve a file through a callable instead.
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

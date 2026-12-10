@@ -135,4 +135,5 @@ const getPodRun = onCall({ cors: true }, async (request) => {
   return Object.assign(pm.detail(d), { uid });
 });
 
-module.exports = { listPodRuns, getPodRun };
+// mayRead and ADMIN_UID are for pod-fits.js; index.js exports only the callables.
+module.exports = { listPodRuns, getPodRun, mayRead, ADMIN_UID };
