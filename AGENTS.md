@@ -29,13 +29,16 @@ verified, stop and say so in the report.
 
 ```
 index.html, coaching/, shockwave/, privacy/, terms/  public pages
-account/, admin/users/                              signed-in account and admin pages
+account/, admin/users/, admin/codes/                signed-in account and admin pages
+                    (admin/codes/: esFormLab access codes)
 esformlab/          running form analysis; docs/esformlab.md describes it. Node suites:
                     detect-issues (rules, report), gait-metrics (metric code, ranges,
                     side-view test, reference-data parity), frame-store (coverage),
                     saved-analyses (saved docs, Compare, checkout, snapshots),
                     page-flows (index.html helpers), event-report (the admin's
-                    event hand-off); nothing tests the live page in a browser
+                    event hand-off), access-codes (the paywall's code field and
+                    free report, end to end with functions/access-codes.js);
+                    nothing tests the live page in a browser
 esformlab/v2/       the analyzer's phase detection (runner tracking + gait events),
                     loaded by esformlab/index.html; see esformlab/v2/README.md
 esmetaboliclab/     lactate and power profiles; js/lib/ engines, js/ui/ views,
@@ -72,7 +75,10 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     event-report.js (the admin's event hand-off: sendEventReport
                     emails a runner their PDF and saves it to an account for their
                     email, made with no password; accountSetup backs the sign-in
-                    screen's setup panel; docs/esformlab.md 12.4)
+                    screen's setup panel; docs/esformlab.md 12.4),
+                    access-codes.js (esFormLab access codes: redeem, spend, the
+                    PDF gate's credit check, the admin's callables;
+                    docs/esformlab.md 12.5)
 firestore.rules.txt the Firestore rules, kept as text
 storage.rules.txt   the Cloud Storage rules (deny every client), kept as text
 scripts/            register-coros-client.js (the owner runs it once),
@@ -86,7 +92,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all twenty-nine suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all thirty-one suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -111,6 +117,7 @@ node functions/pod-runs.test.js
 node functions/pod-fits.test.js
 node functions/form-session.test.js
 node functions/event-report.test.js
+node functions/access-codes.test.js
 node esformlab/v2/build-page.js --check   # v2 script tags in esformlab/index.html current; page still fits v2
 node esformlab/v2/pose-v2.test.js
 node esformlab/v2/gait-events.test.js
@@ -122,6 +129,7 @@ node esformlab/saved-analyses.test.js
 node functions/esformlab-report-data.test.js
 node esformlab/page-flows.test.js
 node esformlab/event-report.test.js
+node esformlab/access-codes.test.js
 ```
 
 There is no lint, typecheck or build. Page behaviour in a browser is not
@@ -141,6 +149,8 @@ Analysis: garmin-series runs 132; pod-metrics (after garmin-series) 67; pod-runs
 es-mcp) 55. 2026-12-10, pod .fit files kept from imports: run-dynamics-archive runs 74;
 pod-fits (after pod-runs) 44, or 71 with `npm install`. 2026-12-10, pod data at full
 resolution from Garmin files: garmin-series runs 160; garmin 684 with `npm install`.
+2026-12-11, esFormLab access codes: functions/access-codes (after event-report) runs
+137; esformlab/access-codes (last) 78.
 
 ## Conventions
 

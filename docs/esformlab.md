@@ -137,6 +137,7 @@ The scan is free to try with an account. The report is paid.
 |---|---|
 | Signed out | The nav and a full-page sign-in gate. The gate covers the upload screen, so nothing can be uploaded (`index.html:698-713`, `shared/site.js:1175-1205`). |
 | Signed in, no pass | Upload, scan, the whole review screen and frame inspector, Complete analysis, saving sessions, My Sessions, viewing saved sessions, and Compare's angle table. Of the report they see a one-line teaser of how many issues were found and a paywall card; the report body, the measurement tables and the coaching call-to-action are blurred. Compare's issue-verdict grid is blurred behind an unlock prompt (4.10). No PDF. |
+| Signed in, access code redeemed | As "no pass", plus one free full report: the user picks one analysis (with a confirm step), and that analysis's report shows in full and its PDF downloads, live and reopened from My Sessions. Every other analysis and Compare stay as "no pass". An unused one lapses 30 days after redemption (section 12.5). |
 | Pass holder | Everything above plus the full report on screen, the report PDF and the comparison PDF. |
 | Admin | A frame-labelling panel in the inspector (section 12) and the site-wide "act as" another user. For PDFs the server treats the admin uid as always holding a pass (`functions/index.js:1302`). The on-page blur follows the admin account's own pass state, also while acting as someone else, because the pass watchers follow the real signed-in uid (`shared/site.js:386`); the page has no admin bypass (`shared/site.js:417-429`). |
 
@@ -170,10 +171,11 @@ global scope.
 | `esformlab/report-render.js` | 544 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip), and the rule for which checks were measured (`eflIssueMeasured`, shared with Compare and the server). |
 | `esformlab/saved-analyses.js` | 1016 | Save and its document builder, the saved-document clean-up (`eflSanitizeSavedDoc`), My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, the local frame snapshots (IndexedDB), `startNewSession`. |
 | `esformlab/auth-paywall.js` | 328 | Paywall blur, pass chip, checkout with autosave and resume, the reload on a change of user and the snapshot clean-up at load, sign-in UI toggles, fetch of the live reference ranges, profile gender preselect. |
+| `esformlab/access-codes.js` | 433 | Access codes (section 12.5): the `?code=` link, the user's credits, the paywall's code field and free-report offer, `eflReportUnlocked` (the pass or a spent credit, by the same fingerprint the server checks). Loaded before `auth-paywall.js`. |
 | `esformlab/event-report.js` | 232 | Admin only: the event card in the save section and the runner's email dialog (section 12.4). Loaded after `gait-engine.js`. |
 | `esformlab/esformlab.css` | 1326 | Page styles. Colours and shared components come from `shared/site.css`. |
 | `esformlab/v2/` | | The v2 detection: `gait-events.js` (phase picking from tracked poses), `pose-v2.js` (runner tracking and stateless posing), `scan-v2.js` (replaces `autoScanAll`, proxies the detector, relabels poses, hands hints to the metrics), `build-page.js` (keeps the v2 script tags in `index.html` current and checks the page still fits v2), each with a node suite. See `esformlab/v2/README.md`. |
-| `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video; the codec probe on made-up MP4 / MOV bytes; a refused clip's media error), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files). They run the page scripts in a node `vm` with a fake document. |
+| `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video; the codec probe on made-up MP4 / MOV bytes; a refused clip's media error), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files), `access-codes` (the paywall's code states end to end against the real `functions/access-codes.js` over the in-memory Firestore, the fingerprint parity, the admin page's helpers). They run the page scripts in a node `vm` with a fake document. |
 
 Outside the folder:
 
@@ -2510,6 +2512,7 @@ reads "Changed". A side phase saved with `sideView: false` shows no values
 | `computed_ranges/{male,female,combined}` | read | every visitor (public read) | `auth-paywall.js:19-37` |
 | `users/{uid}` | read `gender` | signed-in user | `auth-paywall.js:40-55` |
 | `users/{uid}/analyses/{autoId}` | add, list by `createdAt desc`, delete | the user; the admin on the user's behalf (never the pre-checkout autosave, which refuses while acting) | `saveAnalysis`, `loadAnalysesList`, `deleteAnalysis` (`saved-analyses.js`); `autosaveAnalysisForResume` (`auth-paywall.js`) |
+| `accessCredits` where `uid == uid` | listen | signed-in user, never while acting (section 12.5) | `eflWatchCredits` (`access-codes.js`) |
 | `phase_labels/{autoId}` | add | admin only | `index.html:2347-2367` |
 | `notifications/{autoId}` | add | signed-in user | `index.html:3431-3438` |
 
@@ -2764,6 +2767,106 @@ stricter for non-Gmail addresses (`account-exists-with-different-credential`); t
 panel then points to the password link. The question the panel answers ("is this
 email's account waiting to be set up?") can be asked by anyone, so it tells them
 that the email got an event report; it says nothing about any other account.
+
+### 12.5 Access codes (`access-codes.js`, `functions/access-codes.js`, `/admin/codes/`)
+
+A code the admin makes gives a signed-in account one free full report: one analysis
+of the user's choice, its on-screen report and its PDF. It is not a Stripe coupon:
+the pass unlocks on a succeeded payment for the pass price, a 100%-off Checkout
+makes no payment, and Stripe has no "one analysis". So it is a fourth entitlement,
+beside the paid pass, the admin grant and Full Access, and much narrower.
+
+**Data** (all written by Cloud Functions with the admin SDK; `firestore.rules.txt`):
+
+```
+accessCodes/{CODE}            code, note, maxRedemptions, redeemBy (timestamp),
+                              active, redemptions, spent, createdAt, createdBy,
+                              lastRedeemedAt. No client access.
+accessCredits/{CODE}__{uid}   uid, code, redeemedAt, expiresAt (redeemedAt + 30 days),
+                              spentAt, analysisId, analysisIds, fingerprint.
+                              Read: its owner only. Write: nobody.
+accessCodeAttempts/{uid}      failures: [ms, ...] in the last 30 minutes. No client access.
+```
+
+The doc id `{CODE}__{uid}` is what makes one redemption per account per code. Codes
+are stored upper case; what the user types has its spaces dropped and is upper-cased
+(3 to 32 letters, digits, hyphens). Generated codes are 8 characters without
+look-alikes (no 0/O, 1/I/L). `adminDeleteUser` deletes an account's credits and
+failed tries; the code's counts stay.
+
+**Callables** (`functions/access-codes.js`, exported from `index.js`):
+
+- `redeemAccessCode({ code })` → `{ status }`: `redeemed` (with `code`,
+  `expiresAt`), `has-access`, `wrong`, `expired` (past `redeemBy`, or turned off),
+  `full`, `already-redeemed`, `throttled` (with `retryAfterSec`). A caller with a
+  pass, grant or Full Access gets `has-access` before the code is looked at and uses
+  nothing. The throttle check, the code and credit reads, the cap check and the
+  writes are one transaction: concurrent redemptions cannot pass
+  `maxRedemptions`. `wrong`, `expired` and `full` count as failed tries; six in 30
+  minutes and the account waits until the oldest leaves the window.
+- `spendAccessCredit({ analysisId })` → `{ status }`: `spent`, `unlocked`
+  (a spent credit already holds this doc or this analysis; nothing is spent),
+  `has-access`, `no-credit`; with `code` and `fingerprint` for the first two.
+  `analysisId` is one of the caller's saved analyses (`not-found` otherwise;
+  `failed-precondition` without a report). The credit spent is the unspent, unlapsed
+  one that lapses first; the code's `spent` count goes up in the same transaction.
+- Admin only: `adminCreateAccessCode({ code?, redeemBy, maxRedemptions, note })`,
+  `adminListAccessCodes()` (per code: redeemed / max, spent, waiting to be used,
+  lapsed unused), `adminSetAccessCodeActive({ code, active })`. Off stops new
+  redemptions; credits already redeemed stay usable until they lapse.
+
+**What a credit unlocks.** Users can write their own `users/{uid}/analyses` docs, and
+`generateFormReport` renders from its request payload, so neither is trusted. When a
+credit is spent the server reads the saved doc and stores a SHA-256 fingerprint of
+its report content on the credit. `generateFormReport`, for a caller without a pass,
+takes the same fingerprint of the request payload and renders only when a spent
+credit of the caller holds it (`creditUnlocks`); otherwise the same
+`permission-denied` as before. Pass holders, grants, Full Access,
+`generateComparisonReport` and `sendEventReport` are unchanged.
+
+The fingerprint (`canonicalAnalysis`) is the same for the live analysis, its saved
+doc and the doc reopened, though their shapes differ: side phases keep only the
+finite values of their relevant `METRIC_ROWS` (the live page sends every metric and
+the side labels; a save keeps the relevant ones) and `sideView !== false`;
+front/back phases keep the finite readings, `stanceSide` and `hipDropRef` from
+`frontBackMetrics` or `metrics` (live pages carry them in both); phases without
+readings, and front phases when `noFront`, are left out; issues are `cleanIssues`'.
+Names, dates, frame times and images are not part of it. A changed angle, finding,
+grading sex or side-view verdict is a different analysis.
+
+**On the page** (`access-codes.js`):
+
+- `/esformlab/?code=XXXX`: the code goes to `localStorage.eflAccessCode` (30 days)
+  and off the address bar, so it survives sign-in, sign-up and a Google redirect. One
+  toast says it is saved (signed out: sign in first; with a pass: not needed, and it
+  is forgotten). The paywall's "Have a code?" field opens filled with it.
+- Redeem shows the server's answer under the field. It is refused while acting as
+  someone (`esLabs.requireNotActing`), and the stored code is forgotten after any
+  final answer (not after `throttled` or a network failure).
+- The page watches the user's own `accessCredits` (never while acting: the admin has
+  access and may not read them). With an unspent, unlapsed credit the paywall card
+  starts with "Your free full report … Use my free report on this analysis". After a
+  confirm, the live analysis is saved as the checkout's autosave saves it (frames
+  kept on the device for the PDF), and `spendAccessCredit` gets that doc's id.
+- `eflReportUnlocked()` (used by `applyPaywallState`): the pass, or a spent credit
+  whose `analysisIds` holds the saved doc on screen or whose `fingerprint` equals the
+  page's fingerprint of the report on screen (`eflCurrentFingerprint`: the same
+  normalising and SHA-256 in the browser, over what `downloadReport` sends). So a
+  second Complete analysis, a second save and the reopened session stay unlocked, a
+  changed analysis locks again, and the screen unlocks exactly when the PDF would
+  render. Like the pass, the on-screen blur is client-side; the PDF is the server's.
+- Compare, its PDF and every other analysis follow the pass only.
+- Counts: `code-redeemed` and `code-spent` with `{ code }` (docs/analytics.md).
+
+**Admin page** `/admin/codes/` (linked from Manage Users): make a code (typed or
+generated, redeem-by date to the end of that day in the admin's time, most
+redemptions, note), copy its `/esformlab/?code=` link, and the list with redeemed /
+max, spent on a report, waiting to be used, lapsed unused, status and Turn off / on.
+
+Redemptions of one code all update one `accessCodes` doc in a transaction; Firestore
+sustains about one write a second per document and retries contended transactions,
+which is plenty for an announcement but would queue a burst of hundreds in the same
+second.
 
 ---
 

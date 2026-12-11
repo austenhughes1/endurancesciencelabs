@@ -9,7 +9,8 @@ Brief: an admin-made code gives a signed-in user one free full esFormLab report
 - [x] (a) data model, rules, redeem + spend callables, server PDF gate, tests
 - [x] (b) paywall field, ?code= link, unlocked view, tests
 - [x] (c) admin page (admin/codes/)
-- [ ] docs/esformlab.md, AGENTS.md, npm test green, report
+- [x] docs/esformlab.md, AGENTS.md, privacy page, npm test green (31 suites)
+- [ ] browser check (render harness), report
 
 ## Decisions
 
