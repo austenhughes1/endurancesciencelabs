@@ -11,7 +11,7 @@ Brief: an admin-made code gives a signed-in user one free full esFormLab report
 - [x] (c) admin page (admin/codes/)
 - [x] docs/esformlab.md, AGENTS.md, privacy page, npm test green (31 suites)
 - [x] browser check (render harness: redeem, offer, confirm, unlock at 1280 dark and 390 light; signed-out arrival)
-- [ ] report
+- [x] report (2026-12-11); not deployed or pushed: waiting on the owner
 
 ## Decisions
 
