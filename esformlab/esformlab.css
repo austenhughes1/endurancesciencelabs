@@ -72,6 +72,7 @@ body:has(.my-analyses-overlay.open) .anomaly-banner{animation-play-state:paused}
 .pw-code-form{display:flex;gap:8px;margin-top:10px}
 .pw-code-form[hidden]{display:none}
 .pw-code-input{flex:1;min-width:0;text-transform:uppercase;letter-spacing:.5px}
+.pw-code-input::placeholder{text-transform:none;letter-spacing:0}
 .pw-code-msg{min-height:0;margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--muted2)}
 .pw-code-msg:empty{display:none}
 .pw-code-msg--good{color:var(--good-ink)}

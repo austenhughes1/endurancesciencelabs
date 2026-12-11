@@ -2839,7 +2839,11 @@ grading sex or side-view verdict is a different analysis.
 - `/esformlab/?code=XXXX`: the code goes to `localStorage.eflAccessCode` (30 days)
   and off the address bar, so it survives sign-in, sign-up and a Google redirect. One
   toast says it is saved (signed out: sign in first; with a pass: not needed, and it
-  is forgotten). The paywall's "Have a code?" field opens filled with it.
+  is forgotten). The paywall's code field is filled with it.
+- The paywall's code field ("Have a code?") is open by default for everyone the
+  report is locked for, whatever way they came in. It starts folded only while a
+  free report is on offer (the offer is the next step), unless a code from a link
+  is waiting; "Have a code?" opens or folds it by hand.
 - Redeem shows the server's answer under the field. It is refused while acting as
   someone (`esLabs.requireNotActing`), and the stored code is forgotten after any
   final answer (not after `throttled` or a network failure).

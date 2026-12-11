@@ -256,10 +256,11 @@ function state() {
     paywall: el('paywall-card').style.display,
     blurred: el('report-locked-content').classList.contains('paywall-blur'),
     offer: !el('pw-credit').hidden,
-    form: !el('pw-code-form').hidden
+    // the field as the user sees it: open, inside a card that shows
+    form: el('paywall-card').style.display === 'block' && !el('pw-code-form').hidden
   };
 }
-var LOCKED = { paywall: 'block', blurred: true, offer: false, form: false };
+var LOCKED = { paywall: 'block', blurred: true, offer: false, form: true };   // the code field open by default
 var OPEN = { paywall: 'none', blurred: false, offer: false, form: false };
 
 async function main() {
@@ -313,6 +314,15 @@ async function main() {
   ok('... the code is kept for another try', localStore.has('eflAccessCode'));
   page.callFails = false;
   eq('sent as typed; the server normalises', calls[0], ['redeemAccessCode', { code: 'PODCAST' }]);
+  // Open by default for everyone on the paywall, not only after a ?code= link.
+  ff.store.delete('accessCodeAttempts/u1');
+  run('eflForgetCode(); applyPaywallState()');
+  eq('no link, no credit: the field is open', state(), LOCKED);
+  run('eflToggleCodeForm()');
+  eq('"Have a code?" folds it', state().form, false);
+  run('eflToggleCodeForm()');
+  eq('... and opens it again', state().form, true);
+  run('eflCodeFormPref = null;');
   // Signed out or acting: nothing sent.
   ctx.currentUser = null; page.user = null; toasts.length = 0;
   eq('signed out: asks to sign in', (await redeem('podcast'), [calls.length, toasts]), [0, ['sign-in']]);

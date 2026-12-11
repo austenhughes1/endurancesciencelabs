@@ -30,7 +30,7 @@ var EFL_CODE_TTL_MS = 30 * 24 * 3600 * 1000;
 var eflCredits = [];            // [{ id, code, expiresAt, spentAt, analysisIds }] (ms)
 var eflCreditsUid = null;       // whose credits eflCredits holds
 var eflCreditsStop = null;      // detaches the watcher
-var eflCodeFormOpen = false;    // "Have a code?" opened by hand
+var eflCodeFormPref = null;     // the user's own open/closed choice ("Have a code?"), else null
 
 // What the user typed, as the server reads it: spaces dropped, upper case.
 function eflCleanCode(raw) {
@@ -291,16 +291,26 @@ function eflRenderCodeUI() {
   }
   var stored = eflStoredCode();
   if (input && stored && !input.value && document.activeElement !== input) input.value = stored;
-  var open = eflCodeFormOpen || !!stored;
+  var open = eflCodeFormIsOpen(credit, stored);
   if (form) form.hidden = !open;
   if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
+// The code field is open by default, so everyone on the paywall sees it. While a free
+// report is on offer it starts folded (the offer is the next step); a code from a
+// ?code= link always opens it; "Have a code?" opens or folds it by hand.
+function eflCodeFormIsOpen(credit, stored) {
+  if (stored) return true;
+  if (eflCodeFormPref !== null) return eflCodeFormPref;
+  return !credit;
+}
 function eflToggleCodeForm() {
-  eflCodeFormOpen = !eflCodeFormOpen || !!eflStoredCode();
+  var credit = (typeof currentUser !== 'undefined' && currentUser) ? eflOpenCredit() : null;
+  eflCodeFormPref = !eflCodeFormIsOpen(credit, eflStoredCode());
   eflRenderCodeUI();
   var input = document.getElementById('pw-code-input');
-  if (eflCodeFormOpen && input && input.focus) input.focus();
+  var form = document.getElementById('pw-code-form');
+  if (form && !form.hidden && input && input.focus) input.focus();
 }
 
 function eflCodeMessage(text, kind) {
@@ -363,7 +373,7 @@ async function eflRedeemCode(ev) {
       eflCredits.push({ id: res.code + '__' + currentUser.uid, code: res.code, expiresAt: res.expiresAt, spentAt: null, analysisIds: [] });
     }
     if (input) input.value = '';
-    eflCodeFormOpen = false;
+    eflCodeFormPref = null;   // folds while the new free report is on offer
   }
   var m = eflRedeemMessage(res);
   eflCodeMessage(m.text, m.kind);
