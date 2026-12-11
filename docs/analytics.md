@@ -20,9 +20,17 @@ Pages call `esLabs.track(name, data)`.
 | `calendar-opened` | the Shockwave calendar opens (Google can't tell us about the booking) | `product`: shockwave |
 | `checkout-opened` | Stripe's page is about to open | `product`: formlab-pass, form-session, coaching-standard, coaching-premium, metlab-single, metlab-yearly, metlab-lifetime, metlab-inperson, shockwave |
 | `purchase` | the buyer lands back from Stripe | `product`: formlab-pass, form-session, coaching, metlab, metlab-inperson, shockwave |
+| `code-redeemed` | an esFormLab access code is accepted (not for wrong, expired, fully used or repeated codes) | `code`: the code as the admin made it, for example PODCAST |
+| `code-spent` | a redeemed code's free report is used on an analysis | `code`: the same |
 
 The esFormLab funnel in Umami: `/esformlab/` > `account-created` > `video-added` >
 `scan-finished` > `report-opened` > `checkout-opened` > `purchase`.
+
+What a code produced (esFormLab access codes, docs/esformlab.md 12.5): `code-redeemed` and
+`code-spent` filtered by `code`. The `code` value is a campaign label the admin chose, like a
+`utm_campaign` tag: only a code the server accepted is sent, never what someone typed. The
+admin page's counts (redeemed / spent, from Firestore) are the record; these follow the same
+rules as the other events (ad blockers, Do Not Track, the admin's own browsers not counted).
 
 ## Campaign links
 

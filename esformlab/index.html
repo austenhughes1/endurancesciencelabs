@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/shared/site.css?v=20261204">
-<link rel="stylesheet" href="esformlab.css?v=2026120401">
+<link rel="stylesheet" href="esformlab.css?v=2026121101">
 </head>
 <body>
 
@@ -347,6 +347,12 @@
 
     <!-- Paywall card: shown while user has no active 90-day pass -->
     <div id="paywall-card" class="paywall-card" style="display:none">
+      <!-- An access-code credit to spend on this analysis (access-codes.js) -->
+      <div id="pw-credit" class="pw-credit" hidden>
+        <div class="pw-credit-title">Your free full report</div>
+        <p class="pw-credit-text" id="pw-credit-text"></p>
+        <button type="button" class="pw-btn" id="pw-credit-btn" onclick="eflUseCredit(this)">Use my free report on this analysis</button>
+      </div>
       <div class="pw-title">Unlock your full report</div>
       <div class="pw-sub">See every detected issue with coaching cues and download the PDF report, including your bell-curve placement against the reference ranges. One pass covers as many videos as you want for 90 days — film, drill, refilm, iterate.</div>
       <div class="pw-price">$90</div>
@@ -356,6 +362,16 @@
       </div>
       <button id="paywall-cta-btn" class="pw-btn" onclick="startPassCheckout()">Unlock pass</button>
       <div class="pw-foot">$30/mo equivalent &middot; 3-month access &middot; secure checkout via Stripe<br>By buying you agree to our <a href="/terms/" target="_blank" rel="noopener" class="esl-link">Terms</a>.</div>
+      <!-- Access codes (access-codes.js): /esformlab/?code=XXXX fills the field -->
+      <div class="pw-code">
+        <button type="button" class="esl-linkbtn pw-code-toggle" id="pw-code-toggle" aria-expanded="false" aria-controls="pw-code-form" onclick="eflToggleCodeForm()">Have a code?</button>
+        <form class="pw-code-form" id="pw-code-form" hidden onsubmit="return eflRedeemCode(event)">
+          <label class="esl-sr-only" for="pw-code-input">Access code</label>
+          <input class="esl-input pw-code-input" id="pw-code-input" type="text" placeholder="Enter your code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40">
+          <button type="submit" class="esl-btn esl-btn--outline" id="pw-code-btn">Redeem</button>
+        </form>
+        <p class="pw-code-msg" id="pw-code-msg" role="status" aria-live="polite"></p>
+      </div>
       <div class="pw-alt">
         <div class="pw-alt-or"><span>or</span></div>
         <div class="pw-alt-title">Go through your form one-on-one with a coach</div>
@@ -759,7 +775,8 @@
 <script src="frame-store.js?v=2026120304"></script>
 <script src="report-render.js?v=20261121"></script>
 <script src="saved-analyses.js?v=20261121"></script>
-<script src="auth-paywall.js?v=2026120302"></script>
+<script src="access-codes.js?v=2026121101"></script>
+<script src="auth-paywall.js?v=2026121101"></script>
 <script src="gait-data.js?v=20261121"></script>
 <script src="gait-engine.js?v=20261121"></script>
 <script src="event-report.js?v=20261204"></script>

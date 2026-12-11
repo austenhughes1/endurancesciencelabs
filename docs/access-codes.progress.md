@@ -7,7 +7,7 @@ Brief: an admin-made code gives a signed-in user one free full esFormLab report
 ## Order
 
 - [x] (a) data model, rules, redeem + spend callables, server PDF gate, tests
-- [ ] (b) paywall field, ?code= link, unlocked view, tests
+- [x] (b) paywall field, ?code= link, unlocked view, tests
 - [ ] (c) admin page (admin/codes/)
 - [ ] docs/esformlab.md, AGENTS.md, npm test green, report
 
@@ -23,3 +23,8 @@ Brief: an admin-made code gives a signed-in user one free full esFormLab report
   shapes (relevant side metrics only, front/back readings from either field).
 - On screen: unlocked when the saved doc id on screen is one the spent credit
   names (same client-side level as the pass).
+- The page compares the same fingerprint (esformlab/access-codes.js ports the
+  normalising and SHA-256; the page suite checks both agree), so a second
+  "Complete analysis", a second save and a reopened session stay unlocked, and a
+  changed analysis locks again. The credit's doc ids are a fallback.
+- Events: `code-redeemed` and `code-spent`, data `{ code }` (docs/analytics.md).

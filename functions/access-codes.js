@@ -217,7 +217,8 @@ async function redeem(uid, rawCode, nowMs) {
 
 // ── spendAccessCredit ────────────────────────────────────────────
 // { analysisId } (a saved analysis of the caller's) -> { status } where status is
-//   spent (with code) | unlocked (already: a spent credit holds this analysis) |
+//   spent | unlocked (already: a spent credit holds this analysis), each with
+//   code and the credit's fingerprint (the page compares it, as the PDF does) |
 //   has-access | no-credit.
 // The credit spent is the caller's unused, unlapsed one that lapses first. It
 // takes the fingerprint of the saved doc as it is now.
@@ -242,7 +243,7 @@ async function spend(uid, analysisId, nowMs) {
       if (same.c.fingerprint === fp && ids.indexOf(analysisId) === -1 && ids.length < 10) {
         t.update(same.ref, { analysisIds: ids.concat([analysisId]) });
       }
-      return { status: "unlocked", code: same.c.code || "" };
+      return { status: "unlocked", code: same.c.code || "", fingerprint: same.c.fingerprint };
     }
     const open = mine.filter((x) => !x.c.spentAt && (toMs(x.c.expiresAt) || 0) > nowMs)
       .sort((a, b) => toMs(a.c.expiresAt) - toMs(b.c.expiresAt));
@@ -255,7 +256,7 @@ async function spend(uid, analysisId, nowMs) {
       const spent = num(cSnap.data().spent) ? cSnap.data().spent : 0;
       t.update(codeRef, { spent: spent + 1 });
     }
-    return { status: "spent", code: pick.c.code };
+    return { status: "spent", code: pick.c.code, fingerprint: fp };
   });
 }
 

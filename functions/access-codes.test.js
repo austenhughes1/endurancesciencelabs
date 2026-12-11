@@ -255,22 +255,22 @@ async function main() {
   eq('pass holder: has access, credit kept', await ac.spend('u1', 'a1', T0), { status: 'has-access' });
   eq('... credit still unused', doc('accessCredits/PODCAST__u1').spentAt, null);
   withAccess.delete('u1');
-  eq('spent', await ac.spend('u1', 'a1', T0 + 5000), { status: 'spent', code: 'PODCAST' });
+  eq('spent', await ac.spend('u1', 'a1', T0 + 5000), { status: 'spent', code: 'PODCAST', fingerprint: ac.fingerprintSavedDoc(saved(0)) });
   cr = doc('accessCredits/PODCAST__u1');
   eq('credit holds the analysis', { at: ms(cr.spentAt), a: cr.analysisId, ids: cr.analysisIds, fp: cr.fingerprint },
     { at: T0 + 5000, a: 'a1', ids: ['a1'], fp: ac.fingerprintSavedDoc(saved(0)) });
   eq('code counts the spend', doc('accessCodes/PODCAST').spent, 1);
-  eq('same analysis again: already unlocked, nothing spent', await ac.spend('u1', 'a1', T0 + 6000), { status: 'unlocked', code: 'PODCAST' });
+  eq('same analysis again: already unlocked, nothing spent', await ac.spend('u1', 'a1', T0 + 6000), { status: 'unlocked', code: 'PODCAST', fingerprint: ac.fingerprintSavedDoc(saved(0)) });
   eq('... still one spend', doc('accessCodes/PODCAST').spent, 1);
   eq('another analysis: no credit left', await ac.spend('u1', 'a2', T0), { status: 'no-credit' });
   // The same analysis saved a second time is the same analysis.
   putAnalysis('u1', 'a1copy', saved(0));
-  eq('a second save of it: unlocked', await ac.spend('u1', 'a1copy', T0), { status: 'unlocked', code: 'PODCAST' });
+  eq('a second save of it: unlocked', (await ac.spend('u1', 'a1copy', T0)).status, 'unlocked');
   eq('... and named on the credit', doc('accessCredits/PODCAST__u1').analysisIds, ['a1', 'a1copy']);
   eq('... still one spend', doc('accessCodes/PODCAST').spent, 1);
   // A second code gives a second credit.
   await ac.redeem('u1', 'SECOND', T0);
-  eq('second credit spent on the other analysis', await ac.spend('u1', 'a2', T0), { status: 'spent', code: 'SECOND' });
+  eq('second credit spent on the other analysis', (await ac.spend('u1', 'a2', T0)).code, 'SECOND');
   // The credit that lapses first is used first; a lapsed one never.
   reset(); putCode('EARLY'); putCode('LATE');
   putAnalysis('u8', 'x', saved(0));

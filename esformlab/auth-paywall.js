@@ -183,8 +183,16 @@ function eflHandlePaidReturn() {
 }
 
 // -- Paywall blur toggle ------------------------------------------
+// The report shows in full with the pass, or when an access-code credit was spent on the
+// saved analysis on screen (eflReportUnlocked, access-codes.js). Compare stays on the pass.
+function eflReportShowsFull() {
+  if (typeof eflReportUnlocked === 'function') return eflReportUnlocked();
+  return !!esLabs.getPassState().unlocked;
+}
 function applyPaywallState() {
   eflUpdateOwnedUI();
+  var full = eflReportShowsFull();
+  if (typeof eflRenderCodeUI === 'function') eflRenderCodeUI();
   var locked = document.getElementById('report-locked-content');
   var summary = document.getElementById('summary-section');
   var coachingCta = document.getElementById('coaching-cta-section');
@@ -196,7 +204,7 @@ function applyPaywallState() {
   var reportSub = document.getElementById('report-section-sub');
   if (reportSub) {
     if (reportSub.__eflUnlockedHtml == null) reportSub.__eflUnlockedHtml = reportSub.innerHTML;
-    if (esLabs.getPassState().unlocked) reportSub.innerHTML = reportSub.__eflUnlockedHtml;
+    if (full) reportSub.innerHTML = reportSub.__eflUnlockedHtml;
     else reportSub.textContent = 'Unlock your full report to see what each finding means, why it might matter, and the form cues to work on.';
   }
   // An open Compare shows or blurs its verdicts by the pass too (F38): redraw it.
@@ -205,7 +213,7 @@ function applyPaywallState() {
       typeof runCompare === 'function') {
     try { runCompare(); } catch (e) { console.warn('compare redraw failed:', e && e.message); }
   }
-  if (esLabs.getPassState().unlocked) {
+  if (full) {
     if (locked) locked.classList.remove('paywall-blur');
     if (summary) summary.classList.remove('paywall-blur');
     if (coachingCta) coachingCta.classList.remove('paywall-blur');

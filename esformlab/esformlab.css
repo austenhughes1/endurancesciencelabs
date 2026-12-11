@@ -62,6 +62,20 @@ body:has(.my-analyses-overlay.open) .anomaly-banner{animation-play-state:paused}
 .pw-foot{margin-top:14px;font-size:13px;color:var(--muted2);font-family:var(--ui);line-height:1.55}
 /* The one-on-one session as the paywall's second option */
 .pw-alt{max-width:540px;margin:22px auto 0}
+/* Access codes (access-codes.js): the free-report offer and the "Have a code?" field */
+.pw-credit{max-width:540px;margin:0 auto 22px;padding:16px 18px;background:var(--panel2);border:1px solid var(--accent-line,rgba(0,229,200,.45));border-radius:12px}
+.pw-credit[hidden]{display:none}
+.pw-credit-title{font-size:16px;font-weight:700;color:var(--accent-ink);margin-bottom:6px}
+.pw-credit-text{font-size:13px;color:var(--text);line-height:1.55;margin:0 0 14px}
+.pw-code{max-width:420px;margin:14px auto 0}
+.pw-code-toggle{font-size:13px}
+.pw-code-form{display:flex;gap:8px;margin-top:10px}
+.pw-code-form[hidden]{display:none}
+.pw-code-input{flex:1;min-width:0;text-transform:uppercase;letter-spacing:.5px}
+.pw-code-msg{min-height:0;margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--muted2)}
+.pw-code-msg:empty{display:none}
+.pw-code-msg--good{color:var(--good-ink)}
+.pw-code-msg--bad{color:var(--bad-ink)}
 .pw-alt-or{display:flex;align-items:center;gap:12px;margin-bottom:16px;font:700 11px/1 var(--mono);letter-spacing:.8px;text-transform:uppercase;color:var(--muted2)}
 .pw-alt-or::before,.pw-alt-or::after{content:'';flex:1;height:1px;background:var(--border)}
 .pw-alt-title{font-size:16px;font-weight:700;color:var(--text);margin-bottom:6px}
@@ -867,7 +881,7 @@ body.bar-showing #screen-phases{padding-bottom:120px}
   body{color:#111;font-size:12pt}
   .print-only{display:block}
   .report-print-meta{font-size:11pt;color:#444;margin-bottom:8px}
-  nav,.btn-ghost,.btn-main,.btn-complete,.instr-banner,.scan-summary,.phase-groups,.phase-group,.pc-canvas-wrap,.pc-footer,.pc-metrics-mini,.report-actions,.save-analysis-section,.btn-new-session,.coaching-cta,#complete-analysis-bar,#expand-overlay,#my-analyses-overlay,#screen-upload,#screen-scanning,.issue-expand-toggle,#tour-overlay,#examples-overlay,#eslabs-actas-banner,#feedback-modal,.feedback-footer,.esl-app-footer-meta,.pr-actions,.pr-pdf-link,.pr-expand-btn,#paywall-cta-btn,.pw-alt,.review-actions,#scan-warnings,.screen-only,.svb-actions{display:none !important}
+  nav,.btn-ghost,.btn-main,.btn-complete,.instr-banner,.scan-summary,.phase-groups,.phase-group,.pc-canvas-wrap,.pc-footer,.pc-metrics-mini,.report-actions,.save-analysis-section,.btn-new-session,.coaching-cta,#complete-analysis-bar,#expand-overlay,#my-analyses-overlay,#screen-upload,#screen-scanning,.issue-expand-toggle,#tour-overlay,#examples-overlay,#eslabs-actas-banner,#feedback-modal,.feedback-footer,.esl-app-footer-meta,.pr-actions,.pr-pdf-link,.pr-expand-btn,#paywall-cta-btn,.pw-alt,.pw-code,.pw-credit,.review-actions,#scan-warnings,.screen-only,.svb-actions{display:none !important}
   body:not(.compare-open) #compare-overlay{display:none !important}
   #saved-view-banner{position:static;background:none;border:0;padding:0 0 8px}
   .report-section,.summary,#summary-section{display:block !important;border:none;margin:0;padding:0}
