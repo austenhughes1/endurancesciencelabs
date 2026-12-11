@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>try{if(localStorage.getItem('esl-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Access Codes &mdash; Endurance Science Labs</title>
+<meta name="description" content="Admin tool: make and manage esFormLab access codes.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/site.css?v=20261204">
+<style>
+  body { min-height:100vh; margin:0 }
+  #ac-app { display:none }
+  #ac-app.show { display:block }
+  .ac-form { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px 14px; align-items:end }
+  .ac-form .ac-note { grid-column:span 3 }
+  .ac-form-actions { display:flex; align-items:center; gap:10px }
+  .ac-hint { margin:0; font:400 12px/1.45 var(--ui); color:var(--muted2) }
+  .ac-made { margin-top:14px }
+  .ac-made:empty { display:none }
+  .ac-link { font:400 13px/1.45 var(--mono); word-break:break-all }
+  .ac-table-wrap { overflow-x:auto; margin-top:16px; background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg) }
+  table.ac-table { width:100%; min-width:860px; border-collapse:collapse; font:400 13px/1.45 var(--ui); color:var(--text) }
+  .ac-table th, .ac-table td { padding:10px 14px; text-align:left; vertical-align:middle; border-bottom:1px solid var(--border) }
+  .ac-table thead th { font-size:12px; font-weight:600; color:var(--muted2); background:var(--panel2); white-space:nowrap }
+  .ac-table tbody tr:last-child > td { border-bottom:0 }
+  .ac-table td.num { font-family:var(--mono); font-variant-numeric:tabular-nums; white-space:nowrap }
+  .ac-code { font:700 13px/1.3 var(--mono) }
+  .ac-actions { display:flex; flex-wrap:wrap; gap:6px }
+  .ac-off td { color:var(--muted2) }
+  @media (max-width:760px) { .ac-form { grid-template-columns:1fr 1fr } .ac-form .ac-note { grid-column:span 2 } }
+</style>
+</head>
+<body>
+
+<nav class="eslabs-nav" id="ac-nav"></nav>
+<div id="ac-gate"></div>
+
+<div id="ac-app">
+  <main id="main" class="esl-wrap">
+    <header class="esl-page-head">
+      <span class="esl-eyebrow">&#9673; Admin</span>
+      <h1 class="esl-h1">Access codes</h1>
+      <p class="esl-sub">A code gives a signed-in account one free full esFormLab report: one analysis of their choice, on screen and as a PDF. Each account can redeem a code once; an unused free report lapses 30 days after it is redeemed. Pass, grant and Full Access holders never use one up. <a class="esl-link" href="/admin/users/">Manage Users &rarr;</a></p>
+    </header>
+
+    <section class="esl-card" aria-labelledby="ac-new-title">
+      <h2 class="esl-h3" id="ac-new-title" style="margin-top:0">New code</h2>
+      <form id="ac-form" class="ac-form" novalidate>
+        <div class="esl-field">
+          <label class="esl-label" for="ac-code">Code</label>
+          <input class="esl-input" id="ac-code" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Blank: made for you">
+        </div>
+        <div class="esl-field">
+          <label class="esl-label" for="ac-by">Redeem by (end of day)</label>
+          <input class="esl-input" id="ac-by" type="date" required>
+        </div>
+        <div class="esl-field">
+          <label class="esl-label" for="ac-max">Most redemptions</label>
+          <input class="esl-input" id="ac-max" type="number" min="1" max="100000" step="1" value="100" required>
+        </div>
+        <div class="ac-form-actions">
+          <button type="submit" class="esl-btn" id="ac-create">Create code</button>
+        </div>
+        <div class="esl-field ac-note">
+          <label class="esl-label" for="ac-note">Note</label>
+          <input class="esl-input" id="ac-note" type="text" maxlength="200" placeholder="For example the podcast's name">
+        </div>
+        <p class="ac-hint">Letters, digits and hyphens, 3 to 32. Codes are case-insensitive.</p>
+      </form>
+      <p class="esl-field-error" id="ac-error" role="alert"></p>
+      <div class="ac-made" id="ac-made" aria-live="polite"></div>
+    </section>
+
+    <div class="ac-table-wrap">
+      <table class="ac-table" aria-busy="true" id="ac-table">
+        <thead>
+          <tr><th scope="col">Code</th><th scope="col">Note</th><th scope="col">Redeemed</th><th scope="col">Spent on a report</th><th scope="col">Waiting to be used</th><th scope="col">Lapsed unused</th><th scope="col">Redeem by</th><th scope="col">Status</th><th scope="col"><span class="esl-sr-only">Actions</span></th></tr>
+        </thead>
+        <tbody id="ac-body">
+          <tr><td colspan="9"><div class="esl-loading" role="status"><span class="esl-spin" aria-hidden="true"></span>Loading codes&hellip;</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <footer class="esl-app-footer">
+    <div class="esl-app-footer-meta"><a href="/privacy/">Privacy</a> &middot; <a href="/terms/">Terms</a> &middot; &copy; 2026 Endurance Science Labs</div>
+  </footer>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
+<script src="/shared/site.js?v=20261208"></script>
+<script src="./app.js?v=2026121101"></script>
+
+</body>
+</html>

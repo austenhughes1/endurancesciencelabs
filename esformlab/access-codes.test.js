@@ -443,6 +443,31 @@ async function main() {
   var acSrc = fs.readFileSync(path.join(__dirname, 'access-codes.js'), 'utf8');
   ['code-redeemed', 'code-spent'].forEach(function (n) { eq(n + ' is sent from one place', acSrc.split("esLabs.track('" + n + "'").length, 2); });
 
+  // ── 8. the admin page's helpers (admin/codes/app.js) ──
+  var actx = { console: console, document: { getElementById: function () { return null; } }, window: {} };
+  vm.createContext(actx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'admin', 'codes', 'app.js'), 'utf8'), actx, { filename: 'admin/codes/app.js' });
+  var by = vm.runInContext('acRedeemByMs("2026-12-31")', actx);
+  var byD = new Date(by);
+  eq('redeem-by: the end of that day here', [byD.getFullYear(), byD.getMonth(), byD.getDate(), byD.getHours(), byD.getMinutes()], [2026, 11, 31, 23, 59]);
+  eq('redeem-by: not a date', vm.runInContext('acRedeemByMs("12/31/2026")', actx), null);
+  eq('the link', vm.runInContext('acLink("POD-SHOW")', actx), 'https://endurancesciencelabs.com/esformlab/?code=POD-SHOW');
+  var now = Date.UTC(2026, 11, 11);
+  var rows = vm.runInContext('acRowsHtml', actx)([
+    { code: 'ON', note: '<img src=x onerror=alert(1)>', active: true, redeemBy: now + DAY, maxRedemptions: 100, redemptions: 12, spent: 7, open: 4, lapsed: 1 },
+    { code: 'FULL', note: '', active: true, redeemBy: now + DAY, maxRedemptions: 2, redemptions: 2, spent: 0, open: 2, lapsed: 0 },
+    { code: 'OLD', note: '', active: true, redeemBy: now - 1, maxRedemptions: 5, redemptions: 1, spent: 1, open: 0, lapsed: 0 },
+    { code: 'OFF', note: '', active: false, redeemBy: now + DAY, maxRedemptions: 5, redemptions: 0, spent: 0, open: 0, lapsed: 0 }
+  ], now);
+  ok('admin list: a note is escaped', rows.indexOf('<img') === -1 && rows.indexOf('&lt;img src=x onerror=alert(1)&gt;') !== -1);
+  has('admin list: redeemed of max', rows, '<td class="num">12 / 100</td><td class="num">7</td><td class="num">4</td><td class="num">1</td>');
+  has('admin list: on', rows, 'esl-badge--good">On<');
+  has('admin list: fully used', rows, 'esl-badge--warn">Fully used<');
+  has('admin list: expired', rows, '>Expired<');
+  has('admin list: off, with a way back on', rows, 'data-ac-toggle="OFF" data-ac-on="1">Turn on<');
+  has('admin list: turn off', rows, 'data-ac-toggle="ON" data-ac-on="0">Turn off<');
+  has('admin list: empty', vm.runInContext('acRowsHtml([])', actx), 'No codes yet.');
+
   console.log('access-codes (page): ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);
 }
