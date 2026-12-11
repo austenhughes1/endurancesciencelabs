@@ -30,3 +30,13 @@ Brief: an admin-made code gives a signed-in user one free full esFormLab report
   "Complete analysis", a second save and a reopened session stay unlocked, and a
   changed analysis locks again. The credit's doc ids are a fallback.
 - Events: `code-redeemed` and `code-spent`, data `{ code }` (docs/analytics.md).
+
+## Deployed 2026-12-11
+
+- Firestore rules: tested in the emulator (19 checks: own credits readable, nothing
+  else readable or writable by clients; existing rules unchanged), then
+  `firebase deploy --only firestore:rules` from a copy of firestore.rules.txt.
+- Functions from 4c7835a: redeemAccessCode, spendAccessCredit, adminCreateAccessCode,
+  adminListAccessCodes, adminSetAccessCodeActive (new); generateFormReport,
+  adminDeleteUser (updated). Signed-out calls answer UNAUTHENTICATED with the new messages.
+- Not pushed: the site (paywall field, /admin/codes/) goes live with the push to main.
