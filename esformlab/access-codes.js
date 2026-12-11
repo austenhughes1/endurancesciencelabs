@@ -368,6 +368,14 @@ async function eflRedeemCode(ev) {
   var m = eflRedeemMessage(res);
   eflCodeMessage(m.text, m.kind);
   if (typeof applyPaywallState === 'function') applyPaywallState();
+  // The offer sits at the top of the card, above the field: bring it into view.
+  var offer = document.getElementById('pw-credit');
+  if (s === 'redeemed' && offer && !offer.hidden) {
+    var reduce = esLabs.prefersReducedMotion && esLabs.prefersReducedMotion();
+    try { offer.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); } catch (e) {}
+    var useBtn = document.getElementById('pw-credit-btn');
+    try { if (useBtn) useBtn.focus({ preventScroll: true }); } catch (e) {}
+  }
   return false;
 }
 
