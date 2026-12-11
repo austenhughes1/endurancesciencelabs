@@ -18,6 +18,10 @@ const coros = require("./coros");
 // The pod .fit files kept from imports (functions/pod-fits.js): keepPodFit is
 // exported at the end; adminDeleteUser deletes them.
 const podFits = require("./pod-fits");
+// esFormLab access codes (functions/access-codes.js): one free full report per
+// redeemed code. generateFormReport asks it about callers without a pass;
+// adminDeleteUser deletes an account's credits.
+const accessCodes = require("./access-codes");
 
 const STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token";
 const STRAVA_DEAUTHORIZE_URL = "https://www.strava.com/oauth/deauthorize";
@@ -1466,6 +1470,21 @@ async function verifyActivePass(uid) {
   return false;
 }
 
+// The access codes' credits fall back on the same three sources: a holder of
+// any of them never uses up a redemption or a credit.
+accessCodes.setFullAccessCheck(verifyActivePass);
+
+// True when a spent access-code credit of the caller holds this request's
+// analysis. A failed lookup refuses, as a missing pass does.
+async function creditUnlocksReport(uid, data) {
+  try {
+    return (await accessCodes.creditUnlocks(uid, data)) !== null;
+  } catch (e) {
+    console.warn("access credit check failed:", e && e.message);
+    return false;
+  }
+}
+
 // The report part of a PDF request (generateFormReport, sendEventReport),
 // each field validated; throws invalid-argument without an analysis.
 function parseReportInput(data) {
@@ -1551,8 +1570,10 @@ exports.generateFormReport = onCall({ cors: true, memory: "512MiB" }, async (req
     throw new HttpsError("unauthenticated", "Sign in to download the report.");
   }
 
+  // No pass: a spent access-code credit unlocks the one analysis it was spent
+  // on, recognised by its fingerprint (functions/access-codes.js).
   const hasPass = await verifyActivePass(uid);
-  if (!hasPass) {
+  if (!hasPass && !(await creditUnlocksReport(uid, request.data || {}))) {
     throw new HttpsError("permission-denied", "An active esFormLab pass is required to download the report.");
   }
 
@@ -2113,6 +2134,9 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
     ...await queryRefs(db.collection("notifications").where("recipientUid", "==", uid)),
     // bug reports, contact messages and in-person requests they sent
     ...await queryRefs(db.collection("notifications").where("senderUid", "==", uid)),
+    // access-code credits they redeemed, and their failed tries
+    ...await queryRefs(db.collection("accessCredits").where("uid", "==", uid)),
+    db.collection("accessCodeAttempts").doc(uid),
     ...requestNotifRefs,
     ...requestRefs,
   ].forEach((ref) => byPath.set(ref.path, ref));
@@ -2152,3 +2176,9 @@ exports.getPodRun = podRuns.getPodRun;
 // The .fit files with pod data that Training Analysis imports keep
 // (functions/pod-fits.js).
 exports.keepPodFit = podFits.keepPodFit;
+// esFormLab access codes (functions/access-codes.js).
+exports.redeemAccessCode = accessCodes.redeemAccessCode;
+exports.spendAccessCredit = accessCodes.spendAccessCredit;
+exports.adminCreateAccessCode = accessCodes.adminCreateAccessCode;
+exports.adminListAccessCodes = accessCodes.adminListAccessCodes;
+exports.adminSetAccessCodeActive = accessCodes.adminSetAccessCodeActive;

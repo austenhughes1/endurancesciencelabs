@@ -320,6 +320,24 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // esFormLab access codes (functions/access-codes.js, admin SDK only).
+    // accessCodes: the codes, their limits and counts; no client access
+    // (the admin uses the adminListAccessCodes callable). accessCredits:
+    // one account's redemption of one code; its owner may read it (the
+    // paywall shows the free report), nobody writes it.
+    // accessCodeAttempts: failed tries, for the throttle; no client access.
+    match /accessCodes/{code} {
+      allow read, write: if false;
+    }
+    match /accessCredits/{creditId} {
+      allow read: if request.auth != null
+                  && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+    match /accessCodeAttempts/{uid} {
+      allow read, write: if false;
+    }
+
     // ── Deny everything else ─────────────────────────────────
     match /{document=**} {
       allow read, write: if false;
