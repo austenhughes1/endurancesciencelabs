@@ -32,3 +32,9 @@ temporary password the admin sets when creating the account.
 - No Firestore rules change.
 - Site: push the branch to main (Manage Users, site.js and the ?v= bumps).
   Deploy the function first: the dialog calls it.
+
+## Live 2026-12-12
+
+- `firebase deploy --only functions:adminCreateUser` (created; an unauthenticated
+  call answers PERMISSION_DENIED "Only the admin can add users.").
+- Site pushed to main at a63daae.
