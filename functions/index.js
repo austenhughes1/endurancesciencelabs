@@ -22,6 +22,7 @@ const podFits = require("./pod-fits");
 // redeemed code. generateFormReport asks it about callers without a pass;
 // adminDeleteUser deletes an account's credits.
 const accessCodes = require("./access-codes");
+const newAccounts = require("./new-accounts");
 
 const STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token";
 const STRAVA_DEAUTHORIZE_URL = "https://www.strava.com/oauth/deauthorize";
@@ -2182,3 +2183,7 @@ exports.spendAccessCredit = accessCodes.spendAccessCredit;
 exports.adminCreateAccessCode = accessCodes.adminCreateAccessCode;
 exports.adminListAccessCodes = accessCodes.adminListAccessCodes;
 exports.adminSetAccessCodeActive = accessCodes.adminSetAccessCodeActive;
+// Manage Users' "Add user": an account with a temporary password, and
+// optionally an email with the sign-in details (functions/new-accounts.js).
+newAccounts.setTransport(smtpTransport);
+exports.adminCreateUser = newAccounts.adminCreateUser;
