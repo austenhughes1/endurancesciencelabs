@@ -526,7 +526,7 @@ auth.onAuthStateChanged(function (user) {
   state.paymentsLoaded = false;
   state.userDocLoaded = false;
   if (user) attachPassWatchers(user.uid);
-  else checkTempPassword();
+  else { tempPwForget(); checkTempPassword(); }
   notifyAuthListeners();
   refreshMountedNav();
   refreshActAsBanner();
@@ -2000,6 +2000,11 @@ function tempPwLater(uid) {
     sessionStorage.setItem(TEMP_PW_LATER_KEY, uid);
   } catch (e) {}
   return null;
+}
+
+// Signing out ends "Not now": the next sign-in in this tab asks again.
+function tempPwForget() {
+  try { sessionStorage.removeItem(TEMP_PW_LATER_KEY); } catch (e) {}
 }
 
 function clearTempPasswordFlag(uid) {

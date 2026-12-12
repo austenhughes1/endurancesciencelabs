@@ -30,7 +30,9 @@ verified, stop and say so in the report.
 ```
 index.html, coaching/, shockwave/, privacy/, terms/  public pages
 account/, admin/users/, admin/codes/                signed-in account and admin pages
-                    (admin/codes/: esFormLab access codes)
+                    (admin/codes/: esFormLab access codes; admin/users/add-user.js:
+                    Add user, an account with a temporary password, optionally
+                    emailed, + .test.js; docs/admin-add-user.md)
 esformlab/          running form analysis; docs/esformlab.md describes it. Node suites:
                     detect-issues (rules, report), gait-metrics (metric code, ranges,
                     side-view test, reference-data parity), frame-store (coverage),
@@ -52,6 +54,8 @@ shared/             modules used across pages: site.js/.css, run-dynamics.js (vi
                     run-dynamics-data.js (its numbers, + .test.js), run-load-model.js
                     (+ .test.js), injury-patterns.js, device-matrix.js. site.js also sends
                     the site traffic counts (analytics.test.js; docs/analytics.md)
+                    and asks someone added with a temporary password to choose
+                    their own (temp-password.test.js)
 reference-data/     admin reference tables and measurement frameworks
 functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     comparison-renderer.js, esformlab-report-data.js (the PDFs'
@@ -78,7 +82,10 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     screen's setup panel; docs/esformlab.md 12.4),
                     access-codes.js (esFormLab access codes: redeem, spend, the
                     PDF gate's credit check, the admin's callables;
-                    docs/esformlab.md 12.5)
+                    docs/esformlab.md 12.5),
+                    new-accounts.js (adminCreateUser: Manage Users' Add user, an
+                    account with a temporary password and the welcome email;
+                    docs/admin-add-user.md)
 firestore.rules.txt the Firestore rules, kept as text
 storage.rules.txt   the Cloud Storage rules (deny every client), kept as text
 scripts/            register-coros-client.js (the owner runs it once),
@@ -92,13 +99,14 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all thirty-one suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all thirty-four suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
 
 ```bash
 node shared/analytics.test.js
+node shared/temp-password.test.js
 node shared/run-load-model.test.js
 node shared/run-dynamics-format.test.js
 node shared/run-dynamics-archive.test.js
@@ -118,6 +126,8 @@ node functions/pod-fits.test.js
 node functions/form-session.test.js
 node functions/event-report.test.js
 node functions/access-codes.test.js
+node functions/new-accounts.test.js
+node admin/users/add-user.test.js
 node esformlab/v2/build-page.js --check   # v2 script tags in esformlab/index.html current; page still fits v2
 node esformlab/v2/pose-v2.test.js
 node esformlab/v2/gait-events.test.js
@@ -150,7 +160,9 @@ es-mcp) 55. 2026-12-10, pod .fit files kept from imports: run-dynamics-archive r
 pod-fits (after pod-runs) 44, or 71 with `npm install`. 2026-12-10, pod data at full
 resolution from Garmin files: garmin-series runs 160; garmin 684 with `npm install`.
 2026-12-11, esFormLab access codes: functions/access-codes (after event-report) runs
-137; esformlab/access-codes (last) 78.
+137; esformlab/access-codes (last) 78, 81 since the code field opens for everyone (b9c84c7).
+2026-12-12, Add user: shared/temp-password (after analytics) runs 24; functions/new-accounts
+(after functions/access-codes) 88; admin/users/add-user (after it) 49.
 
 ## Conventions
 

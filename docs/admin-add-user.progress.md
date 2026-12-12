@@ -10,8 +10,9 @@ temporary password the admin sets when creating the account.
 - [x] (a) callable adminCreateUser (functions/new-accounts.js) + welcome email + tests
 - [x] (b) Manage Users: Add user dialog, result with copyable credentials, "Temporary password" badge
 - [x] (c) site.js: after a sign-in with the temporary password, ask for their own password
-- [ ] docs, AGENTS.md, npm test green
-- [ ] report; not deployed or pushed: waiting on the owner
+- [x] docs, AGENTS.md, npm test green (34 suites)
+- [x] browser check (render harness: Add user 1280 dark; password dialog 390 light + 1280 dark, Not now, sign-out, recent-sign-in fallback, Google-only, admin)
+- [x] report (2026-12-12); not deployed or pushed: waiting on the owner
 
 ## Decisions
 
@@ -21,3 +22,13 @@ temporary password the admin sets when creating the account.
   the owner may clear it, which the rules already allow).
 - Welcome email links to /account/?setup=1&email=…, which opens the sign-in form
   with the email filled in (existing site.js behaviour for accounts with a password).
+
+## To go live (owner)
+
+- Functions: `firebase deploy --only functions:adminCreateUser` (new; no other
+  function changes behaviour, but index.js changed, so a full functions deploy
+  also works). Needs SMTP_USER / SMTP_PASS in functions/.env (already set for
+  the form-session and event-report emails).
+- No Firestore rules change.
+- Site: push the branch to main (Manage Users, site.js and the ?v= bumps).
+  Deploy the function first: the dialog calls it.
