@@ -8,7 +8,7 @@ temporary password the admin sets when creating the account.
 ## Order
 
 - [x] (a) callable adminCreateUser (functions/new-accounts.js) + welcome email + tests
-- [ ] (b) Manage Users: Add user dialog, result with copyable credentials, "Temporary password" badge
+- [x] (b) Manage Users: Add user dialog, result with copyable credentials, "Temporary password" badge
 - [ ] (c) site.js: after a sign-in with the temporary password, ask for their own password
 - [ ] docs, AGENTS.md, npm test green
 - [ ] report; not deployed or pushed: waiting on the owner

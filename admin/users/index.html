@@ -111,6 +111,28 @@
   .mu-error-text { margin:0 0 12px }
 
   #mu-toast:empty { display:none }
+
+  /* ── Add user ───────────────────────────────────────── */
+  .mu-toolbar #mu-add-btn { margin-left:auto }
+  .mu-add-fields { display:grid; grid-template-columns:1fr 1fr; gap:14px 12px }
+  .mu-add-fields .mu-add-wide { grid-column:1 / -1 }
+  .mu-add-pwrow { display:flex; gap:8px }
+  .mu-add-pwrow .esl-input { flex:1; min-width:0; font-family:var(--mono); letter-spacing:.3px }
+  .mu-add-send { display:flex; align-items:flex-start; gap:8px; font:400 13px/1.5 var(--ui); color:var(--text); cursor:pointer }
+  .mu-add-send input { margin:3px 0 0; flex:none }
+  .mu-add-send .esl-hint { display:block }
+  .mu-add-p { margin:0 }
+  .mu-add-creds { display:grid; grid-template-columns:max-content 1fr; gap:6px 14px; margin:14px 0 10px; padding:12px 14px; font:400 13px/1.5 var(--ui); background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-md) }
+  .mu-add-creds dt { color:var(--muted2) }
+  .mu-add-creds dd { margin:0; min-width:0; overflow-wrap:anywhere; color:var(--text) }
+  .mu-add-creds .mu-add-pw { font:700 14px/1.5 var(--mono); letter-spacing:.3px }
+  .mu-add-done-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:14px }
+  .mu-add-grow { flex:1 }
+  #mu-add-error:empty { display:none }
+  @media (max-width:600px) {
+    .mu-toolbar #mu-add-btn { margin-left:0; width:100% }
+    .mu-add-fields { grid-template-columns:1fr }
+  }
 </style>
 </head>
 <body>
@@ -127,7 +149,7 @@
     <header class="esl-page-head">
       <span class="esl-eyebrow">&#9673; Admin</span>
       <h1 class="esl-h1">Manage Users</h1>
-      <p class="esl-sub">Search and filter every Endurance Science Labs account. Assign athletes to coaches, switch roles, and toggle which features each user can access, or delete an account. Changes save instantly. <a class="esl-link" href="/admin/codes/">esFormLab access codes &rarr;</a></p>
+      <p class="esl-sub">Search and filter every Endurance Science Labs account. Assign athletes to coaches, switch roles, and toggle which features each user can access, add an account, or delete one. Changes save instantly. <a class="esl-link" href="/admin/codes/">esFormLab access codes &rarr;</a></p>
     </header>
 
     <div class="mu-stats" id="mu-stats" role="group" aria-label="User counts (click to filter)"></div>
@@ -155,6 +177,7 @@
         </select>
       </div>
       <button type="button" class="esl-btn esl-btn--outline esl-btn--sm" id="mu-clear-btn">Clear</button>
+      <button type="button" class="esl-btn esl-btn--sm" id="mu-add-btn">+ Add user</button>
     </div>
 
     <div id="mu-notice"></div>
@@ -180,6 +203,58 @@
   </footer>
 </div>
 
+<div class="esl-modal" id="mu-add" hidden>
+  <div class="esl-modal-panel" role="dialog" aria-labelledby="mu-add-title">
+    <div class="esl-modal-hd">
+      <div>
+        <h2 class="esl-modal-title" id="mu-add-title">Add user</h2>
+        <p class="esl-modal-sub">Makes an email-and-password account. After they sign in with the temporary password, they&rsquo;re asked to choose their own.</p>
+      </div>
+      <button type="button" class="esl-modal-x" data-mu-add-close aria-label="Close">&#10005;</button>
+    </div>
+    <form id="mu-add-form" novalidate>
+      <div class="esl-modal-body">
+        <div class="mu-add-fields">
+          <div class="esl-field mu-add-wide">
+            <label class="esl-label" for="mu-add-email">Email</label>
+            <input class="esl-input" id="mu-add-email" type="email" maxlength="254" autocomplete="off" spellcheck="false" required>
+          </div>
+          <div class="esl-field">
+            <label class="esl-label" for="mu-add-name">Name <span class="esl-hint" style="display:inline">(optional)</span></label>
+            <input class="esl-input" id="mu-add-name" type="text" maxlength="80" autocomplete="off">
+          </div>
+          <div class="esl-field">
+            <label class="esl-label" for="mu-add-role">Role</label>
+            <select class="esl-select" id="mu-add-role">
+              <option value="athlete">Athlete</option>
+              <option value="coach">Coach</option>
+            </select>
+          </div>
+          <div class="esl-field mu-add-wide">
+            <label class="esl-label" for="mu-add-password">Temporary password</label>
+            <div class="mu-add-pwrow">
+              <input class="esl-input" id="mu-add-password" type="text" minlength="8" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="mu-add-pw-hint" required>
+              <button type="button" class="esl-btn esl-btn--outline" data-mu-add-newpw>New</button>
+            </div>
+            <p class="esl-hint" id="mu-add-pw-hint">Made for you; type your own if you like. 8 or more characters, no spaces.</p>
+          </div>
+          <label class="mu-add-send mu-add-wide" for="mu-add-send">
+            <input type="checkbox" id="mu-add-send" checked>
+            <span>Email them their sign-in details
+              <span class="esl-hint">Their email, the temporary password and a sign-in link, from the site&rsquo;s mailbox.</span></span>
+          </label>
+        </div>
+        <p class="esl-field-error" id="mu-add-error" role="alert" style="margin-top:12px"></p>
+      </div>
+      <div class="esl-modal-ft">
+        <button type="button" class="esl-btn esl-btn--ghost" data-mu-add-close>Cancel</button>
+        <button type="submit" class="esl-btn" id="mu-add-submit">Create account</button>
+      </div>
+    </form>
+    <div class="esl-modal-body" id="mu-add-done" hidden></div>
+  </div>
+</div>
+
 <div class="esl-toast" id="mu-toast" role="status" aria-live="polite"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
@@ -187,7 +262,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
 <script src="/shared/site.js?v=20261208"></script>
-<script src="./app.js?v=20261028"></script>
+<script src="./app.js?v=20261212"></script>
+<script src="./add-user.js?v=20261212"></script>
 
 </body>
 </html>

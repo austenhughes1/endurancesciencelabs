@@ -15,6 +15,9 @@
 //     Garmin and COROS have no admin unlink, so they show status only)
 //   - permanently delete a user (adminDeleteUser — removes their data
 //     and their sign-in account; refused while a Stripe sub is active)
+//   - add a user with a temporary password, optionally emailed to them
+//     (add-user.js, adminCreateUser); "Temporary password" marks those
+//     who haven't chosen their own yet (users/{uid}.tempPassword)
 //
 // Access is gated two ways:
 //   1. The shared sign-in gate is mounted with requireAdmin:true, so a
@@ -123,6 +126,7 @@ function loadUsers() {
           garminSharing: u.garminSharing,
           corosConnected: u.corosConnected === true,
           corosReconnect: u.corosReconnect === true,
+          tempPassword: u.tempPassword === true,
           // Optional server fields (D12 #12): listAllUsers returns
           // coachingTier "Full Access" | "Standard" | null, coachingStatus
           // ("active" | "trialing" | "past_due") and coachingRequestPending.
@@ -431,6 +435,7 @@ function renderBody() {
     if (isSelf) tags += '<span class="esl-badge esl-badge--accent">You</span>';
     if (d.hasDoc === false) tags += '<span class="esl-badge esl-badge--warn" title="Signed in but has no profile doc yet — created on first change">No profile</span>';
     if (d.disabled) tags += '<span class="esl-badge esl-badge--bad" title="Account disabled in Firebase Auth">Disabled</span>';
+    if (d.tempPassword === true) tags += '<span class="esl-badge esl-badge--warn" title="Added with a temporary password; they haven’t chosen their own yet">Temp password</span>';
     var actAsBtn = isSelf ? '' : '<button type="button" class="mu-actas-btn esl-btn esl-btn--outline esl-btn--sm" data-uid="' + esc(uid) + '" '
       + 'data-name="' + esc(d.displayName || '') + '" data-email="' + esc(d.email || '') + '" '
       + 'title="Browse the site as this user to enter data on their behalf">Act as &rarr;</button>';
