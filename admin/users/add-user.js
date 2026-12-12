@@ -152,6 +152,9 @@ function muAddResultHtml(res, password) {
     if (t.closest('[data-mu-add-copy]')) { copy(t.closest('[data-mu-add-copy]')); }
   });
 
+  form.addEventListener('input', function (e) {
+    if (e.target.getAttribute('aria-invalid') === 'true') showError(null, '');
+  });
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     if (busy) return;

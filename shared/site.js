@@ -526,6 +526,7 @@ auth.onAuthStateChanged(function (user) {
   state.paymentsLoaded = false;
   state.userDocLoaded = false;
   if (user) attachPassWatchers(user.uid);
+  else checkTempPassword();
   notifyAuthListeners();
   refreshMountedNav();
   refreshActAsBanner();
@@ -655,6 +656,7 @@ function attachPassWatchers(uid) {
       applyTheme(state.userDoc.theme);
     }
     notifyPassListeners();
+    checkTempPassword();
   }, function (err) {
     console.warn('users doc snapshot:', err.message);
     state.userDocLoaded = true;
@@ -1971,6 +1973,167 @@ function friendlyAuthError(e) {
   return e.message || 'Sign-in failed. Please try again.';
 }
 
+// ── Temporary password (functions/new-accounts.js) ──────────────
+// An account the admin added (Manage Users, Add user) has
+// users/{uid}.tempPassword until its owner chooses their own password.
+// After they sign in with it, every page asks them to, in a dialog.
+// "Not now" waits until the next sign-in in this tab. Signing in with
+// Google instead takes the password off an unverified account (Firebase),
+// so then the reminder is just cleared. It is a reminder, not a security
+// control: the owner's own write clears it (firestore.rules.txt allows it).
+var TEMP_PW_LATER_KEY = 'eslTempPwLater';
+var TEMP_PW_MIN = 8;
+var tempPw = { el: null, dialog: null, cleared: null };
+
+// 'ask', 'clear' or '' for this users doc and the real signed-in user.
+// laterUid: the account "Not now" was chosen for in this tab.
+function tempPasswordStep(userDoc, user, laterUid) {
+  if (!user || !userDoc || userDoc.tempPassword !== true || user.uid === ADMIN_UID) return '';
+  var hasPw = (user.providerData || []).some(function (p) { return p && p.providerId === 'password'; });
+  if (!hasPw) return 'clear';
+  return laterUid === user.uid ? '' : 'ask';
+}
+
+function tempPwLater(uid) {
+  try {
+    if (uid === undefined) return sessionStorage.getItem(TEMP_PW_LATER_KEY);
+    sessionStorage.setItem(TEMP_PW_LATER_KEY, uid);
+  } catch (e) {}
+  return null;
+}
+
+function clearTempPasswordFlag(uid) {
+  return db.collection('users').doc(uid).update({ tempPassword: firebase.firestore.FieldValue.delete() });
+}
+
+function checkTempPassword() {
+  var user = state.user;
+  var step = tempPasswordStep(state.userDoc, user, tempPwLater());
+  if (step === 'clear') {
+    if (tempPw.cleared === user.uid) return;
+    tempPw.cleared = user.uid;
+    clearTempPasswordFlag(user.uid).catch(function (e) { console.warn('tempPassword clear:', e && e.message); });
+  } else if (step === 'ask') {
+    if (!document.body || !siteCssLoaded()) return;
+    if (tempPw.el && !tempPw.el.hidden) return;
+    showTempPasswordDialog(user);
+  } else if (tempPw.el && !tempPw.el.hidden && !(user && tempPw.el._uid === user.uid)) {
+    hideTempPasswordDialog();   // signed out, or another account
+  }
+}
+
+function hideTempPasswordDialog() {
+  if (!tempPw.el) return;
+  tempPw.el.hidden = true;
+  if (tempPw.dialog) { tempPw.dialog.close(); tempPw.dialog = null; }
+  tempPw.el.querySelectorAll('input[type="password"]').forEach(function (i) { i.value = ''; });
+}
+
+function showTempPasswordDialog(user) {
+  if (!tempPw.el) {
+    var el = document.createElement('div');
+    el.className = 'esl-modal';
+    el.id = 'eslabs-temppw';
+    el.hidden = true;
+    el.innerHTML = '<div class="esl-modal-panel" role="dialog" aria-labelledby="eslabs-temppw-title" aria-describedby="eslabs-temppw-sub">'
+      + '<div class="esl-modal-hd"><div><h2 class="esl-modal-title" id="eslabs-temppw-title">Choose your own password</h2>'
+      + '<p class="esl-modal-sub" id="eslabs-temppw-sub">You signed in with a temporary password. Pick a password only you know.</p></div></div>'
+      + '<form novalidate data-temppw-form>'
+      + '<div class="esl-modal-body" style="display:flex;flex-direction:column;gap:14px">'
+      + '<input type="email" autocomplete="username" class="esl-sr-only" tabindex="-1" aria-hidden="true" data-temppw-user readonly>'
+      + '<div class="esl-field" data-temppw-cur-field style="display:none"><label class="esl-label" for="eslabs-temppw-cur">Temporary password</label>'
+      + '<input class="esl-input" type="password" id="eslabs-temppw-cur" autocomplete="current-password" data-temppw-cur>'
+      + '<p class="esl-hint">To keep your account safe, enter your temporary password first.</p></div>'
+      + '<div class="esl-field"><label class="esl-label" for="eslabs-temppw-new">New password</label>'
+      + '<input class="esl-input" type="password" id="eslabs-temppw-new" autocomplete="new-password" minlength="' + TEMP_PW_MIN + '" aria-describedby="eslabs-temppw-hint" data-temppw-new>'
+      + '<p class="esl-hint" id="eslabs-temppw-hint">' + TEMP_PW_MIN + ' or more characters.</p></div>'
+      + '<div class="esl-field"><label class="esl-label" for="eslabs-temppw-again">New password again</label>'
+      + '<input class="esl-input" type="password" id="eslabs-temppw-again" autocomplete="new-password" data-temppw-again></div>'
+      + '<p class="esl-field-error" role="alert" data-temppw-err></p>'
+      + '</div>'
+      + '<div class="esl-modal-ft">'
+      + '<button type="button" class="esl-btn esl-btn--ghost" data-temppw-later>Not now</button>'
+      + '<button type="submit" class="esl-btn" data-temppw-save>Save password</button>'
+      + '</div></form></div>';
+    document.body.appendChild(el);
+    tempPw.el = el;
+    wireTempPasswordDialog(el);
+  }
+  var d = tempPw.el;
+  d._uid = user.uid;
+  d._busy = false;
+  d.querySelector('[data-temppw-user]').value = user.email || '';
+  d.querySelector('[data-temppw-cur-field]').style.display = 'none';   // .esl-field's flex beats [hidden]
+  d.querySelector('[data-temppw-err]').textContent = '';
+  d.hidden = false;
+  tempPw.dialog = openDialog(d, { initialFocus: d.querySelector('[data-temppw-new]'), dismissable: false });
+}
+
+function wireTempPasswordDialog(d) {
+  var form = d.querySelector('[data-temppw-form]');
+  var cur = d.querySelector('[data-temppw-cur]');
+  var curField = d.querySelector('[data-temppw-cur-field]');
+  var pw = d.querySelector('[data-temppw-new]');
+  var again = d.querySelector('[data-temppw-again]');
+  var err = d.querySelector('[data-temppw-err]');
+  var save = d.querySelector('[data-temppw-save]');
+  function fail(msg, field) {
+    err.textContent = msg;
+    [cur, pw, again].forEach(function (i) { i.removeAttribute('aria-invalid'); });
+    if (field) { field.setAttribute('aria-invalid', 'true'); try { field.focus(); } catch (e) {} }
+  }
+  function later() {
+    if (d._busy) return;
+    tempPwLater(d._uid);
+    hideTempPasswordDialog();
+  }
+  d.querySelector('[data-temppw-later]').addEventListener('click', later);
+  d.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); later(); } });
+  form.addEventListener('input', function (e) { if (e.target.getAttribute('aria-invalid') === 'true') fail(''); });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (d._busy) return;
+    var u = auth.currentUser;
+    if (!u || u.uid !== d._uid) { hideTempPasswordDialog(); return; }
+    var askCur = curField.style.display !== 'none';
+    if (askCur && !cur.value) return fail('Enter your temporary password.', cur);
+    if (pw.value.length < TEMP_PW_MIN) return fail('Use at least ' + TEMP_PW_MIN + ' characters.', pw);
+    if (pw.value !== again.value) return fail('The two passwords don’t match.', again);
+    if (askCur && pw.value === cur.value) return fail('Choose a password that isn’t the temporary one.', pw);
+    fail('');
+    d._busy = true;
+    save.disabled = true;
+    save.textContent = 'Saving…';
+    var step = askCur
+      ? u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email, cur.value))
+      : Promise.resolve();
+    step.then(function () { return u.updatePassword(pw.value); }).then(function () {
+      return clearTempPasswordFlag(u.uid).catch(function (e2) { console.warn('tempPassword clear:', e2 && e2.message); });
+    }).then(function () {
+      d._busy = false;
+      hideTempPasswordDialog();
+      toast('Your new password is saved. Use it the next time you sign in.');
+    }).catch(function (e2) {
+      d._busy = false;
+      var code = e2 && e2.code;
+      if (code === 'auth/requires-recent-login') {
+        curField.style.display = '';
+        fail('', null);
+        try { cur.focus(); } catch (e3) {}
+      } else if (askCur && (code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials')) {
+        fail('That isn’t your temporary password. Check it and try again.', cur);
+      } else if (code === 'auth/weak-password') {
+        fail('That password is too weak. Try a longer one.', pw);
+      } else {
+        fail(friendlyAuthError(e2) || 'Couldn’t save your password. Try again.');
+      }
+    }).then(function () {
+      save.disabled = false;
+      save.textContent = 'Save password';
+    });
+  });
+}
+
 // ── Toast, dialog, motion helpers (DESIGN-STANDARD §3.10, §3.11) ──
 // esLabs.toast(msg, {err, action:{label, fn}, timeout}) → {dismiss}
 //   One shared .esl-toast live region. Info toasts auto-hide (5 s); error
@@ -2270,6 +2433,8 @@ window.esLabs = {
   closeDialog: closeDialog,
   prefersReducedMotion: prefersReducedMotion,
   escapeHtml: escapeHtml,
+  // For shared/temp-password.test.js only.
+  _tempPasswordStep: tempPasswordStep,
   NAV_LINKS: NAV_LINKS.map(function (l) { return { key: l.key, label: l.label, href: l.href }; }),
   openCustomerPortal: openCustomerPortal,
   startPassCheckout: startPassCheckout,
