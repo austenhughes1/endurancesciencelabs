@@ -10,7 +10,7 @@ package (`courses-content/`) is private and never committed.
 
 - [x] (a) `courses-content/` in .gitignore (checked with `git check-ignore`); package placed at the repo root
 - [x] (b) pure libraries + suites: validator, grading, stride model, maths protection, import plan (courses/lib/, courses/*.test.js, made-up fixture in courses/test-fixture/)
-- [ ] (c) Firestore rules for courses/* and users/{uid}/course*
+- [x] (c) Firestore rules for courses/* and users/{uid}/course* (emulator, project demo-courses: 23 checks, admin yes; other account, signed out and admin-on-another-user no; existing user-doc read and catch-all unchanged)
 - [ ] (d) /admin/courses/ import page
 - [ ] (e) /courses/ shell: course, module, lesson, test views; widgets
 - [ ] (f) docs/courses.md, AGENTS.md, account page link, npm test green

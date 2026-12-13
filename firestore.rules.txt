@@ -144,6 +144,13 @@ service cloud.firestore {
       match /private/{docId} {
         allow read, write: if false;
       }
+
+      // ── Courses: the learner's own progress (docs/courses.md) ──
+      // Admin-only for now, and only on the admin's own account: course
+      // state, paper-template notes and test attempts.
+      match /courseState/{docId}      { allow read, write: if isAdmin() && request.auth.uid == userId; }
+      match /coursePaperNotes/{docId} { allow read, write: if isAdmin() && request.auth.uid == userId; }
+      match /courseAttempts/{docId}   { allow read, write: if isAdmin() && request.auth.uid == userId; }
     }
 
     // ── Training plans ───────────────────────────────────────
@@ -336,6 +343,17 @@ service cloud.firestore {
     }
     match /accessCodeAttempts/{uid} {
       allow read, write: if false;
+    }
+
+    // ── Courses (admin only for now; docs/courses.md) ────────
+    // Course, module, lesson and question documents, written by the
+    // /admin/courses/ import page. Questions hold their answers, so
+    // opening courses to other accounts needs those moved out first.
+    match /courses/{courseId} {
+      allow read, write: if isAdmin();
+      match /{rest=**} {
+        allow read, write: if isAdmin();
+      }
     }
 
     // ── Deny everything else ─────────────────────────────────
