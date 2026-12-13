@@ -24,7 +24,7 @@ var MODULE_ONLY = F.files('practice-course/module-00');
 // Apply ops to a stand-in store: { path: data }. Every write is stamped like the page's.
 function apply(store, ops) {
   ops.forEach(function (op) {
-    if (op.type === 'set') store[op.path] = Object.assign(JSON.parse(JSON.stringify(op.data)), { importedAt: { seconds: 1 } });
+    if (op.type === 'set') store[op.path] = Object.assign(JSON.parse(JSON.stringify(op.data)), { importedAt: { seconds: 1 } }, op.bytes ? { data: Buffer.from(op.bytes) } : {});
     else delete store[op.path];
   });
   return store;
@@ -34,9 +34,9 @@ function existingFrom(store, courseId) {
   var base = 'courses/' + courseId;
   var out = { course: store[base] ? shuffle(store[base]) : null, modules: {} };
   Object.keys(store).forEach(function (p) {
-    var m = new RegExp('^' + base + '/modules/([^/]+)(?:/(lessons|questions)/([^/]+))?$').exec(p);
+    var m = new RegExp('^' + base + '/modules/([^/]+)(?:/(lessons|questions|papers)/([^/]+))?$').exec(p);
     if (!m) return;
-    var e = out.modules[m[1]] = out.modules[m[1]] || { data: null, lessons: {}, questions: {} };
+    var e = out.modules[m[1]] = out.modules[m[1]] || { data: null, lessons: {}, questions: {}, papers: {} };
     if (!m[2]) e.data = shuffle(store[p]);
     else e[m[2]][m[3]] = shuffle(store[p]);
   });
@@ -132,6 +132,63 @@ eq('module alone: restores the deleted lesson and question', pm.ops.filter(funct
 var other = F.withJson(MODULE_ONLY, 'module.json', function (d) { d.id = 'module-09'; });
 other = F.withJson(other, 'questions.json', function (d) { d.moduleId = 'module-09'; });
 eq('module alone, not in the stored course list: refused', /not in the stored course's module list/.test(plan(other, store).errors[0].message), true);
+
+// ── Papers ──
+var PP = 'practice-course/module-00/papers/';
+var small = F.paper(PP + 'madeup2002.pdf', 'pretend paper, first copy');
+var big = F.paper(PP + 'fake2001.pdf', 1600000);
+var withPapers = COURSE.concat([small, big]);
+var pk = I.buildPackage(withPapers);
+eq('papers: found in the module folder', pk.modules[0].papers.map(function (p) { return [p.readingId, p.name, p.size]; }), [['fake2001', 'fake2001.pdf', 1600000], ['madeup2002', 'madeup2002.pdf', small.bytes.length]]);
+eq('papers: not among the text files', Object.keys(pk.modules[0].files).some(function (k) { return /\.pdf$/.test(k); }), false);
+eq('papers: none outside a module', pk.strayPapers, []);
+eq('papers: one outside a module is set aside', I.buildPackage(COURSE.concat([F.paper('practice-course/papers/madeup2002.pdf')])).strayPapers, ['practice-course/papers/madeup2002.pdf']);
+var pd = I.docsFor(pk).modules[0].papers;
+eq('papers: chunks of at most 750,000 bytes', pd.fake2001.chunks.map(function (c) { return c.length; }), [750000, 750000, 100000]);
+eq('papers: chunks put back are the file', Buffer.concat(pd.fake2001.chunks.map(function (c) { return Buffer.from(c); })).equals(Buffer.from(big.bytes)), true);
+eq('papers: meta', pd.madeup2002.meta, { readingId: 'madeup2002', fileName: 'madeup2002.pdf', contentType: 'application/pdf', size: small.bytes.length, sha256: small.sha256, chunks: 1 });
+eq('papers: a module without papers has none in its docs', I.docsFor(I.buildPackage(COURSE)).modules[0].papers, null);
+eq('chunk ids carry the hash', I.chunkId('abcdef0123456789ffff', 7), 'abcdef0123456789-007');
+
+var ps = {};
+apply(ps, plan(COURSE, ps).ops);
+var q1 = plan(withPapers, ps);
+var mPath = 'courses/practice-course/modules/module-00';
+function short(o) { return o.type + ' ' + o.path.slice(mPath.length + 1); }
+eq('papers, first import: chunks then the paper doc', q1.ops.map(short), [
+  'set papers/fake2001/chunks/' + I.chunkId(big.sha256, 0), 'set papers/fake2001/chunks/' + I.chunkId(big.sha256, 1), 'set papers/fake2001/chunks/' + I.chunkId(big.sha256, 2), 'set papers/fake2001',
+  'set papers/madeup2002/chunks/' + I.chunkId(small.sha256, 0), 'set papers/madeup2002']);
+eq('papers, first import: reported', [q1.modules[0].status, q1.modules[0].papers.added, q1.modules[0].paperCount, q1.modules[0].paperBytes], ['changed', ['fake2001', 'madeup2002'], 2, 1600000 + small.bytes.length]);
+eq('papers, first import: chunk docs say where they sit', q1.ops[1].data, { i: 1, of: 3, sha256: big.sha256 });
+apply(ps, q1.ops);
+eq('papers, same files again: nothing', plan(withPapers, ps).ops.length, 0);
+eq('papers, a folder without papers keeps the stored ones', [plan(COURSE, ps).ops.length, plan(COURSE, ps).modules[0].papers.unchanged], [0, ['fake2001', 'madeup2002']]);
+
+var small2 = F.paper(PP + 'madeup2002.pdf', 'pretend paper, second copy');
+var q2 = plan(COURSE.concat([small2, big]), ps);
+eq('papers, a new copy: new chunk, paper doc, then the old chunk goes', q2.ops.map(short), [
+  'set papers/madeup2002/chunks/' + I.chunkId(small2.sha256, 0), 'set papers/madeup2002', 'delete papers/madeup2002/chunks/' + I.chunkId(small.sha256, 0)]);
+eq('papers, a new copy: reported', [q2.modules[0].papers.changed, q2.modules[0].papers.unchanged], [['madeup2002'], ['fake2001']]);
+apply(ps, q2.ops);
+eq('papers, a new copy: only its chunk is left', Object.keys(ps).filter(function (k) { return k.indexOf('/papers/madeup2002/chunks/') !== -1; }), [mPath + '/papers/madeup2002/chunks/' + I.chunkId(small2.sha256, 0)]);
+
+var q3 = plan(COURSE.concat([big]), ps);
+eq('papers, left out of a folder with papers: deleted, chunks first', q3.ops.map(short), ['delete papers/madeup2002/chunks/' + I.chunkId(small2.sha256, 0), 'delete papers/madeup2002']);
+var noReading = F.withJson(COURSE, 'module-00/module.json', function (d) {
+  d.readings = d.readings.filter(function (r) { return r.id !== 'fake2001'; });
+  d.sources = d.sources.filter(function (r) { return r.id !== 'fake2001'; });
+  d.lessons.forEach(function (l) { l.sources = (l.sources || []).filter(function (x) { return x !== 'fake2001'; }); });
+});
+var q4 = plan(noReading, ps);
+eq('papers, reading removed (no papers in the folder): its paper goes', q4.ops.filter(function (o) { return o.path.indexOf('/papers/') !== -1; }).map(short),
+  ['delete papers/fake2001/chunks/' + I.chunkId(big.sha256, 0), 'delete papers/fake2001/chunks/' + I.chunkId(big.sha256, 1), 'delete papers/fake2001/chunks/' + I.chunkId(big.sha256, 2), 'delete papers/fake2001']);
+eq('papers, reading removed: the other paper stays', q4.modules[0].papers.unchanged, ['madeup2002']);
+
+var sized = [{ bytes: new Uint8Array(750000) }, { bytes: new Uint8Array(750000) }, { type: 'set' }, { bytes: new Uint8Array(5000000) }, { bytes: new Uint8Array(10) }];
+eq('batches: paper bytes capped per batch', I.batches(sized, 400, 1600000).map(function (b) { return b.length; }), [3, 1, 1]);
+eq('batches: an op over the cap goes alone', I.batches(sized).map(function (b) { return b.length; }), [3, 1, 1]);
+var five = []; for (var j = 0; j < 6; j++) five.push({ bytes: new Uint8Array(750000) });
+eq('batches: default cap 4,000,000 bytes: five chunks, then one', I.batches(five).map(function (b) { return b.length; }), [5, 1]);
 
 // ── Helpers ──
 eq('canon ignores key order', I.canon({ b: 1, a: [{ y: 2, x: 1 }] }), I.canon({ a: [{ x: 1, y: 2 }], b: 1 }));

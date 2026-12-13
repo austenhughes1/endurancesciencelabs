@@ -39,7 +39,9 @@ courses/            Courses (admin only): one hash-routed page (app.js), widgets
                     lib/ (validator, import plan, grading, maths protection, stride
                     model; pure, + .test.js beside it), test-fixture/ (a made-up
                     course). Course content is private: courses-content/ at the
-                    repo root is in .gitignore and never committed
+                    repo root is in .gitignore and never committed; so are the
+                    owner's paper PDFs in it (module-NN/papers/), stored for the
+                    admin only (docs/courses.md, "Papers")
 esformlab/          running form analysis; docs/esformlab.md describes it. Node suites:
                     detect-issues (rules, report), gait-metrics (metric code, ranges,
                     side-view test, reference-data parity), frame-store (coverage),
@@ -177,6 +179,7 @@ resolution from Garmin files: garmin-series runs 160; garmin 684 with `npm insta
 (after functions/access-codes) 88; admin/users/add-user (after it) 49.
 2026-12-12, Courses: five suites run last, in this order: stride-model 55, course-math 53,
 course-grade 92, course-validate 75, course-import 45.
+2026-12-13, papers in Courses: course-validate runs 85, course-import 68.
 
 ## Conventions
 

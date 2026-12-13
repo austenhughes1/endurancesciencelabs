@@ -9,11 +9,12 @@
 //   #/{course}/{module}/{lesson}    lesson
 //   #/{course}/{module}/test/{id}   take a test
 //   #/{course}/{module}/attempt/{id} a submitted attempt: verdicts, solutions, self-marking
+//   #/{course}/{module}/paper/{id}  the admin's stored copy of a reading (PDF)
 //
 // Admin-only for now. Every read and write uses the real signed-in account
 // (esLabs.realUser), never an act-as stand-in, and nothing is read until the
 // admin is signed in. The rules (firestore.rules.txt) are the control; the
-// gate is UX. Content: courses/{id}/modules/{id}/(lessons|questions). The
+// gate is UX. Content: courses/{id}/modules/{id}/(lessons|questions|papers). The
 // learner's own: users/{uid}/courseState/{course}, coursePaperNotes,
 // courseAttempts. Progress keyed to an id that no longer exists is ignored.
 // ════════════════════════════════════════════════════════════════
@@ -29,6 +30,9 @@ var C = {
   attempts: {},           // courseId -> [{ id, data }]
   lessons: {},            // 'c/m/l' -> data
   questions: {},          // 'c/m' -> [data with id]
+  papers: {},             // 'c/m' -> { readingId: paper doc (no bytes) }
+  paperBlobs: {},         // 'c/m/r' -> { sha256, blob }: papers already put together
+  paperUrl: null,         // the object URL the paper view shows; revoked on leaving
   pending: {}             // save key -> flush()
 };
 
@@ -156,6 +160,48 @@ function loadQuestions(cid, mid) {
     return C.questions[k];
   });
 }
+// The papers stored for a module: small docs only; the bytes are read on opening one.
+function loadPapers(cid, mid) {
+  var k = cid + '/' + mid;
+  if (C.papers[k]) return Promise.resolve(C.papers[k]);
+  return db().collection('courses/' + cid + '/modules/' + mid + '/papers').get().then(function (snap) {
+    var out = {};
+    snap.forEach(function (d) { out[d.id] = d.data(); });
+    return (C.papers[k] = out);
+  }).catch(function (e) { console.warn('papers', e); return {}; });
+}
+function fmtMb(n) { return (n / 1048576).toFixed(1) + ' MB'; }
+function paperHref(cid, mid, rid) { return href(cid, mid, 'paper', rid); }
+function revokePaper() { if (C.paperUrl) { URL.revokeObjectURL(C.paperUrl); C.paperUrl = null; } }
+function hexOf(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+function damaged() {
+  var e = new Error('The stored copy of this paper is incomplete or damaged. Import the module again with the paper in its papers/ folder.');
+  e.damaged = true;
+  return e;
+}
+// The paper's chunks, put back together and checked against its SHA-256.
+function paperBlob(cid, mid, rid, meta) {
+  var k = cid + '/' + mid + '/' + rid, hit = C.paperBlobs[k];
+  if (hit && hit.sha256 === meta.sha256) return Promise.resolve(hit.blob);
+  var base = 'courses/' + cid + '/modules/' + mid + '/papers/' + rid + '/chunks/', gets = [];
+  for (var i = 0; i < (Number(meta.chunks) || 0); i++) gets.push(db().doc(base + CourseImport.chunkId(meta.sha256, i)).get());
+  if (!gets.length) return Promise.reject(damaged());
+  return Promise.all(gets).then(function (snaps) {
+    var parts = snaps.map(function (sn) { var d = sn.exists ? sn.data().data : null; return d && d.toUint8Array ? d.toUint8Array() : null; });
+    if (parts.some(function (x) { return !x; })) throw damaged();
+    var total = parts.reduce(function (a, x) { return a + x.length; }, 0);
+    if (total !== meta.size) throw damaged();
+    var all = new Uint8Array(total), at = 0;
+    parts.forEach(function (x) { all.set(x, at); at += x.length; });
+    return crypto.subtle.digest('SHA-256', all).then(function (h) {
+      if (hexOf(h) !== meta.sha256) throw damaged();
+      var blob = new Blob([all], { type: 'application/pdf' });
+      C.paperBlobs[k] = { sha256: meta.sha256, blob: blob };
+      return blob;
+    });
+  });
+}
+
 // Merge-write the learner's course state and mirror it locally.
 function writeState(cid, patch, local) {
   var st = C.state[cid] = C.state[cid] || {};
@@ -199,12 +245,14 @@ function parts() {
 function route() {
   if (!isAdmin()) return;
   flushAll();
+  revokePaper();
   var p = parts(), token = ++C.token;
   var view = !p.length ? viewList
     : p.length === 1 ? viewCourse
     : p.length === 2 ? viewModule
     : p[2] === 'test' && p[3] ? viewTest
     : p[2] === 'attempt' && p[3] ? viewAttempt
+    : p[2] === 'paper' && p[3] ? viewPaper
     : p.length === 3 ? viewLesson : viewNotFound;
   main().setAttribute('aria-busy', 'true');
   main().innerHTML = loading();
@@ -378,10 +426,10 @@ function moduleGuard(cid, mid, token) {
 
 function viewModule(p, token) {
   var cid = p[0], mid = p[1];
-  return Promise.all([loadCourse(cid), loadAttempts(cid)]).then(function () {
+  return Promise.all([loadCourse(cid), loadAttempts(cid), loadPapers(cid, mid)]).then(function (r) {
     var g = moduleGuard(cid, mid, token);
     if (!g) return;
-    var mod = g.mod, course = g.course;
+    var mod = g.mod, course = g.course, papers = r[2];
     setTitle('Module ' + mod.number + ': ' + mod.title);
     var lessonsDone = stateMap(cid, 'lessonsDone'), readingsDone = stateMap(cid, 'readingsDone');
     var sources = {};
@@ -413,9 +461,13 @@ function viewModule(p, token) {
       var links = [];
       if (r.doi) links.push(extLink(CourseMath.doiUrl(r.doi), 'doi.org/' + r.doi));
       if (r.freeUrl) links.push(extLink(r.freeUrl, 'Free copy'));
-      return '<li class="crs-reading' + (done ? ' is-done' : '') + '"><div class="crs-reading-hd"><input type="checkbox" id="' + id + '" data-reading-done="' + esc(r.id) + '"' + (done ? ' checked' : '') + '>' +
-        '<label for="' + id + '" class="crs-citation"><span class="esl-sr-only">Read: </span>' + esc(r.citation) + '</label></div>' +
+      var paper = papers[r.id];
+      // The tick's own name says what it does; the visible label stays the plain citation.
+      return '<li class="crs-reading' + (done ? ' is-done' : '') + '"><div class="crs-reading-hd"><input type="checkbox" id="' + id + '" data-reading-done="' + esc(r.id) + '"' + (done ? ' checked' : '') +
+        ' aria-label="' + esc('I have read ' + r.citation) + '">' +
+        '<label for="' + id + '" class="crs-citation">' + esc(r.citation) + '</label></div>' +
         '<div class="crs-reading-body"><p class="crs-readfor">' + md(r.readFor, true) + '</p><p class="crs-reading-meta">' +
+        (paper ? '<a class="esl-btn esl-btn--sm esl-btn--outline crs-paper-open" href="' + paperHref(cid, mid, r.id) + '">Open paper</a> <span class="esl-small">PDF, ' + esc(fmtMb(paper.size)) + '</span> ' : '') +
         (r.access === 'free' ? '<span class="esl-badge esl-badge--good">Free</span>' : '<span class="esl-badge">Paywalled</span>') +
         (src.howRead === 'not-read' ? ' <span class="esl-badge esl-badge--warn">Assigned; not summarized in the lessons</span>' : '') + ' ' + links.join(' · ') + '</p>' +
         (r.paperTemplate && (course.paperTemplate || []).length ? '<details class="crs-notes" data-notes="' + esc(r.id) + '"><summary>Paper notes</summary><div class="crs-notes-body">' + loading('Loading notes…') + '</div></details>' : '') +
@@ -561,6 +613,57 @@ function loadNotes(det, cid, mid, rid) {
   }).catch(function (e) { body.innerHTML = errorBox('Could not load the notes.', e); });
 }
 
+// ── paper ─────────────────────────────────────────────────────────
+// The admin's own copy of a reading, from courses/.../papers (docs/courses.md,
+// "Papers"). It is shown from an object URL made here, so no link to the file
+// exists outside this signed-in page.
+function viewPaper(p, token) {
+  var cid = p[0], mid = p[1], rid = p[3];
+  return Promise.all([loadCourse(cid), loadPapers(cid, mid)]).then(function (r) {
+    var g = moduleGuard(cid, mid, token);
+    if (!g) return;
+    var mod = g.mod, papers = r[1];
+    var reading = (mod.readings || []).filter(function (x) { return x.id === rid; })[0];
+    var backHtml = back(href(cid, mid), 'Module ' + mod.number + ': ' + mod.title);
+    if (!reading) { setTitle('Reading not found'); return paint(token, backHtml + '<h1 class="esl-h1">Reading not found</h1>'); }
+    var meta = papers[rid];
+    var links = [];
+    if (reading.doi) links.push(extLink(CourseMath.doiUrl(reading.doi), 'doi.org/' + reading.doi));
+    if (reading.freeUrl) links.push(extLink(reading.freeUrl, 'Free copy'));
+    setTitle(reading.citation.split('. ')[1] || reading.citation);  // the paper's title, after the authors
+    var head = backHtml + '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + ' · ' + (reading.role === 'core' ? 'Core reading' : 'Extension reading') + '</span>' +
+      '<h1 class="esl-h1 crs-paper-title">' + esc(reading.citation) + '</h1></header>';
+    if (!meta) {
+      return paint(token, head + '<p class="esl-empty">No copy of this paper is stored. Put it in the module\'s papers/ folder as <span class="esl-code">' + esc(rid) + '.pdf</span> and import the module.</p>' +
+        (links.length ? '<p class="crs-reading-meta">' + links.join(' · ') + '</p>' : ''));
+    }
+    paint(token, head +
+      '<div class="crs-paper-bar"><span class="crs-paper-acts" id="crs-paper-acts" hidden>' +
+        '<a class="esl-btn esl-btn--sm esl-btn--outline" id="crs-paper-tab" target="_blank" rel="noopener">Open in a new tab</a>' +
+        '<a class="esl-btn esl-btn--sm esl-btn--ghost" id="crs-paper-dl" download="' + esc(meta.fileName || rid + '.pdf') + '">Download</a></span>' +
+        '<span class="esl-small">PDF, ' + esc(fmtMb(meta.size)) + '</span>' + (links.length ? '<span class="esl-small">' + links.join(' · ') + '</span>' : '') + '</div>' +
+      '<div class="crs-paper" id="crs-paper">' + loading('Loading the paper…') + '</div>' +
+      '<p class="esl-small crs-paper-note">Your own copy, stored for the admin account only. If it does not show here (some phone browsers do not show PDFs in a page), open it in a new tab.</p>',
+      function (el) {
+        var host = el.querySelector('#crs-paper');
+        paperBlob(cid, mid, rid, meta).then(function (blob) {
+          if (token !== C.token) return;
+          revokePaper();
+          var url = C.paperUrl = URL.createObjectURL(blob);
+          host.innerHTML = '<iframe class="crs-paper-frame" title="' + esc('Paper: ' + reading.citation) + '"></iframe>';
+          host.firstChild.src = url;
+          el.querySelector('#crs-paper-tab').href = url;
+          el.querySelector('#crs-paper-dl').href = url;
+          el.querySelector('#crs-paper-acts').hidden = false;
+        }).catch(function (e) {
+          if (token !== C.token) return;
+          console.error(e);
+          host.innerHTML = e && e.damaged ? errorBox(e.message) : errorBox('Could not load the paper.', e);
+        });
+      });
+  });
+}
+
 // ── lesson ────────────────────────────────────────────────────────
 function viewLesson(p, token) {
   var cid = p[0], mid = p[1], lid = p[2];
@@ -572,7 +675,8 @@ function viewLesson(p, token) {
     list.forEach(function (l, i) { if (l.id === lid) idx = i; });
     if (idx === -1) return paint(token, back(href(cid, mid), 'Module ' + mod.number) + '<h1 class="esl-h1">Lesson not found</h1>');
     var entry = list[idx];
-    return loadLesson(cid, mid, lid).then(function (lesson) {
+    return Promise.all([loadLesson(cid, mid, lid), loadPapers(cid, mid)]).then(function (r) {
+      var lesson = r[0], papers = r[1];
       if (token !== C.token) return;
       setTitle(entry.title);
       if (!lesson) return paint(token, back(href(cid, mid), 'Module ' + mod.number) + '<h1 class="esl-h1">' + esc(entry.title) + '</h1><p class="esl-empty">This lesson\'s text is missing. Import the module again.</p>');
@@ -588,7 +692,11 @@ function viewLesson(p, token) {
         '<article class="crs-prose crs-body">' + md(lesson.bodyMd || '') + '</article>' +
         (widget ? '<div class="crs-widget-host" id="crs-widget-host"></div>' : '') +
         ((lesson.sources || []).length ? '<section class="crs-lesson-sources" aria-labelledby="crs-ls-t"><h2 class="esl-h3" id="crs-ls-t">Sources for this lesson</h2><ul class="crs-list">' +
-          lesson.sources.map(function (sid) { var s = sources[sid]; return '<li>' + (s ? esc(s.citation || sid) + (s.doi ? ' ' + extLink(CourseMath.doiUrl(s.doi), 'doi.org/' + s.doi) : '') : esc(sid)) + '</li>'; }).join('') + '</ul></section>' : '') +
+          lesson.sources.map(function (sid) {
+            var s = sources[sid];
+            return '<li>' + (s ? esc(s.citation || sid) + (s.doi ? ' ' + extLink(CourseMath.doiUrl(s.doi), 'doi.org/' + s.doi) : '') : esc(sid)) +
+              (papers[sid] ? ' · <a class="esl-link" href="' + paperHref(cid, mid, sid) + '">Open paper</a>' : '') + '</li>';
+          }).join('') + '</ul></section>' : '') +
         '<div class="crs-lesson-foot"><button type="button" class="esl-btn' + (done ? ' esl-btn--outline' : '') + '" id="crs-mark" aria-pressed="' + (done ? 'true' : 'false') + '">' + (done ? '&#10003; Completed' : 'Mark complete') + '</button>' +
         '<nav class="crs-pager" aria-label="Lessons">' +
           (prev ? '<a class="esl-btn esl-btn--ghost esl-btn--sm" href="' + href(cid, mid, prev.id) + '">&larr; ' + esc(prev.title) + '</a>' : '') +

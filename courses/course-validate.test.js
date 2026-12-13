@@ -136,6 +136,23 @@ expect('module.json with no questions.json while it has tests', COURSE.filter(fu
 expect('a module outside the course folder', COURSE.concat(MODULE_ONLY.map(function (f) { return { path: 'elsewhere/' + f.path, text: f.text }; })), 'elsewhere/module-00/module.json', '(folder)', /outside the course folder/);
 
 // ── Warnings do not block ──
+// ── Papers ──
+var P = 'practice-course/module-00/papers/';
+eq('papers: one named after a reading is fine', run(COURSE.concat([F.paper(P + 'madeup2002.pdf'), F.paper(P + 'fake2001.pdf')])).errors.map(V.formatProblem), []);
+expect('papers: a name that is no reading', COURSE.concat([F.paper(P + 'nobody1999.pdf')]), 'papers/nobody1999.pdf', '(name)', /no reading "nobody1999"/);
+expect('papers: an upper-case name', COURSE.concat([F.paper(P + 'Madeup2002.pdf')]), 'papers/Madeup2002.pdf', '(name)', /lower case/);
+expect('papers: a file that is not a PDF', COURSE.concat([F.paper(P + 'madeup2002.pdf', '<html>not a paper</html>', true)]), 'papers/madeup2002.pdf', '(file)', /not a PDF/);
+expect('papers: an empty file', COURSE.concat([F.paper(P + 'madeup2002.pdf', '', true)]), 'papers/madeup2002.pdf', '(file)', /empty/);
+var noHash = F.paper(P + 'madeup2002.pdf'); noHash.sha256 = null;
+expect('papers: no fingerprint', COURSE.concat([noHash]), 'papers/madeup2002.pdf', '(file)', /SHA-256/);
+expect('papers: over 40 MB', COURSE.concat([F.paper(P + 'madeup2002.pdf', V.MAX_PAPER_BYTES + 1)]), 'papers/madeup2002.pdf', '(file)', /over 40 MB/);
+var head = F.paper(P + 'madeup2002.pdf', 'x'); head.size = V.MAX_PAPER_BYTES + 5; head.sha256 = null;
+var tooBig = run(COURSE.concat([head])).errors.map(V.formatProblem);
+eq('papers: one too large to read whole is named once, by size', tooBig, ['practice-course/module-00/papers/madeup2002.pdf: (file): over 40 MB: too large to store']);
+var stray = run(COURSE.concat([F.paper('practice-course/papers/madeup2002.pdf')]));
+eq('papers: one outside a module folder is a warning', [stray.errors.length, stray.warnings.map(function (w) { return w.file; })], [0, ['practice-course/papers/madeup2002.pdf']]);
+expect('lesson id "paper" is reserved', mod(function (d) { d.lessons[0].id = 'paper'; }), 'module-00/module.json', 'lessons[0].id', /reserved/);
+
 var warned = run(mod(function (d) { d.status = 'ready'; }));
 eq('status disagreeing with the course is a warning, not an error', [warned.errors.length, warned.warnings.length > 0, warned.warnings[0].field], [0, true, 'status']);
 

@@ -97,3 +97,42 @@ package (`courses-content/`) is private and never committed.
 - Site: feat/courses fast-forwarded to main at 0717cb9; /courses/ and
   /admin/courses/ served.
 - Waiting on the owner: import the package and take the Module 0 skip test.
+
+## Papers in the page (2026-12-13, branch `feat/course-papers`)
+
+Owner (2026-12-13): readings for paywalled papers had no paper; the owner has
+the papers and wants the course to show its own copy in the page rather than
+link out to one.
+
+- [x] papers placed in the content folder, named after the reading
+  (git-ignored): module-00 novacheck1998, winter1983, derrick2020; module-01
+  kram1998, vanhooren2019, adams2016, garciapinillos2021, sheerin2019,
+  oliveira2021, knudson2017, pataky2010, willy2018, taboga2021 (17.7 MB). Each
+  checked by its first page; every paywalled reading in Modules 0 and 1 has
+  one. No copy (all free, linked): kanko2021, uhlrich2023,
+  vanmiddelaar2025, shahidi2026, godin2024, baumgartner2021, zandbergen2023.
+- [x] validator (paper named after a reading, PDF, 40 MB; `paper` reserved),
+  import plan (chunks, SHA-256, keep or remove), import page (reads PDFs,
+  papers column), paper view, Open paper links in readings and lesson sources
+- [x] the reading tick's "Read:" screen-reader text (which came along when the
+  citation was copied) moved to the checkbox's aria-label
+- [x] suites: course-validate 85, course-import 68; npm test green
+- [ ] owner: push, then import the content folder again (writes the 13 papers)
+
+Checks:
+
+- Real package with papers: 0 errors, 0 warnings; first import 102 ops (31
+  chunks) in 5 batches of at most 3.9 MB.
+- Harness, admin: module-00 papers imported, "already matches" after; module
+  page shows Open paper on all three readings; derrick2020 (two chunks) opened:
+  the iframe's bytes are the file (1,168,058 bytes, SHA-256 equal), new-tab and
+  download set (`derrick2020.pdf`); lesson sources link the paper; a reading
+  with no copy says how to add one. Full package (17 MB): import done, the
+  6.1 MB oliveira2021 read back from its 9 chunks with the same SHA-256.
+  Headless Chromium has no PDF viewer, so the PDF drawn in the page was not
+  seen; a real browser has to show that.
+- Emulator, the real rules: the admin writes a 750,000-byte chunk in a batch,
+  reads it back, lists and deletes; another account and signed out cannot
+  read, list or write papers or chunks; a document over 1 MiB is refused
+  (INVALID_ARGUMENT).
+- Harness mock: firebase.firestore.Blob added (it had none).

@@ -26,4 +26,13 @@ function withJson(list, suffix, fn) {
     return { path: f.path, text: JSON.stringify(d) };
   });
 }
-module.exports = { files: files, withJson: withJson };
+// A made-up paper as the import page hands it over: { path, bytes, sha256 }.
+// body: a string (prefixed with %PDF-1.4 unless raw) or a byte count of filler.
+function paper(p, body, raw) {
+  var bytes = typeof body === 'number'
+    ? Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(Math.max(0, body - 9), 0x41)])
+    : Buffer.from((raw ? '' : '%PDF-1.4\n') + (body == null ? 'made-up paper' : body));
+  var u8 = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
+  return { path: p, bytes: u8, sha256: require('crypto').createHash('sha256').update(bytes).digest('hex') };
+}
+module.exports = { files: files, withJson: withJson, paper: paper };

@@ -31,7 +31,9 @@ var ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Ids that are only keys inside a document (answer parts, template fields, media).
 var KEY_RE = /^[A-Za-z0-9_-]+$/;
 // Lesson ids share the route slot with these words.
-var RESERVED_LESSON_IDS = ['test', 'attempt'];
+var RESERVED_LESSON_IDS = ['test', 'attempt', 'paper'];
+// A paper is stored in chunks, so the cap is about what the page can assemble and show.
+var MAX_PAPER_BYTES = 40 * 1024 * 1024;
 // Firestore's limit is 1 MiB a document; leave room for the other fields.
 var MAX_LESSON_BYTES = 900000;
 
@@ -47,6 +49,11 @@ function Checker(errors, warnings) {
 Checker.prototype.err = function (file, field, message) { this.errors.push({ file: file, field: field, message: message }); };
 Checker.prototype.warn = function (file, field, message) { this.warnings.push({ file: file, field: field, message: message }); };
 
+function isPdf(b) {
+  if (!b || b.length < 5) return false;
+  for (var i = 0; i < 5; i++) if (b[i] !== '%PDF-'.charCodeAt(i)) return false;
+  return true;
+}
 function arr(v) { return Array.isArray(v) ? v : []; }
 function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 function isStr(v) { return typeof v === 'string' && v.trim() !== ''; }
@@ -239,6 +246,18 @@ function validateModule(c, mod, courseInfo) {
     checkSourceRefs(r.sources, at + '.sources');
   });
 
+  // Papers: module-NN/papers/{readingId}.pdf, the admin's own copies (docs/courses.md, "Papers").
+  var readingIds = arr(d.readings).map(function (r) { return isObj(r) ? r.id : null; });
+  arr(mod.papers).forEach(function (p) {
+    var pf = p.file;
+    if (!ID_RE.test(p.readingId)) c.err(pf, '(name)', 'name a paper after its reading id in lower case, for example ' + (readingIds.filter(isStr)[0] || 'winter1983') + '.pdf');
+    else if (readingIds.indexOf(p.readingId) === -1) c.err(pf, '(name)', 'module.json has no reading "' + p.readingId + '"; a paper is named after the reading it belongs to');
+    if (!p.size) c.err(pf, '(file)', 'the file is empty');
+    else if (!isPdf(p.bytes)) c.err(pf, '(file)', 'not a PDF (it does not start with %PDF-)');
+    if (p.size > MAX_PAPER_BYTES) c.err(pf, '(file)', 'over 40 MB: too large to store');
+    else if (!/^[0-9a-f]{64}$/.test(String(p.sha256 || ''))) c.err(pf, '(file)', 'the page could not fingerprint this file (no SHA-256)');
+  });
+
   if (Array.isArray(d.media)) {
     uniqueIds(c, f, d.media, 'media', true);
     d.media.forEach(function (m, i) {
@@ -375,6 +394,9 @@ function validatePackage(pkg) {
   var mods = pkg.modules || [];
   if (!pkg.course && !mods.length && !arr(pkg.errors).length) c.err('(folder)', '(top)', 'no course.json or module.json found in the chosen folder');
   var seen = {};
+  arr(pkg.strayPapers).forEach(function (p) {
+    c.warn(p, '(file)', 'ignored: a paper belongs in a module folder, as module-NN/papers/{readingId}.pdf');
+  });
   mods.forEach(function (m) {
     if (!m.module) { c.err(m.dir + '/module.json', '(file)', 'missing'); return; }
     var id = isObj(m.module.data) ? m.module.data.id : null;
@@ -387,7 +409,7 @@ function validatePackage(pkg) {
 
 function formatProblem(p) { return p.file + ': ' + p.field + ': ' + p.message; }
 
-var api = { validatePackage: validatePackage, formatProblem: formatProblem, SCHEMA: SCHEMA, ID_RE: ID_RE, RESERVED_LESSON_IDS: RESERVED_LESSON_IDS };
+var api = { validatePackage: validatePackage, formatProblem: formatProblem, SCHEMA: SCHEMA, ID_RE: ID_RE, RESERVED_LESSON_IDS: RESERVED_LESSON_IDS, MAX_PAPER_BYTES: MAX_PAPER_BYTES };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseValidate = api;
 })(this);

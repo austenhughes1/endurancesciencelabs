@@ -5,7 +5,9 @@
 // module folder; the page validates it (CourseValidate), compares it with
 // what Firestore holds and, on Import, writes only the documents that
 // differ (CourseImport.planImport), in batches, each stamped importedAt.
-// Lessons and questions no longer in a module are deleted. Nothing here
+// Lessons and questions no longer in a module are deleted. Papers
+// (module-NN/papers/{readingId}.pdf) are read as bytes, fingerprinted with
+// SHA-256 and written in chunks only when they changed. Nothing here
 // reads or writes users/*. The rules let only the admin touch courses/*;
 // the gate below is the page's UX.
 // ════════════════════════════════════════════════════════════════
@@ -22,13 +24,25 @@ function ciFmtTime(ts) {
   catch (e) { return ''; }
 }
 
-// Read the chosen files: only .json and .md, as text.
+// Read the chosen files: .json and .md as text; PDFs in a papers/ folder as
+// bytes, with their SHA-256. Anything else is left alone.
+function ciIsPaper(f) { return /\.pdf$/i.test(f.name) && /(^|\/)papers\/[^/]+$/i.test(f.webkitRelativePath || ''); }
+function ciHex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
 function ciReadFiles(fileList) {
-  var files = Array.prototype.filter.call(fileList, function (f) { return /\.(json|md)$/i.test(f.name) && f.size < 4 * 1024 * 1024; });
+  var files = Array.prototype.filter.call(fileList, function (f) {
+    return ciIsPaper(f) || (/\.(json|md)$/i.test(f.name) && f.size < 4 * 1024 * 1024);
+  });
   return Promise.all(files.map(function (f) {
-    return f.text().then(function (text) { return { path: f.webkitRelativePath || f.name, text: text }; });
+    var path = f.webkitRelativePath || f.name;
+    if (!ciIsPaper(f)) return f.text().then(function (text) { return { path: path, text: text }; });
+    // Too large to store: read only the start, so the check can name it.
+    if (f.size > CourseValidate.MAX_PAPER_BYTES) return f.slice(0, 8).arrayBuffer().then(function (buf) { return { path: path, bytes: new Uint8Array(buf), size: f.size, sha256: null }; });
+    return f.arrayBuffer().then(function (buf) {
+      return crypto.subtle.digest('SHA-256', buf).then(function (h) { return { path: path, bytes: new Uint8Array(buf), sha256: ciHex(h) }; });
+    });
   }));
 }
+function ciMb(n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'; }
 
 // What Firestore holds for the course and the package's modules.
 function ciLoadExisting(docs) {
@@ -39,11 +53,13 @@ function ciLoadExisting(docs) {
     if (snap.exists) out.course = data(snap);
     return Promise.all(docs.modules.map(function (m) {
       var mref = cref.collection('modules').doc(m.id);
-      var e = out.modules[m.id] = { data: null, lessons: {}, questions: {} };
-      return Promise.all([mref.get(), mref.collection('lessons').get(), mref.collection('questions').get()]).then(function (r) {
+      var e = out.modules[m.id] = { data: null, lessons: {}, questions: {}, papers: {} };
+      // papers holds only each paper's small doc; its chunks are not read.
+      return Promise.all([mref.get(), mref.collection('lessons').get(), mref.collection('questions').get(), mref.collection('papers').get()]).then(function (r) {
         if (r[0].exists) e.data = data(r[0]);
         r[1].forEach(function (d) { e.lessons[d.id] = data(d); });
         r[2].forEach(function (d) { e.questions[d.id] = data(d); });
+        r[3].forEach(function (d) { e.papers[d.id] = data(d); });
       });
     }));
   }).then(function () { return out; });
@@ -68,7 +84,7 @@ function ciPlanHtml(plan) {
   var rows = '';
   if (plan.course) {
     rows += '<tr><th scope="row">Course <span class="ci-ids">' + ciEsc(plan.course.id) + '</span></th><td>' + ciStatusBadge(plan.course.status) + '</td>' +
-      '<td class="ci-ids">' + ciEsc(plan.course.versionFrom || '—') + ' &rarr; ' + ciEsc(plan.course.versionTo) + '</td><td colspan="2" class="esl-small">course.json: title, how it works, module list</td></tr>';
+      '<td class="ci-ids">' + ciEsc(plan.course.versionFrom || '—') + ' &rarr; ' + ciEsc(plan.course.versionTo) + '</td><td colspan="3" class="esl-small">course.json: title, how it works, module list</td></tr>';
   }
   plan.modules.forEach(function (m) {
     var l = m.lessons, q = m.questions;
@@ -77,9 +93,11 @@ function ciPlanHtml(plan) {
       '<td>' + ciStatusBadge(m.status) + '</td>' +
       '<td class="ci-ids">' + ciEsc(m.versionFrom || '—') + ' &rarr; ' + ciEsc(m.versionTo) + '</td>' +
       '<td>' + m.lessonCount + ' lessons' + ciIdList('added', l.added) + ciIdList('changed', l.changed) + ciIdList('removed', l.removed) + '</td>' +
-      '<td>' + m.questionCount + ' questions' + ciIdList('added', q.added) + ciIdList('changed', q.changed) + ciIdList('removed', q.removed) + '</td></tr>';
+      '<td>' + m.questionCount + ' questions' + ciIdList('added', q.added) + ciIdList('changed', q.changed) + ciIdList('removed', q.removed) + '</td>' +
+      '<td>' + m.paperCount + (m.paperCount === 1 ? ' paper' : ' papers') + (m.paperBytes ? ' <span class="ci-ids">(' + ciEsc(ciMb(m.paperBytes)) + ' to upload)</span>' : '') +
+      ciIdList('added', m.papers.added) + ciIdList('changed', m.papers.changed) + ciIdList('removed', m.papers.removed) + '</td></tr>';
   });
-  return '<div class="esl-table-wrap"><table class="esl-table ci-table"><thead><tr><th scope="col">Package</th><th scope="col">Status</th><th scope="col">Content version</th><th scope="col">Lessons</th><th scope="col">Questions</th></tr></thead><tbody>' +
+  return '<div class="esl-table-wrap"><table class="esl-table ci-table"><thead><tr><th scope="col">Package</th><th scope="col">Status</th><th scope="col">Content version</th><th scope="col">Lessons</th><th scope="col">Questions</th><th scope="col">Papers</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>';
 }
 function ciStatusBadge(s) {
@@ -126,26 +144,34 @@ function ciShowPlan(docs, existing, result) {
   check.innerHTML = '<div class="esl-callout esl-callout--good" role="status" style="margin-top:14px"><p class="esl-callout-title">The package checks out</p>' +
     'No problems found in ' + docs.modules.length + (docs.modules.length === 1 ? ' module' : ' modules') + '.</div>' + ciProblemsHtml(result.warnings, 'warn');
   ciState.plan = plan;
-  var sets = plan.ops.filter(function (o) { return o.type === 'set'; }).length, dels = plan.ops.length - sets;
+  // Chunks are counted with their paper, not one by one.
+  var docOps = plan.ops.filter(function (o) { return !o.chunk; });
+  var sets = docOps.filter(function (o) { return o.type === 'set'; }).length, dels = docOps.length - sets;
+  var bytes = plan.modules.reduce(function (a, m) { return a + m.paperBytes; }, 0);
   document.getElementById('ci-plan').innerHTML = ciPlanHtml(plan);
   document.getElementById('ci-plan-sec').hidden = false;
   var btn = document.getElementById('ci-import');
   btn.disabled = !plan.ops.length;
   document.getElementById('ci-import-note').textContent = plan.ops.length
-    ? sets + (sets === 1 ? ' document' : ' documents') + ' to write' + (dels ? ', ' + dels + ' to delete' : '') + '.'
+    ? sets + (sets === 1 ? ' document' : ' documents') + ' to write' + (dels ? ', ' + dels + ' to delete' : '') + (bytes ? ', with ' + ciMb(bytes) + ' of papers' : '') + '.'
     : 'Firestore already matches this package. Nothing to import.';
 }
 
 function ciImport() {
   var plan = ciState.plan;
   if (!plan || !plan.ops.length || ciState.busy) return;
-  var dels = plan.ops.filter(function (o) { return o.type === 'delete'; }).length;
-  if (dels && !window.confirm('This deletes ' + dels + (dels === 1 ? ' lesson or question that is' : ' lessons or questions that are') + ' no longer in the package. Progress is kept. Import?')) return;
+  var dels = plan.ops.filter(function (o) { return o.type === 'delete' && !o.chunk && !/\/papers\//.test(o.path); }).length;
+  var paperDels = plan.modules.reduce(function (a, m) { return a + m.papers.removed.length; }, 0);
+  var what = [];
+  if (dels) what.push(dels + (dels === 1 ? ' lesson or question' : ' lessons or questions'));
+  if (paperDels) what.push(paperDels + (paperDels === 1 ? ' paper' : ' papers'));
+  if (what.length && !window.confirm('This deletes ' + what.join(' and ') + ' no longer in the package. Progress and paper notes are kept. Import?')) return;
   ciState.busy = true;
   var btn = document.getElementById('ci-import'), note = document.getElementById('ci-import-note');
   btn.disabled = true; btn.textContent = 'Importing…';
   var db = ciDb(), FV = esLabs.firebase.firestore.FieldValue;
   var groups = CourseImport.batches(plan.ops, 400), done = 0;
+  var Blob = esLabs.firebase.firestore.Blob;
   var chain = Promise.resolve();
   groups.forEach(function (ops) {
     chain = chain.then(function () {
@@ -153,7 +179,7 @@ function ciImport() {
       ops.forEach(function (op) {
         var ref = db.doc(op.path);
         if (op.type === 'delete') batch.delete(ref);
-        else batch.set(ref, Object.assign({}, op.data, { importedAt: FV.serverTimestamp() }));
+        else batch.set(ref, Object.assign({}, op.data, op.bytes ? { data: Blob.fromUint8Array(op.bytes) } : {}, { importedAt: FV.serverTimestamp() }));
       });
       return batch.commit().then(function () { done += ops.length; note.textContent = done + ' of ' + plan.ops.length + ' written…'; });
     });
@@ -179,16 +205,24 @@ function ciLoadHeld() {
   ciDb().collection('courses').get().then(function (snap) {
     if (snap.empty) { host.innerHTML = '<p class="esl-empty">No course imported yet.</p>'; return; }
     return Promise.all(snap.docs.map(function (c) {
-      return c.ref.collection('modules').get().then(function (ms) { return { course: c, modules: ms.docs }; });
+      return c.ref.collection('modules').get().then(function (ms) {
+        return Promise.all(ms.docs.map(function (m) { return m.ref.collection('papers').get(); })).then(function (ps) {
+          var papers = {};
+          ms.docs.forEach(function (m, i) { papers[m.id] = ps[i].docs.map(function (d) { return d.data(); }); });
+          return { course: c, modules: ms.docs, papers: papers };
+        });
+      });
     })).then(function (list) {
       host.innerHTML = list.map(function (it) {
         var c = it.course.data();
-        var mods = it.modules.map(function (m) { return m.data(); }).sort(function (a, b) { return a.number - b.number; });
+        var mods = it.modules.map(function (m) { var d = m.data(); d._papers = it.papers[m.id] || []; return d; }).sort(function (a, b) { return a.number - b.number; });
         return '<div class="esl-table-wrap" style="margin-bottom:14px"><table class="esl-table ci-table ci-held"><thead><tr><th scope="col">' + ciEsc(c.title) +
-          ' <span class="ci-ids">' + ciEsc(it.course.id) + ' · ' + ciEsc(c.contentVersion) + '</span></th><th scope="col">Status</th><th scope="col">Content version</th><th scope="col">Imported</th></tr></thead><tbody>' +
+          ' <span class="ci-ids">' + ciEsc(it.course.id) + ' · ' + ciEsc(c.contentVersion) + '</span></th><th scope="col">Status</th><th scope="col">Content version</th><th scope="col">Papers</th><th scope="col">Imported</th></tr></thead><tbody>' +
           (mods.length ? mods.map(function (m) {
-            return '<tr><td>Module ' + ciEsc(m.number) + ': ' + ciEsc(m.title) + '</td><td>' + ciEsc(m.status) + '</td><td class="ci-ids">' + ciEsc(m.contentVersion) + '</td><td>' + ciEsc(ciFmtTime(m.importedAt)) + '</td></tr>';
-          }).join('') : '<tr><td colspan="4" class="esl-small">No modules imported.</td></tr>') +
+            return '<tr><td>Module ' + ciEsc(m.number) + ': ' + ciEsc(m.title) + '</td><td>' + ciEsc(m.status) + '</td><td class="ci-ids">' + ciEsc(m.contentVersion) + '</td>' +
+              '<td>' + m._papers.length + (m._papers.length ? ' <span class="ci-ids">(' + ciEsc(ciMb(m._papers.reduce(function (a, p) { return a + (p.size || 0); }, 0))) + ')</span>' : '') + '</td>' +
+              '<td>' + ciEsc(ciFmtTime(m.importedAt)) + '</td></tr>';
+          }).join('') : '<tr><td colspan="5" class="esl-small">No modules imported.</td></tr>') +
           '</tbody></table></div>';
       }).join('');
     });

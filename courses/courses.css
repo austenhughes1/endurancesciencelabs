@@ -140,3 +140,13 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-check input { margin-top:4px }
 .crs-parts-table td { vertical-align:middle }
 #crs-result { margin-top:4px }
+
+/* Paper view */
+.crs-paper-title { font-size:clamp(18px, 2.2vw, 21px); line-height:1.4 }
+.crs-paper-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:0 0 12px }
+.crs-paper-acts { display:inline-flex; flex-wrap:wrap; gap:8px }
+.crs-paper-acts[hidden] { display:none }
+.crs-paper { min-height:120px }
+.crs-paper-frame { display:block; width:100%; height:calc(100vh - 200px); min-height:520px; border:1px solid var(--border); border-radius:var(--r-lg); background:#fff }
+.crs-paper-note { margin:10px 0 0 }
+.crs-paper-open { margin-right:2px }

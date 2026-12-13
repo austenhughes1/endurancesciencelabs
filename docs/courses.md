@@ -19,6 +19,7 @@ Module 4 in the app and two other people have completed Module 1.
 | `#/{course}/{module}/{lesson}` | Lesson body, its widget, its sources, previous and next, mark complete. |
 | `#/{course}/{module}/test/{test}` | Take a test. |
 | `#/{course}/{module}/attempt/{id}` | A submitted attempt: verdicts, solutions, self-marking. |
+| `#/{course}/{module}/paper/{reading}` | The admin's stored copy of a reading, in the page (see Papers). |
 | `/admin/courses/` | Course import. |
 
 Both pages gate with `requireAdmin` and read nothing until the admin is signed
@@ -27,14 +28,15 @@ an act-as session never moves progress onto an athlete. Links to both pages sit
 in the account page's Admin tools list.
 
 A module the course lists as `planned` shows its title and done-when, locked.
-A listed module that has not been imported says so. Lesson ids `test` and
-`attempt` are reserved by the routes; the validator refuses them.
+A listed module that has not been imported says so. Lesson ids `test`,
+`attempt` and `paper` are reserved by the routes; the validator refuses them.
 
 ## Content package
 
 `courses-content/` at the repo root, in `.gitignore`. Its README describes the
 layout: `{course}/course.json`, `{course}/module-NN/module.json`,
-`questions.json`, `lessons/*.md`. The fields are those of the build brief
+`questions.json`, `lessons/*.md`, and `module-NN/papers/{readingId}.pdf` (see
+Papers). The fields are those of the build brief
 (12 Dec 2026), checked by `courses/lib/course-validate.js`:
 
 - every error names the file and the field (`module-00/questions.json:
@@ -51,13 +53,17 @@ layout: `{course}/course.json`, `{course}/module-NN/module.json`,
   a `javascript:` link once other accounts read it;
 - a list directly inside a list is refused (Firestore cannot store it);
 - a lesson file over 900 KB is refused (Firestore's 1 MiB document limit);
-- an unknown widget id is allowed (it renders as "not available yet").
+- an unknown widget id is allowed (it renders as "not available yet");
+- a paper must be named after a reading of its module, in lower case, start
+  with `%PDF-`, and be at most 40 MB; a PDF in a `papers/` folder outside a
+  module is a warning and is ignored.
 
 ## Import
 
 The admin chooses a course folder (or one module folder; the course must then
 already be in Firestore and list it). The page reads every `.json` and `.md`
-file, builds the package (`courses/lib/course-import.js`), validates it, reads
+file, and every PDF in a `papers/` folder as bytes with its SHA-256, builds the
+package (`courses/lib/course-import.js`), validates it, reads
 what Firestore holds and shows a table of what would change. Import writes
 only documents whose content differs (key order and `importedAt` ignored), so
 importing the same package twice writes nothing and an edited lesson rewrites
@@ -76,6 +82,8 @@ courses/{course}/modules/{module}                module.json (lesson entries wit
                                                  + numericDefaults from questions.json + importedAt
 courses/{course}/modules/{module}/lessons/{id}   { title, order, minutes, sources, widget, bodyMd, importedAt }
 courses/{course}/modules/{module}/questions/{id} the question as authored + order + importedAt
+courses/{course}/modules/{module}/papers/{reading}             { readingId, fileName, contentType, size, sha256, chunks, importedAt }
+courses/{course}/modules/{module}/papers/{reading}/chunks/{id} { i, of, sha256, data: Bytes (at most 750,000), importedAt }
 users/{uid}/courseState/{course}                 { lessonsDone, readingsDone, memos, parkingLot, moduleStatus, updatedAt }
 users/{uid}/coursePaperNotes/{course__module__reading}  { courseId, moduleId, readingId, fields: {templateId: text}, updatedAt }
 users/{uid}/courseAttempts/{auto}                one test attempt (below)
@@ -92,6 +100,44 @@ Rules (`firestore.rules.txt`): `courses/**` read and write for `isAdmin()`
 only; the three user subcollections for `isAdmin() && request.auth.uid ==
 userId`. Tested in the emulator (project `demo-courses`): admin allowed; any
 other account, signed out, and the admin on another user's progress denied.
+
+## Papers
+
+The owner has copies of the papers the readings cite, paywalled ones
+included. The course links to the publisher by DOI and shows the owner's own
+copy inside the page; it never links to where a copy came from. A paper goes
+in `module-NN/papers/{readingId}.pdf` in the content folder (git-ignored, like
+the rest of the content).
+
+- **Stored in Firestore, in chunks.** A paper doc holds the facts; its bytes
+  sit in `chunks/` docs of at most 750,000 bytes (Firestore's limit is 1 MiB a
+  document). Firestore was chosen over Cloud Storage because `courses/**` is
+  already admin-only there, so no new rules or bucket were needed, and nothing
+  makes a shareable download URL.
+- **Written only when it changed.** The plan compares the paper doc, SHA-256
+  included. A chunk's id starts with the first 16 hex digits of the file's
+  SHA-256, so a new copy is written beside the old one: its chunks first, then
+  the paper doc, then the old chunks are deleted. An import cut off midway
+  leaves the old copy readable, and importing again finishes. Batches carry at
+  most 4,000,000 bytes (the browser sends bytes as base64, and a request is
+  limited to 10 MiB).
+- **Kept or removed.** A module folder with no `papers/` keeps the papers
+  stored, except one whose reading is gone, which is deleted. A folder with
+  papers replaces the module's set whole: a stored paper not in it is deleted.
+- **Shown in the page.** The module's readings show "Open paper" with its size
+  when a copy is stored, and a lesson's sources link to it. The paper view
+  reads the chunks, checks the size and SHA-256, and shows the PDF from an
+  object URL in an iframe, with "Open in a new tab" and "Download" (that URL
+  is revoked on leaving). A damaged or partial copy says so and asks for a
+  fresh import. Some phone browsers do not show a PDF in a page; the view says
+  to open it in a new tab.
+- **Never public.** Papers are licensed to the owner. They are read only by
+  the admin account, never committed, and **must not be served to any other
+  account** if courses open to others: that means a rule that keeps
+  `papers/**` admin-only while lessons open, not just leaving it as it is.
+
+The content README in the zip says the app should never host papers; that was
+written before this decision and is the owner's file to update.
 
 **Questions are stored with their answers and solutions**, readable because
 only the admin can read courses. Before courses open to any other account,
@@ -153,4 +199,5 @@ other id shows "not available yet".
 
 `courses/stride-model.test.js`, `course-math.test.js`, `course-grade.test.js`,
 `course-validate.test.js`, `course-import.test.js`, against the made-up course
-in `courses/test-fixture/` (never real content).
+in `courses/test-fixture/` (never real content). Papers in the tests are
+made-up bytes (`load.js` `paper()`), never a real paper.
