@@ -24,3 +24,6 @@ images/back_wrong_angle.png
 images/front_view_wrong_angle.png
 images/side_view_wrong_angle_1.png
 images/side_view_wrong_angle_2.png
+
+# Course content package (private; reaches the site only through /admin/courses/ import)
+courses-content/
