@@ -12,7 +12,7 @@ package (`courses-content/`) is private and never committed.
 - [x] (b) pure libraries + suites: validator, grading, stride model, maths protection, import plan (courses/lib/, courses/*.test.js, made-up fixture in courses/test-fixture/)
 - [x] (c) Firestore rules for courses/* and users/{uid}/course* (emulator, project demo-courses: 23 checks, admin yes; other account, signed out and admin-on-another-user no; existing user-doc read and catch-all unchanged)
 - [x] (d) /admin/courses/ import page (browser check pending, see g)
-- [ ] (e) /courses/ shell: course, module, lesson, test views; widgets
+- [x] (e) /courses/ shell: course, module, lesson, test views; widgets (browser check pending, see g)
 - [ ] (f) docs/courses.md, AGENTS.md, account page link, npm test green
 - [ ] (g) local checks: validator and real render libraries over the real package; browser check
 - [ ] report

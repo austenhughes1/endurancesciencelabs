@@ -1,0 +1,142 @@
+/* ════════════════════════════════════════════════════════════════
+   courses/courses.css: the Courses section (docs/courses.md).
+   Tokens and esl-* classes come from shared/site.css; this file only
+   lays out what is particular to courses. Both themes via the tokens.
+   ════════════════════════════════════════════════════════════════ */
+body { min-height:100vh; margin:0 }
+#crs-app { display:none }
+#crs-app.show { display:block }
+.crs-wrap { max-width:var(--w-form) }
+.crs-view h1:focus { outline:none }
+
+.crs-label { font:700 11px/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted2) }
+.crs-lead { margin-bottom:16px; font:400 15px/1.65 var(--ui); color:var(--text) }
+.crs-badges { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin:10px 0 0 }
+.crs-author { margin-top:12px }
+.crs-subhead { margin:18px 0 8px }
+.crs-card-title { margin:0 0 8px }
+.crs-list { margin:0; padding-left:18px; font:400 14px/1.6 var(--ui) }
+.crs-list li + li { margin-top:6px }
+.crs-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin-top:12px }
+.crs-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:18px 0 0 }
+.crs-save-row { display:flex; justify-content:space-between; gap:12px; margin:6px 0 0 }
+.crs-cards { display:grid; gap:12px }
+.crs-card-link { display:block; color:inherit; text-decoration:none }
+.crs-card-link:hover { border-color:var(--accent-line) }
+.crs-empty .esl-empty { margin-top:0 }
+
+/* Module list (course page) */
+.crs-modlist { list-style:none; margin:0; padding:0; background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg) }
+.crs-mod { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 20px; padding:14px 16px; border-bottom:1px solid var(--border) }
+.crs-mod:last-child { border-bottom:0 }
+.crs-mod-main { flex:1 1 360px; min-width:0 }
+.crs-mod-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex:0 0 auto; text-align:right }
+.crs-modtitle { font:700 15px/1.4 var(--ui); color:var(--text); text-decoration:none }
+a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
+.crs-mod--locked .crs-modtitle { color:var(--muted2) }
+.crs-done-when { margin:6px 0 0; font:400 13px/1.5 var(--ui); color:var(--muted2) }
+.crs-prog { font:400 12px/1.4 var(--mono); color:var(--muted2) }
+.crs-bar { display:block; width:140px; height:4px; background:var(--panel2); border-radius:var(--r-pill); overflow:hidden }
+.crs-bar span { display:block; height:100%; background:var(--cyan) }
+@media (max-width:600px) { .crs-mod-side { align-items:flex-start; text-align:left } }
+
+/* Parking lot */
+.crs-lot { list-style:none; margin:0 0 12px; padding:0 }
+.crs-lot-item { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 0; border-bottom:1px solid var(--border); font:400 14px/1.5 var(--ui) }
+.crs-lot-item label { flex:1 1 240px; min-width:0; cursor:pointer }
+.crs-lot-item.is-done label { color:var(--muted2); text-decoration:line-through }
+.crs-lot-when { white-space:nowrap }
+.crs-lot-form { display:flex; flex-wrap:wrap; gap:8px }
+.crs-lot-form .esl-input:first-of-type { flex:1 1 260px }
+.crs-lot-mod { flex:0 0 140px }
+
+/* Lessons and readings (module page) */
+.crs-lessons, .crs-readings { list-style:none; margin:0; padding:0; background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg) }
+.crs-lesson { display:flex; align-items:center; gap:12px; padding:11px 16px; border-bottom:1px solid var(--border) }
+.crs-lesson:last-child, .crs-reading:last-child { border-bottom:0 }
+.crs-lesson-title { flex:1 1 auto; min-width:0; font:600 14px/1.45 var(--ui); color:var(--text); text-decoration:none }
+.crs-lesson-title:hover { color:var(--accent-ink); text-decoration:underline }
+.crs-lesson.is-done .crs-lesson-title { color:var(--muted2) }
+.crs-num { display:inline-block; min-width:22px; margin-right:6px; font:700 12px/1 var(--mono); color:var(--muted2) }
+.crs-reading { padding:12px 16px; border-bottom:1px solid var(--border) }
+.crs-reading-hd { display:flex; align-items:flex-start; gap:10px }
+.crs-reading-hd input { margin-top:4px }
+.crs-citation { font:600 14px/1.5 var(--ui); color:var(--text); cursor:pointer }
+.crs-reading.is-done .crs-citation { color:var(--muted2) }
+.crs-reading-body { margin-left:26px }
+.crs-readfor { margin:4px 0; font:400 13px/1.55 var(--ui); color:var(--text) }
+.crs-reading-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0 0; font:400 13px/1.5 var(--ui) }
+.crs-notes { margin-top:10px }
+.crs-notes summary { cursor:pointer; font:600 13px/1.5 var(--ui); color:var(--accent-ink) }
+.crs-notes-body { margin-top:10px; display:grid; gap:10px }
+.crs-media { list-style:none; margin:0; padding:0; display:grid; gap:12px }
+.crs-media li { padding:12px 16px; background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg) }
+.crs-media .esl-small { margin:6px 0 0 }
+.crs-memo { width:100%; box-sizing:border-box; margin-top:10px; font:400 14px/1.6 var(--ui) }
+.crs-tests { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px }
+.crs-test-card .crs-prose p { margin:0 0 6px }
+.crs-attempts { margin-top:12px }
+.crs-sources td { vertical-align:top }
+.crs-locked { margin-top:18px }
+
+/* Lesson body: rendered markdown + KaTeX */
+.crs-prose { max-width:var(--w-prose) }
+.crs-body { font:400 15px/1.7 var(--ui); color:var(--text) }
+.crs-body h2 { margin:32px 0 10px; font:700 18px/1.35 var(--ui); letter-spacing:-.2px }
+.crs-body h3 { margin:24px 0 8px; font:700 15px/1.4 var(--ui) }
+.crs-body p, .crs-prose p { margin:0 0 12px }
+.crs-body ul, .crs-body ol { margin:0 0 12px; padding-left:22px }
+.crs-body li + li { margin-top:4px }
+.crs-body a, .crs-prose a { color:var(--accent-ink) }
+.crs-body table, .crs-prose table { width:100%; margin:14px 0 18px; border-collapse:collapse; font:400 13px/1.45 var(--ui); background:var(--panel); border:1px solid var(--border) }
+.crs-body :is(th, td), .crs-prose :is(th, td) { padding:8px 12px; text-align:left; border-bottom:1px solid var(--border); vertical-align:top }
+.crs-body thead th, .crs-prose thead th { font-weight:600; color:var(--muted2); background:var(--panel2) }
+.crs-body code, .crs-prose code { padding:1px 5px; font:400 12.5px/1.6 var(--mono); background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-sm) }
+.crs-body blockquote { margin:0 0 12px; padding:2px 14px; border-left:3px solid var(--border2); color:var(--muted2) }
+.crs-body hr { border:0; border-top:1px solid var(--border); margin:24px 0 }
+.crs-math-block { margin:14px 0; overflow-x:auto; overflow-y:hidden; padding:2px 0 }
+.crs-math--error { font-family:var(--mono); color:var(--bad-ink) }
+.crs-body .katex, .crs-prose .katex { font-size:1.08em }
+.crs-plain { white-space:pre-wrap }
+@media (max-width:600px) { .crs-body table, .crs-prose table { display:block; overflow-x:auto } }
+
+.crs-widget-host { margin:28px 0 }
+.crs-widget { padding:18px 20px; background:var(--panel); border:1px solid var(--accent-line); border-radius:var(--r-lg) }
+.crs-widget--missing { border-color:var(--border) }
+.crs-widget-title { margin:0; font:700 15px/1.4 var(--ui) }
+.crs-widget-sub { margin:4px 0 14px; font:400 13px/1.5 var(--ui); color:var(--muted2) }
+.crs-widget-form { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px }
+.crs-widget-out { margin-top:14px }
+.crs-widget-table { background:var(--panel2); border-radius:var(--r-md) }
+@media (max-width:600px) { .crs-widget-form { grid-template-columns:1fr } }
+
+.crs-lesson-sources { margin-top:28px; padding-top:16px; border-top:1px solid var(--border) }
+.crs-lesson-sources .crs-list { font-size:13px; color:var(--muted2) }
+.crs-lesson-foot { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-top:28px; padding-top:18px; border-top:1px solid var(--border) }
+.crs-pager { display:flex; flex-wrap:wrap; gap:8px }
+
+/* Tests */
+.crs-questions { list-style:none; margin:16px 0 0; padding:0; display:grid; gap:14px }
+.crs-qnum { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px }
+.crs-closed { margin:0 0 6px }
+.crs-parts { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px 14px; margin-top:8px }
+.crs-part-in { display:flex; align-items:center; gap:8px }
+.crs-part-in .esl-input { flex:1 1 auto; min-width:0 }
+.crs-hint { margin:8px 0 0 }
+.crs-options { margin:8px 0 0; padding:0; border:0; display:grid; gap:6px; list-style:none }
+.crs-option { display:flex; align-items:flex-start; flex-wrap:wrap; gap:10px; padding:9px 12px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-md); cursor:pointer; font:400 14px/1.5 var(--ui) }
+.crs-option input { margin-top:4px }
+.crs-options--review .crs-option { cursor:default }
+.crs-option.is-correct { border-color:var(--good-line); background:var(--good-wash) }
+.crs-option.is-wrong { border-color:var(--bad-line); background:var(--bad-wash) }
+.crs-question .esl-textarea { width:100%; box-sizing:border-box }
+.crs-answer, .crs-solution, .crs-rubric, .crs-followup { margin-top:14px }
+.crs-answer-text { white-space:pre-wrap; padding:10px 12px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-md); font:400 14px/1.55 var(--ui) }
+.crs-solution { padding:12px 14px; background:var(--accent-wash); border:1px solid var(--accent-line); border-radius:var(--r-md) }
+.crs-solution .crs-prose { margin-top:6px }
+.crs-rubric { margin-left:0; margin-right:0; padding:0; border:0 }
+.crs-rubric legend { margin-bottom:6px }
+.crs-check { display:flex; align-items:flex-start; gap:10px; padding:5px 0; font:400 14px/1.5 var(--ui); cursor:pointer }
+.crs-check input { margin-top:4px }
+.crs-parts-table td { vertical-align:middle }
+#crs-result { margin-top:4px }

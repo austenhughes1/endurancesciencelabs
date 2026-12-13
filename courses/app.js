@@ -1,0 +1,953 @@
+// ════════════════════════════════════════════════════════════════
+// courses/app.js
+//
+// The Courses section (docs/courses.md): one page, hash-routed.
+//
+//   #/                              course list (straight to the course when there is one)
+//   #/{course}                      course page: how it works, modules, parking lot
+//   #/{course}/{module}             module: lessons, readings, media, build, memo, tests, sources
+//   #/{course}/{module}/{lesson}    lesson
+//   #/{course}/{module}/test/{id}   take a test
+//   #/{course}/{module}/attempt/{id} a submitted attempt: verdicts, solutions, self-marking
+//
+// Admin-only for now. Every read and write uses the real signed-in account
+// (esLabs.realUser), never an act-as stand-in, and nothing is read until the
+// admin is signed in. The rules (firestore.rules.txt) are the control; the
+// gate is UX. Content: courses/{id}/modules/{id}/(lessons|questions). The
+// learner's own: users/{uid}/courseState/{course}, coursePaperNotes,
+// courseAttempts. Progress keyed to an id that no longer exists is ignored.
+// ════════════════════════════════════════════════════════════════
+'use strict';
+
+var C = {
+  uid: null,
+  token: 0,               // render generation: a slow load for an old route never paints
+  courses: null,          // [{ id, data }]
+  course: {},             // id -> data
+  modules: {},            // courseId -> { moduleId: data }
+  state: {},              // courseId -> courseState doc data
+  attempts: {},           // courseId -> [{ id, data }]
+  lessons: {},            // 'c/m/l' -> data
+  questions: {},          // 'c/m' -> [data with id]
+  pending: {}             // save key -> flush()
+};
+
+// ── helpers ───────────────────────────────────────────────────────
+function esc(s) { return esLabs.escapeHtml(s == null ? '' : String(s)); }
+function db() { return esLabs.db; }
+function FV() { return esLabs.firebase.firestore.FieldValue; }
+function userRef() { return db().collection('users').doc(C.uid); }
+function stateRef(cid) { return userRef().collection('courseState').doc(cid); }
+function main() { return document.getElementById('crs-main'); }
+function href() { return '#/' + Array.prototype.slice.call(arguments).map(encodeURIComponent).join('/'); }
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+function isAdmin() { return !!(esLabs.realUser && esLabs.isAdmin()); }
+function fmtDate(v) {
+  var d = v && v.toDate ? v.toDate() : (typeof v === 'number' ? new Date(v) : v instanceof Date ? v : null);
+  if (!d) return '';
+  try { return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  catch (e) { return ''; }
+}
+function libs() { return { marked: window.marked, DOMPurify: window.DOMPurify }; }
+function md(text, inline) {
+  if (!window.marked || !window.DOMPurify) {
+    return inline ? esc(text) : '<p class="crs-plain">' + esc(text).replace(/\n/g, '<br>') + '</p>';
+  }
+  return CourseMath.renderMarkdown(text, libs(), { inline: !!inline });
+}
+function typeset(el) {
+  if (!el) return;
+  if (window.katex) CourseMath.typeset(el, window.katex);
+  else {
+    el.querySelectorAll('a[href]').forEach(function (a) { if ((a.getAttribute('href') || '').charAt(0) !== '#') { a.target = '_blank'; a.rel = 'noopener noreferrer'; } });
+  }
+}
+function extLink(url, text) {
+  return '<a class="esl-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(text) + '</a>';
+}
+function loading(msg) {
+  return '<div class="esl-loading" role="status"><span class="esl-spin" aria-hidden="true"></span>' + esc(msg || 'Loading…') + '</div>';
+}
+function errorBox(msg, e) {
+  return '<div class="esl-callout esl-callout--bad" role="alert"><p class="esl-callout-title">' + esc(msg) + '</p>' + esc(e && e.message ? e.message : '') + '</div>';
+}
+function back(link, label) { return '<a class="esl-back" href="' + link + '">&larr; ' + esc(label) + '</a>'; }
+function setTitle(t) { document.title = (t ? t + ' — ' : '') + 'Courses — Endurance Science Labs'; }
+
+// ── saving (debounced, flushed on navigation) ─────────────────────
+function saveLater(key, fn, statusEl, delay) {
+  var entry = C.pending[key];
+  if (entry) clearTimeout(entry.timer);
+  if (statusEl) statusEl.textContent = 'Unsaved changes';
+  var flush = function () {
+    if (C.pending[key] !== entry2) return Promise.resolve();
+    clearTimeout(entry2.timer);
+    delete C.pending[key];
+    if (statusEl) statusEl.textContent = 'Saving…';
+    return Promise.resolve().then(fn).then(function () {
+      if (statusEl) statusEl.textContent = 'Saved';
+    }).catch(function (e) {
+      if (statusEl) statusEl.textContent = 'Could not save';
+      esLabs.toast('Could not save: ' + (e && e.message), { err: true });
+    });
+  };
+  var entry2 = { flush: flush, timer: setTimeout(function () { flush(); }, delay || 900) };
+  C.pending[key] = entry2;
+}
+function flushAll() {
+  return Promise.all(Object.keys(C.pending).map(function (k) { return C.pending[k].flush(); }));
+}
+window.addEventListener('beforeunload', function (e) {
+  if (Object.keys(C.pending).length) { flushAll(); e.preventDefault(); e.returnValue = ''; }
+});
+
+// ── data ──────────────────────────────────────────────────────────
+function loadCourses() {
+  if (C.courses) return Promise.resolve(C.courses);
+  return db().collection('courses').get().then(function (snap) {
+    C.courses = snap.docs.map(function (d) { C.course[d.id] = d.data(); return { id: d.id, data: d.data() }; });
+    return C.courses;
+  });
+}
+// Course doc, its module docs and the learner's state, cached.
+function loadCourse(cid) {
+  if (C.course[cid] && C.modules[cid] && C.state[cid]) return Promise.resolve();
+  var cref = db().collection('courses').doc(cid);
+  return Promise.all([cref.get(), cref.collection('modules').get(), stateRef(cid).get()]).then(function (r) {
+    if (!r[0].exists) { C.course[cid] = null; return; }
+    C.course[cid] = r[0].data();
+    var mods = {};
+    r[1].forEach(function (d) { mods[d.id] = d.data(); });
+    C.modules[cid] = mods;
+    C.state[cid] = r[2].exists ? r[2].data() : {};
+  });
+}
+function loadAttempts(cid, force) {
+  if (C.attempts[cid] && !force) return Promise.resolve(C.attempts[cid]);
+  return userRef().collection('courseAttempts').where('courseId', '==', cid).get().then(function (snap) {
+    C.attempts[cid] = snap.docs.map(function (d) { return { id: d.id, data: d.data() }; }).sort(function (a, b) {
+      return tsMs(b.data.submittedAt || b.data.startedAt) - tsMs(a.data.submittedAt || a.data.startedAt);
+    });
+    return C.attempts[cid];
+  });
+}
+function tsMs(t) { return t && t.toMillis ? t.toMillis() : (typeof t === 'number' ? t : 0); }
+function loadLesson(cid, mid, lid) {
+  var k = cid + '/' + mid + '/' + lid;
+  if (C.lessons[k]) return Promise.resolve(C.lessons[k]);
+  return db().doc('courses/' + cid + '/modules/' + mid + '/lessons/' + lid).get().then(function (d) {
+    C.lessons[k] = d.exists ? d.data() : null;
+    return C.lessons[k];
+  });
+}
+function loadQuestions(cid, mid) {
+  var k = cid + '/' + mid;
+  if (C.questions[k]) return Promise.resolve(C.questions[k]);
+  return db().collection('courses/' + cid + '/modules/' + mid + '/questions').get().then(function (snap) {
+    C.questions[k] = snap.docs.map(function (d) { var q = d.data(); q.id = d.id; return q; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    return C.questions[k];
+  });
+}
+// Merge-write the learner's course state and mirror it locally.
+function writeState(cid, patch, local) {
+  var st = C.state[cid] = C.state[cid] || {};
+  if (local) local(st);
+  patch.updatedAt = FV().serverTimestamp();
+  return stateRef(cid).set(patch, { merge: true });
+}
+function stateMap(cid, field) { var st = C.state[cid] || {}; return st[field] || {}; }
+
+// Progress for a module from the state, counting only ids that still exist.
+function moduleProgress(cid, mod) {
+  var lessonsDone = stateMap(cid, 'lessonsDone'), readingsDone = stateMap(cid, 'readingsDone');
+  var lessons = mod.lessons || [], core = (mod.readings || []).filter(function (r) { return r.role === 'core'; });
+  return {
+    lessonsDone: lessons.filter(function (l) { return lessonsDone[mod.id + '/' + l.id]; }).length,
+    lessons: lessons.length,
+    coreDone: core.filter(function (r) { return readingsDone[mod.id + '/' + r.id]; }).length,
+    core: core.length
+  };
+}
+function moduleStatusOf(cid, mid) {
+  var s = stateMap(cid, 'moduleStatus')[mid];
+  return s ? (typeof s === 'string' ? s : s.status) : null;
+}
+function statusBadge(status) {
+  return status === 'ready' ? '<span class="esl-badge esl-badge--good">Ready</span>'
+    : status === 'draft' ? '<span class="esl-badge esl-badge--warn">Draft</span>'
+    : '<span class="esl-badge">Planned</span>';
+}
+function learnerBadge(s) {
+  return s === 'passed' ? '<span class="esl-badge esl-badge--good">Passed</span>'
+    : s === 'skipped' ? '<span class="esl-badge esl-badge--accent">Skipped by test</span>' : '';
+}
+
+// ── router ────────────────────────────────────────────────────────
+function parts() {
+  return (location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(function (s) {
+    try { return decodeURIComponent(s); } catch (e) { return s; }
+  });
+}
+function route() {
+  if (!isAdmin()) return;
+  flushAll();
+  var p = parts(), token = ++C.token;
+  var view = !p.length ? viewList
+    : p.length === 1 ? viewCourse
+    : p.length === 2 ? viewModule
+    : p[2] === 'test' && p[3] ? viewTest
+    : p[2] === 'attempt' && p[3] ? viewAttempt
+    : p.length === 3 ? viewLesson : viewNotFound;
+  main().setAttribute('aria-busy', 'true');
+  main().innerHTML = loading();
+  Promise.resolve().then(function () { return view(p, token); }).catch(function (e) {
+    if (token === C.token) main().innerHTML = errorBox('Could not load this page.', e);
+    console.error(e);
+  }).then(function () {
+    if (token === C.token) main().removeAttribute('aria-busy');
+  });
+}
+// Each view paints into a fresh child, so its listeners go away with it.
+function paint(token, html, after) {
+  if (token !== C.token) return false;
+  var host = main();
+  host.innerHTML = '<div class="crs-view">' + html + '</div>';
+  var el = host.firstChild;
+  typeset(el);
+  if (after) after(el);
+  window.scrollTo(0, 0);
+  var h = el.querySelector('h1');
+  if (h) { h.setAttribute('tabindex', '-1'); try { h.focus({ preventScroll: true }); } catch (e) {} }
+  return true;
+}
+function viewNotFound(p, token) {
+  setTitle('Not found');
+  paint(token, back('#/', 'Courses') + '<h1 class="esl-h1">Not found</h1><p class="esl-sub">Nothing lives at this address.</p>');
+}
+
+// ── course list ───────────────────────────────────────────────────
+function viewList(p, token) {
+  return loadCourses().then(function (list) {
+    if (token !== C.token) return;
+    if (list.length === 1) { location.replace(href(list[0].id)); return; }
+    setTitle('');
+    if (!list.length) {
+      return paint(token, '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Courses</span><h1 class="esl-h1">Courses</h1></header>' +
+        '<div class="esl-card crs-empty"><p class="esl-empty">No course has been imported yet.</p><p class="esl-small">Open <a class="esl-link" href="/admin/courses/">Course import</a>, choose a course folder (for example <span class="esl-code">courses-content/running-mechanics</span>) and import it.</p></div>');
+    }
+    paint(token, '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Courses</span><h1 class="esl-h1">Courses</h1></header>' +
+      '<div class="crs-cards">' + list.map(function (c) {
+        return '<a class="esl-card crs-card-link" href="' + href(c.id) + '"><h2 class="esl-h3">' + esc(c.data.title) + '</h2><p class="esl-small">' + esc(c.data.subtitle || '') + '</p></a>';
+      }).join('') + '</div>');
+  });
+}
+
+// ── course page ───────────────────────────────────────────────────
+function viewCourse(p, token) {
+  var cid = p[0];
+  return loadCourse(cid).then(function () {
+    var course = C.course[cid];
+    if (!course) return paint(token, back('#/', 'Courses') + '<h1 class="esl-h1">Course not found</h1><p class="esl-sub">No course "' + esc(cid) + '" has been imported. Use <a class="esl-link" href="/admin/courses/">Course import</a>.</p>');
+    setTitle(course.title);
+    var mods = C.modules[cid] || {};
+    var html = '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Course</span><h1 class="esl-h1">' + esc(course.title) + '</h1>' +
+      (course.subtitle ? '<p class="esl-sub">' + esc(course.subtitle) + '</p>' : '') + '</header>' +
+      '<div class="crs-prose crs-lead">' + md(course.summary || '') + '</div>';
+
+    html += '<section class="esl-sec" aria-labelledby="crs-modules-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-modules-t">Modules</h2></div></div><ol class="crs-modlist">' +
+      (course.modules || []).slice().sort(function (a, b) { return a.number - b.number; }).map(function (entry) {
+        var mod = mods[entry.id];
+        var locked = entry.status === 'planned';
+        var title = 'Module ' + esc(entry.number) + ' · ' + esc(entry.title);
+        var meta = [];
+        if (entry.weeks) meta.push(esc(entry.weeks) + (/week/i.test(entry.weeks) ? '' : ' weeks'));
+        var prog = '';
+        if (!locked && mod) {
+          var pr = moduleProgress(cid, mod);
+          prog = '<span class="crs-prog">' + pr.lessonsDone + ' / ' + pr.lessons + ' lessons' + (pr.core ? ' · ' + pr.coreDone + ' / ' + pr.core + ' core readings' : '') + '</span>' +
+            '<span class="crs-bar" aria-hidden="true"><span style="width:' + (pr.lessons ? Math.round(100 * pr.lessonsDone / pr.lessons) : 0) + '%"></span></span>';
+        } else if (!locked) {
+          prog = '<span class="esl-small">Not imported yet</span>';
+        }
+        var head = locked || !mod ? '<span class="crs-modtitle">' + title + '</span>' : '<a class="crs-modtitle" href="' + href(cid, entry.id) + '">' + title + '</a>';
+        return '<li class="crs-mod' + (locked ? ' crs-mod--locked' : '') + '">' +
+          '<div class="crs-mod-main">' + head + ' ' + (locked ? '<span class="esl-badge">&#128274; Planned</span>' : statusBadge(entry.status)) + ' ' + learnerBadge(moduleStatusOf(cid, entry.id)) +
+            '<p class="crs-done-when"><span class="crs-label">Done when</span> ' + esc(entry.doneWhen) + '</p></div>' +
+          '<div class="crs-mod-side">' + (meta.length ? '<span class="esl-small">' + meta.join(' · ') + '</span>' : '') + prog + '</div></li>';
+      }).join('') + '</ol></section>';
+
+    if ((course.weeklyRhythm || []).length || (course.guardRails || []).length) {
+      html += '<section class="esl-sec" aria-labelledby="crs-how-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-how-t">How the course works</h2></div></div>';
+      if ((course.weeklyRhythm || []).length) html += '<div class="esl-card"><h3 class="esl-h3 crs-card-title">Each week</h3><ul class="crs-list">' + course.weeklyRhythm.map(function (r) { return '<li>' + md(r, true) + '</li>'; }).join('') + '</ul></div>';
+      if ((course.guardRails || []).length) html += '<div class="crs-tiles">' + course.guardRails.map(function (g) {
+        return '<div class="esl-tile"><h3 class="esl-h3 crs-card-title">' + esc(g.title) + '</h3><p class="esl-small">' + md(g.text, true) + '</p></div>';
+      }).join('') + '</div>';
+      html += '</section>';
+    }
+
+    html += '<section class="esl-sec" aria-labelledby="crs-lot-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-lot-t">Parking lot</h2>' +
+      '<p class="esl-sec-sub">Side questions that would take more than two sessions. Park them here and keep going.</p></div></div>' +
+      '<div class="esl-card"><ul class="crs-lot" id="crs-lot"></ul>' +
+      '<form class="crs-lot-form" id="crs-lot-form"><label class="esl-sr-only" for="crs-lot-text">New parking-lot question</label>' +
+      '<input class="esl-input" id="crs-lot-text" maxlength="500" placeholder="A side question to come back to" autocomplete="off">' +
+      '<label class="esl-sr-only" for="crs-lot-mod">Module</label><select class="esl-input crs-lot-mod" id="crs-lot-mod"><option value="">No module</option>' +
+      (course.modules || []).map(function (m) { return '<option value="' + esc(m.id) + '">Module ' + esc(m.number) + '</option>'; }).join('') +
+      '</select><button class="esl-btn" type="submit">Add</button></form></div></section>';
+
+    paint(token, html, function () { wireParkingLot(cid); });
+  });
+}
+
+function wireParkingLot(cid) {
+  var list = document.getElementById('crs-lot');
+  var course = C.course[cid];
+  function numberOf(mid) { var m = (course.modules || []).filter(function (x) { return x.id === mid; })[0]; return m ? 'Module ' + m.number : ''; }
+  function items() { return ((C.state[cid] || {}).parkingLot || []).slice(); }
+  function draw() {
+    var all = items();
+    if (!all.length) { list.innerHTML = '<li class="esl-small crs-lot-empty">Nothing parked.</li>'; return; }
+    all.sort(function (a, b) { return (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.createdAt || 0) - (b.createdAt || 0); });
+    list.innerHTML = all.map(function (it) {
+      var id = 'crs-lot-' + esc(it.id);
+      return '<li class="crs-lot-item' + (it.done ? ' is-done' : '') + '"><input type="checkbox" id="' + id + '" data-lot-done="' + esc(it.id) + '"' + (it.done ? ' checked' : '') + '>' +
+        '<label for="' + id + '">' + esc(it.text) + '</label>' + (it.moduleId ? '<span class="esl-badge">' + esc(numberOf(it.moduleId)) + '</span>' : '') +
+        '<span class="esl-small crs-lot-when">' + esc(fmtDate(it.createdAt)) + '</span>' +
+        '<button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" data-lot-del="' + esc(it.id) + '" aria-label="Remove: ' + esc(it.text) + '">Remove</button></li>';
+    }).join('');
+  }
+  function save(next, msg) {
+    var prev = items();
+    C.state[cid].parkingLot = next;
+    draw();
+    return writeState(cid, { parkingLot: next }).then(function () { if (msg) esLabs.toast(msg); }).catch(function (e) {
+      C.state[cid].parkingLot = prev; draw();
+      esLabs.toast('Could not save the parking lot: ' + (e && e.message), { err: true });
+    });
+  }
+  draw();
+  document.getElementById('crs-lot-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var input = document.getElementById('crs-lot-text'), text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    var item = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, moduleId: document.getElementById('crs-lot-mod').value || null, createdAt: Date.now(), done: false };
+    input.value = '';
+    save(items().concat([item]), 'Parked.');
+  });
+  list.addEventListener('change', function (e) {
+    var id = e.target.getAttribute('data-lot-done');
+    if (!id) return;
+    save(items().map(function (it) { return it.id === id ? Object.assign({}, it, { done: e.target.checked }) : it; }));
+  });
+  list.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-lot-del]');
+    if (!b) return;
+    var id = b.getAttribute('data-lot-del');
+    save(items().filter(function (it) { return it.id !== id; }), 'Removed.');
+  });
+}
+
+// ── module page ───────────────────────────────────────────────────
+function courseEntry(cid, mid) {
+  var c = C.course[cid];
+  return c ? (c.modules || []).filter(function (m) { return m.id === mid; })[0] || null : null;
+}
+function lockedHtml(cid, entry, why) {
+  return back(href(cid), C.course[cid].title) +
+    '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(entry.number) + '</span><h1 class="esl-h1">' + esc(entry.title) + '</h1></header>' +
+    '<div class="esl-callout" role="note"><p class="esl-callout-title">Done when</p>' + esc(entry.doneWhen) + '</div>' +
+    '<p class="esl-empty crs-locked">' + why + '</p>';
+}
+function moduleGuard(cid, mid, token) {
+  var course = C.course[cid];
+  if (!course) { paint(token, back('#/', 'Courses') + '<h1 class="esl-h1">Course not found</h1>'); return null; }
+  var entry = courseEntry(cid, mid);
+  var mod = (C.modules[cid] || {})[mid];
+  if (!entry) { paint(token, back(href(cid), course.title) + '<h1 class="esl-h1">Module not found</h1>'); return null; }
+  if (entry.status === 'planned') { setTitle(entry.title); paint(token, lockedHtml(cid, entry, '&#128274; This module is planned. Its content is not written yet.')); return null; }
+  if (!mod) { setTitle(entry.title); paint(token, lockedHtml(cid, entry, 'This module is not imported yet. Use <a class="esl-link" href="/admin/courses/">Course import</a>.')); return null; }
+  return { course: course, entry: entry, mod: mod };
+}
+
+function viewModule(p, token) {
+  var cid = p[0], mid = p[1];
+  return Promise.all([loadCourse(cid), loadAttempts(cid)]).then(function () {
+    var g = moduleGuard(cid, mid, token);
+    if (!g) return;
+    var mod = g.mod, course = g.course;
+    setTitle('Module ' + mod.number + ': ' + mod.title);
+    var lessonsDone = stateMap(cid, 'lessonsDone'), readingsDone = stateMap(cid, 'readingsDone');
+    var sources = {};
+    (mod.sources || []).forEach(function (s) { sources[s.id] = s; });
+    var pr = moduleProgress(cid, mod);
+
+    var html = back(href(cid), course.title) +
+      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + (mod.weeks ? ' · ' + esc(mod.weeks) + (/week/i.test(mod.weeks) ? '' : ' weeks') : '') + '</span>' +
+      '<h1 class="esl-h1">' + esc(mod.title) + '</h1>' +
+      '<p class="crs-badges">' + statusBadge(g.entry.status) + ' ' + learnerBadge(moduleStatusOf(cid, mid)) + ' <span class="esl-small">' + pr.lessonsDone + ' / ' + pr.lessons + ' lessons done</span>' +
+      ' <span class="esl-small">· content ' + esc(mod.contentVersion) + '</span></p></header>' +
+      '<div class="crs-prose crs-lead">' + md(mod.summary) + '</div>' +
+      '<div class="esl-callout" role="note"><p class="esl-callout-title">Done when</p>' + md(mod.doneWhen, true) + '</div>' +
+      (mod.authorNote ? '<p class="esl-small crs-author">' + md(mod.authorNote, true) + '</p>' : '');
+
+    // Tests near the top: the skip test is the first thing to try.
+    html += testsSection(cid, mod);
+
+    html += section('crs-lessons-t', 'Lessons', '', '<ol class="crs-lessons">' + (mod.lessons || []).map(function (l, i) {
+      var key = mid + '/' + l.id, done = !!lessonsDone[key], id = 'crs-ld-' + esc(l.id);
+      return '<li class="crs-lesson' + (done ? ' is-done' : '') + '"><input type="checkbox" id="' + id + '" data-lesson-done="' + esc(l.id) + '"' + (done ? ' checked' : '') + ' aria-label="Done: ' + esc(l.title) + '">' +
+        '<a class="crs-lesson-title" href="' + href(cid, mid, l.id) + '"><span class="crs-num">' + (i + 1) + '</span>' + esc(l.title) + '</a>' +
+        '<span class="esl-small">' + (l.minutes ? esc(l.minutes) + ' min' : '') + (l.widget ? ' · tool' : '') + '</span></li>';
+    }).join('') + '</ol>');
+
+    var core = (mod.readings || []).filter(function (r) { return r.role === 'core'; }), ext = (mod.readings || []).filter(function (r) { return r.role !== 'core'; });
+    var readingHtml = function (r) {
+      var key = mid + '/' + r.id, done = !!readingsDone[key], id = 'crs-rd-' + esc(r.id), src = sources[r.id] || {};
+      var links = [];
+      if (r.doi) links.push(extLink(CourseMath.doiUrl(r.doi), 'doi.org/' + r.doi));
+      if (r.freeUrl) links.push(extLink(r.freeUrl, 'Free copy'));
+      return '<li class="crs-reading' + (done ? ' is-done' : '') + '"><div class="crs-reading-hd"><input type="checkbox" id="' + id + '" data-reading-done="' + esc(r.id) + '"' + (done ? ' checked' : '') + '>' +
+        '<label for="' + id + '" class="crs-citation"><span class="esl-sr-only">Read: </span>' + esc(r.citation) + '</label></div>' +
+        '<div class="crs-reading-body"><p class="crs-readfor">' + md(r.readFor, true) + '</p><p class="crs-reading-meta">' +
+        (r.access === 'free' ? '<span class="esl-badge esl-badge--good">Free</span>' : '<span class="esl-badge">Paywalled</span>') +
+        (src.howRead === 'not-read' ? ' <span class="esl-badge esl-badge--warn">Assigned; not summarized in the lessons</span>' : '') + ' ' + links.join(' · ') + '</p>' +
+        (r.paperTemplate && (course.paperTemplate || []).length ? '<details class="crs-notes" data-notes="' + esc(r.id) + '"><summary>Paper notes</summary><div class="crs-notes-body">' + loading('Loading notes…') + '</div></details>' : '') +
+        '</div></li>';
+    };
+    html += section('crs-readings-t', 'Readings', 'Read core papers in order; extensions are optional. Tick a paper when you have read it.',
+      (core.length ? '<h3 class="esl-h3 crs-subhead">Core</h3><ol class="crs-readings">' + core.map(readingHtml).join('') + '</ol>' : '') +
+      (ext.length ? '<h3 class="esl-h3 crs-subhead">Extension</h3><ol class="crs-readings">' + ext.map(readingHtml).join('') + '</ol>' : '') +
+      (!core.length && !ext.length ? '<p class="esl-empty">No readings.</p>' : ''));
+
+    if ((mod.media || []).length) {
+      html += section('crs-media-t', 'Lectures, podcasts and books', 'Links open the source in a new tab.', '<ul class="crs-media">' + mod.media.map(function (m) {
+        return '<li><span class="esl-badge">' + esc(m.kind) + '</span> ' + extLink(m.url, m.title) + '<p class="esl-small">' + md(m.use, true) + '</p></li>';
+      }).join('') + '</ul>');
+    }
+
+    if (mod.build) {
+      var bl = mod.build.lessonId ? (mod.lessons || []).filter(function (l) { return l.id === mod.build.lessonId; })[0] : null;
+      html += section('crs-build-t', 'Build: ' + mod.build.title, '', '<div class="esl-card"><div class="crs-prose">' + md(mod.build.task) + '</div>' +
+        (bl ? '<p><a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid, bl.id) + '">Open the build lesson' + (mod.build.widget && CourseWidgets.known(mod.build.widget) ? ' (with its calculator)' : '') + ' &rarr;</a></p>' : '') + '</div>');
+    }
+
+    if (mod.memoPrompt) {
+      var memo = (stateMap(cid, 'memos')[mid] || {});
+      html += section('crs-memo-t', 'Memo', '', '<div class="esl-card"><div class="crs-prose">' + md(mod.memoPrompt) + '</div>' +
+        '<label class="esl-sr-only" for="crs-memo">Memo for this module</label><textarea class="esl-textarea crs-memo" id="crs-memo" rows="9">' + esc(memo.text || '') + '</textarea>' +
+        '<p class="crs-save-row"><span class="esl-small" id="crs-memo-words"></span><span class="esl-small" id="crs-memo-status" aria-live="polite">' + (memo.updatedAt ? 'Saved ' + esc(fmtDate(memo.updatedAt)) : '') + '</span></p></div>');
+    }
+
+    if ((mod.sources || []).length) {
+      html += section('crs-sources-t', 'Sources', 'How each source behind this module was read.', '<div class="esl-table-wrap"><table class="esl-table crs-sources"><thead><tr><th scope="col">Source</th><th scope="col">DOI</th><th scope="col">How read</th><th scope="col">Copy read</th><th scope="col" class="num">Pages</th><th scope="col">Read on</th></tr></thead><tbody>' +
+        mod.sources.map(function (s) {
+          var reading = (mod.readings || []).filter(function (r) { return r.id === s.id; })[0];
+          var cite = s.citation || (reading && reading.citation) || s.id;
+          return '<tr><td>' + esc(cite) + (s.note ? '<div class="esl-small">' + md(s.note, true) + '</div>' : '') + '</td><td>' + (s.doi ? extLink(CourseMath.doiUrl(s.doi), s.doi) : '') + '</td><td>' + esc(HOW_READ[s.howRead] || s.howRead) +
+            '</td><td>' + esc(s.version || '') + '</td><td class="num">' + esc(s.pages == null ? '' : s.pages) + '</td><td>' + esc(s.readOn || '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>');
+    }
+
+    paint(token, html, function (el) { wireModule(el, cid, mod); });
+  });
+}
+var HOW_READ = { 'pdf-full': 'PDF, in full', fulltext: 'Full text', abstract: 'Abstract only', 'not-read': 'Not read' };
+function section(id, title, sub, body) {
+  return '<section class="esl-sec" aria-labelledby="' + id + '"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="' + id + '">' + esc(title) + '</h2>' +
+    (sub ? '<p class="esl-sec-sub">' + esc(sub) + '</p>' : '') + '</div></div>' + body + '</section>';
+}
+
+function attemptResult(a) {
+  if (a.status === 'marking') return '<span class="esl-badge esl-badge--warn">Marking unfinished</span>';
+  return a.passed ? '<span class="esl-badge esl-badge--good">Passed</span>' : '<span class="esl-badge esl-badge--bad">Not passed</span>';
+}
+function testsSection(cid, mod) {
+  var tests = mod.tests || [];
+  if (!tests.length) return '';
+  var attempts = (C.attempts[cid] || []).filter(function (a) { return a.data.moduleId === mod.id; });
+  var titles = {};
+  tests.forEach(function (t) { titles[t.id] = t.title; });
+  var body = '<div class="crs-tests">' + tests.map(function (t) {
+    var mine = attempts.filter(function (a) { return a.data.testId === t.id; });
+    var best = mine.some(function (a) { return a.data.passed; });
+    return '<div class="esl-card crs-test-card"><h3 class="esl-h3 crs-card-title">' + esc(t.title) + (t.closedBook ? ' <span class="esl-badge">Closed book</span>' : '') + (best ? ' <span class="esl-badge esl-badge--good">Passed</span>' : '') + '</h3>' +
+      '<div class="esl-small crs-prose">' + md(t.intro) + '</div><p class="esl-small"><span class="crs-label">Pass</span> ' + esc(t.passText) + '</p>' +
+      '<a class="esl-btn esl-btn--sm" href="' + href(cid, mod.id, 'test', t.id) + '">' + (mine.length ? 'Take it again' : 'Start') + '</a>' +
+      (mine.length ? ' <span class="esl-small">' + plural(mine.length, 'attempt') + '</span>' : '') + '</div>';
+  }).join('') + '</div>';
+  if (attempts.length) {
+    body += '<div class="esl-table-wrap crs-attempts"><table class="esl-table"><thead><tr><th scope="col">Submitted</th><th scope="col">Test</th><th scope="col" class="num">Score</th><th scope="col">Result</th><th scope="col"><span class="esl-sr-only">Open</span></th></tr></thead><tbody>' +
+      attempts.map(function (a) {
+        var d = a.data;
+        return '<tr><td>' + esc(fmtDate(d.submittedAt || d.startedAt)) + '</td><td>' + esc(titles[d.testId] || d.testTitle || d.testId) + '</td>' +
+          '<td class="num">' + (d.status === 'marking' ? '—' : esc(d.score) + ' / ' + esc(d.total)) + '</td><td>' + attemptResult(d) + '</td>' +
+          '<td><a class="esl-link" href="' + href(cid, mod.id, 'attempt', a.id) + '">' + (d.status === 'marking' ? 'Finish marking' : 'Review') + '</a></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  return section('crs-tests-t', 'Tests', 'Each module ends with a test you can fail. Solutions show only after you submit.', body);
+}
+
+function wireModule(el, cid, mod) {
+  var mid = mod.id;
+  el.addEventListener('change', function (e) {
+    var t = e.target, lid = t.getAttribute('data-lesson-done'), rid = t.getAttribute('data-reading-done');
+    if (!lid && !rid) return;
+    var field = lid ? 'lessonsDone' : 'readingsDone', key = mid + '/' + (lid || rid), on = t.checked;
+    var patch = {}; patch[field] = {}; patch[field][key] = on ? FV().serverTimestamp() : FV().delete();
+    var row = t.closest('li');
+    if (row) row.classList.toggle('is-done', on);
+    writeState(cid, patch, function (st) { st[field] = st[field] || {}; if (on) st[field][key] = Date.now(); else delete st[field][key]; })
+      .catch(function (err) {
+        t.checked = !on; if (row) row.classList.toggle('is-done', !on);
+        esLabs.toast('Could not save: ' + (err && err.message), { err: true });
+      });
+  });
+  // Memo
+  var memo = document.getElementById('crs-memo');
+  if (memo) {
+    var words = document.getElementById('crs-memo-words'), status = document.getElementById('crs-memo-status');
+    var count = function () { var n = (memo.value.trim().match(/\S+/g) || []).length; words.textContent = plural(n, 'word') + ' (aim for about 200)'; };
+    count();
+    var saveMemo = function () {
+      var text = memo.value, patch = { memos: {} };
+      patch.memos[mid] = { text: text, updatedAt: FV().serverTimestamp() };
+      return writeState(cid, patch, function (st) { st.memos = st.memos || {}; st.memos[mid] = { text: text, updatedAt: Date.now() }; });
+    };
+    memo.addEventListener('input', function () { count(); saveLater('memo:' + cid + ':' + mid, saveMemo, status); });
+    memo.addEventListener('blur', function () { var p = C.pending['memo:' + cid + ':' + mid]; if (p) p.flush(); });
+  }
+  // Paper notes: loaded when opened.
+  el.querySelectorAll('details[data-notes]').forEach(function (det) {
+    det.addEventListener('toggle', function () { if (det.open && !det._loaded) { det._loaded = true; loadNotes(det, cid, mid, det.getAttribute('data-notes')); } });
+  });
+}
+
+function notesRef(cid, mid, rid) { return userRef().collection('coursePaperNotes').doc(cid + '__' + mid + '__' + rid); }
+function loadNotes(det, cid, mid, rid) {
+  var body = det.querySelector('.crs-notes-body');
+  var template = C.course[cid].paperTemplate || [];
+  notesRef(cid, mid, rid).get().then(function (snap) {
+    var data = snap.exists ? snap.data() : {}, fields = data.fields || {};
+    var base = 'crs-pn-' + esc(rid);
+    body.innerHTML = template.map(function (f) {
+      return '<div class="esl-field"><label class="esl-label" for="' + base + '-' + esc(f.id) + '">' + esc(f.label) + '</label>' +
+        '<textarea class="esl-textarea" rows="3" id="' + base + '-' + esc(f.id) + '" data-field="' + esc(f.id) + '">' + esc(fields[f.id] || '') + '</textarea></div>';
+    }).join('') + '<p class="esl-small crs-save-row"><span></span><span id="' + base + '-st" aria-live="polite">' + (data.updatedAt ? 'Saved ' + esc(fmtDate(data.updatedAt)) : 'Notes save as you type.') + '</span></p>';
+    var status = document.getElementById(base + '-st'), key = 'notes:' + cid + ':' + mid + ':' + rid;
+    var changed = {};
+    var save = function () {
+      var fieldsNow = changed;
+      changed = {};
+      return notesRef(cid, mid, rid).set({ courseId: cid, moduleId: mid, readingId: rid, fields: fieldsNow, updatedAt: FV().serverTimestamp() }, { merge: true })
+        .catch(function (e) {
+          Object.keys(fieldsNow).forEach(function (k) { if (!(k in changed)) changed[k] = fieldsNow[k]; });
+          throw e;
+        });
+    };
+    body.addEventListener('input', function (e) {
+      var f = e.target.getAttribute('data-field');
+      if (!f) return;
+      changed[f] = e.target.value;
+      saveLater(key, save, status);
+    });
+    body.addEventListener('focusout', function () { var p = C.pending[key]; if (p) p.flush(); });
+  }).catch(function (e) { body.innerHTML = errorBox('Could not load the notes.', e); });
+}
+
+// ── lesson ────────────────────────────────────────────────────────
+function viewLesson(p, token) {
+  var cid = p[0], mid = p[1], lid = p[2];
+  return loadCourse(cid).then(function () {
+    var g = moduleGuard(cid, mid, token);
+    if (!g) return;
+    var mod = g.mod, list = mod.lessons || [];
+    var idx = -1;
+    list.forEach(function (l, i) { if (l.id === lid) idx = i; });
+    if (idx === -1) return paint(token, back(href(cid, mid), 'Module ' + mod.number) + '<h1 class="esl-h1">Lesson not found</h1>');
+    var entry = list[idx];
+    return loadLesson(cid, mid, lid).then(function (lesson) {
+      if (token !== C.token) return;
+      setTitle(entry.title);
+      if (!lesson) return paint(token, back(href(cid, mid), 'Module ' + mod.number) + '<h1 class="esl-h1">' + esc(entry.title) + '</h1><p class="esl-empty">This lesson\'s text is missing. Import the module again.</p>');
+      var key = mid + '/' + lid, done = !!stateMap(cid, 'lessonsDone')[key];
+      var sources = {};
+      (mod.sources || []).forEach(function (s) { sources[s.id] = s; });
+      (mod.readings || []).forEach(function (r) { if (sources[r.id] && !sources[r.id].citation) sources[r.id] = Object.assign({ citation: r.citation }, sources[r.id]); });
+      var prev = list[idx - 1], next = list[idx + 1];
+      var widget = lesson.widget || entry.widget;
+      var html = back(href(cid, mid), 'Module ' + mod.number + ': ' + mod.title) +
+        '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Lesson ' + (idx + 1) + ' of ' + list.length + (lesson.minutes ? ' · ' + esc(lesson.minutes) + ' min' : '') + '</span>' +
+        '<h1 class="esl-h1">' + esc(lesson.title || entry.title) + '</h1></header>' +
+        '<article class="crs-prose crs-body">' + md(lesson.bodyMd || '') + '</article>' +
+        (widget ? '<div class="crs-widget-host" id="crs-widget-host"></div>' : '') +
+        ((lesson.sources || []).length ? '<section class="crs-lesson-sources" aria-labelledby="crs-ls-t"><h2 class="esl-h3" id="crs-ls-t">Sources for this lesson</h2><ul class="crs-list">' +
+          lesson.sources.map(function (sid) { var s = sources[sid]; return '<li>' + (s ? esc(s.citation || sid) + (s.doi ? ' ' + extLink(CourseMath.doiUrl(s.doi), 'doi.org/' + s.doi) : '') : esc(sid)) + '</li>'; }).join('') + '</ul></section>' : '') +
+        '<div class="crs-lesson-foot"><button type="button" class="esl-btn' + (done ? ' esl-btn--outline' : '') + '" id="crs-mark" aria-pressed="' + (done ? 'true' : 'false') + '">' + (done ? '&#10003; Completed' : 'Mark complete') + '</button>' +
+        '<nav class="crs-pager" aria-label="Lessons">' +
+          (prev ? '<a class="esl-btn esl-btn--ghost esl-btn--sm" href="' + href(cid, mid, prev.id) + '">&larr; ' + esc(prev.title) + '</a>' : '') +
+          (next ? '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid, next.id) + '">' + esc(next.title) + ' &rarr;</a>' : '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid) + '">Back to the module &rarr;</a>') +
+        '</nav></div>';
+      paint(token, html, function () {
+        if (widget) CourseWidgets.render(widget, document.getElementById('crs-widget-host'));
+        var btn = document.getElementById('crs-mark');
+        btn.addEventListener('click', function () {
+          var on = btn.getAttribute('aria-pressed') !== 'true';
+          var patch = { lessonsDone: {} };
+          patch.lessonsDone[key] = on ? FV().serverTimestamp() : FV().delete();
+          btn.disabled = true;
+          writeState(cid, patch, function (st) { st.lessonsDone = st.lessonsDone || {}; if (on) st.lessonsDone[key] = Date.now(); else delete st.lessonsDone[key]; }).then(function () {
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            btn.classList.toggle('esl-btn--outline', on);
+            btn.innerHTML = on ? '&#10003; Completed' : 'Mark complete';
+            esLabs.toast(on ? 'Lesson marked complete.' : 'Marked not complete.');
+          }).catch(function (e) { esLabs.toast('Could not save: ' + (e && e.message), { err: true }); })
+            .then(function () { btn.disabled = false; });
+        });
+      });
+    });
+  });
+}
+
+// ── tests ─────────────────────────────────────────────────────────
+function draftKey(cid, mid, tid) { return 'crs-draft:' + C.uid + ':' + cid + ':' + mid + ':' + tid; }
+function readDraft(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+function writeDraft(k, d) { try { localStorage.setItem(k, JSON.stringify(d)); } catch (e) {} }
+function dropDraft(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+function findTest(mod, tid) { return (mod.tests || []).filter(function (t) { return t.id === tid; })[0] || null; }
+
+function viewTest(p, token) {
+  var cid = p[0], mid = p[1], tid = p[3];
+  return loadCourse(cid).then(function () {
+    var g = moduleGuard(cid, mid, token);
+    if (!g) return;
+    var mod = g.mod, test = findTest(mod, tid);
+    if (!test) return paint(token, back(href(cid, mid), 'Module ' + mod.number) + '<h1 class="esl-h1">Test not found</h1>');
+    return loadQuestions(cid, mid).then(function (questions) {
+      if (token !== C.token) return;
+      setTitle(test.title);
+      var key = draftKey(cid, mid, tid), draft = readDraft(key);
+      var byId = {};
+      questions.forEach(function (q) { byId[q.id] = q; });
+      // A draft whose questions are gone (re-import) is dropped.
+      if (draft && (!Array.isArray(draft.qids) || draft.qids.some(function (id) { return !byId[id]; }))) { dropDraft(key); draft = null; }
+      var size = test.select.order === 'random' ? Math.min(test.select.count, CourseGrade.poolFor(test, questions).length) : CourseGrade.poolFor(test, questions).length;
+      var head = back(href(cid, mid), 'Module ' + mod.number + ': ' + mod.title) +
+        '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + ' · Test</span><h1 class="esl-h1">' + esc(test.title) + '</h1></header>';
+      var intro = (test.closedBook ? '<div class="esl-callout esl-callout--warn" role="note"><p class="esl-callout-title">Closed book</p>No notes, lessons or papers while you answer. Solutions appear only after you submit.</div>' : '') +
+        '<div class="crs-prose">' + md(test.intro) + '</div>' +
+        '<p class="esl-small">' + plural(size, 'question') + (test.select.order === 'random' ? ', drawn at random from ' + CourseGrade.poolFor(test, questions).length : '') + '. <span class="crs-label">Pass</span> ' + esc(test.passText) + '</p>';
+      if (draft) {
+        return paint(token, head + intro + '<div class="esl-callout" role="note"><p class="esl-callout-title">You have an unfinished attempt</p>Started ' + esc(fmtDate(draft.startedAt)) + '.</div>' +
+          '<p class="crs-actions"><button class="esl-btn" type="button" id="crs-continue">Continue it</button> <button class="esl-btn esl-btn--outline" type="button" id="crs-restart">Start over</button></p>', function () {
+          document.getElementById('crs-continue').addEventListener('click', function () { takeTest(cid, mod, test, byId, draft, key, head); });
+          document.getElementById('crs-restart').addEventListener('click', function () { dropDraft(key); begin(); });
+        });
+      }
+      function begin() {
+        var chosen = CourseGrade.selectQuestions(test, questions);
+        var d = { qids: chosen.map(function (q) { return q.id; }), responses: {}, startedAt: Date.now(), contentVersion: mod.contentVersion };
+        writeDraft(key, d);
+        takeTest(cid, mod, test, byId, d, key, head);
+      }
+      paint(token, head + intro + '<p class="crs-actions"><button class="esl-btn" type="button" id="crs-begin">Begin</button></p>', function () {
+        document.getElementById('crs-begin').addEventListener('click', begin);
+      });
+    });
+  });
+}
+
+function questionInputHtml(q, i, resp) {
+  resp = resp || {};
+  var base = 'crs-q' + i;
+  if (q.type === 'numeric') {
+    return '<div class="crs-parts">' + (q.parts || []).map(function (pt) {
+      var v = resp.parts && resp.parts[pt.id] != null ? resp.parts[pt.id] : '';
+      return '<div class="esl-field crs-part"><label class="esl-label" for="' + base + '-' + esc(pt.id) + '">' + md(pt.label, true) + '</label>' +
+        '<span class="crs-part-in"><input class="esl-input" id="' + base + '-' + esc(pt.id) + '" data-q="' + esc(q.id) + '" data-part="' + esc(pt.id) + '" inputmode="decimal" autocomplete="off" value="' + esc(v) + '">' +
+        (pt.unit ? '<span class="esl-unit">' + esc(pt.unit) + '</span>' : '') + '</span></div>';
+    }).join('') + '</div><p class="esl-small crs-hint">Numbers only, for example 1498, 1,498 or 0.36.</p>';
+  }
+  if (q.type === 'mc') {
+    return '<fieldset class="crs-options"><legend class="esl-sr-only">Choose one</legend>' + (q.options || []).map(function (opt, k) {
+      return '<label class="crs-option"><input type="radio" name="' + base + '" data-q="' + esc(q.id) + '" data-choice="' + k + '"' + (resp.choice === k ? ' checked' : '') + '><span>' + md(opt, true) + '</span></label>';
+    }).join('') + '</fieldset>';
+  }
+  return '<label class="esl-label" for="' + base + '-t">Your answer <span class="esl-small">(optional to write; you mark it against the rubric after submitting)</span></label>' +
+    '<textarea class="esl-textarea" rows="' + (q.type === 'derivation' ? 8 : 4) + '" id="' + base + '-t" data-q="' + esc(q.id) + '" data-text="1">' + esc(resp.text || '') + '</textarea>';
+}
+function unanswered(q, resp) {
+  resp = resp || {};
+  if (q.type === 'numeric') return (q.parts || []).some(function (pt) { return !String((resp.parts || {})[pt.id] || '').trim(); });
+  if (q.type === 'mc') return typeof resp.choice !== 'number';
+  return false;
+}
+
+function takeTest(cid, mod, test, byId, draft, key, head) {
+  var qs = draft.qids.map(function (id) { return byId[id]; });
+  var html = head + (test.closedBook ? '<p class="esl-small crs-closed">Closed book. Solutions appear after you submit.</p>' : '') +
+    '<form id="crs-test-form" novalidate><ol class="crs-questions">' + qs.map(function (q, i) {
+      return '<li class="esl-card crs-question" id="crs-qq-' + i + '"><h2 class="esl-h3 crs-qnum">Question ' + (i + 1) + ' of ' + qs.length + (q.group ? ' <span class="esl-badge">Part ' + esc(q.group) + '</span>' : '') + '</h2>' +
+        '<div class="crs-prose">' + md(q.prompt) + '</div>' + questionInputHtml(q, i, draft.responses[q.id]) + '</li>';
+    }).join('') + '</ol><p class="crs-actions"><button class="esl-btn" type="submit" id="crs-submit">Submit answers</button> <span class="esl-small" id="crs-draft-st" aria-live="polite">Your answers are kept on this device until you submit.</span></p></form>';
+  var token = ++C.token;
+  paint(token, html, function () {
+    var form = document.getElementById('crs-test-form');
+    function record(e) {
+      var t = e.target, qid = t.getAttribute('data-q');
+      if (!qid) return;
+      var r = draft.responses[qid] = draft.responses[qid] || {};
+      if (t.hasAttribute('data-part')) { r.parts = r.parts || {}; r.parts[t.getAttribute('data-part')] = t.value; }
+      else if (t.hasAttribute('data-choice')) r.choice = Number(t.getAttribute('data-choice'));
+      else if (t.hasAttribute('data-text')) r.text = t.value;
+      writeDraft(key, draft);
+    }
+    form.addEventListener('input', record);
+    form.addEventListener('change', record);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var blank = qs.filter(function (q) { return unanswered(q, draft.responses[q.id]); }).length;
+      if (blank && !window.confirm(plural(blank, 'question has', 'questions have') + ' a blank answer, which counts as wrong. Submit anyway?')) return;
+      var btn = document.getElementById('crs-submit');
+      btn.disabled = true; btn.textContent = 'Submitting…';
+      submitAttempt(cid, mod, test, qs, draft).then(function (id) {
+        dropDraft(key);
+        location.replace(href(cid, mod.id, 'attempt', id));
+      }).catch(function (err) {
+        btn.disabled = false; btn.textContent = 'Submit answers';
+        esLabs.toast('Could not submit: ' + (err && err.message) + '. Your answers are still here.', { err: true });
+      });
+    });
+  });
+}
+
+// Auto-mark what can be auto-marked; self-marked questions wait for ticks.
+function scoreAttempt(test, qs, responses, ticks, defaults) {
+  var verdicts = {}, items = [];
+  qs.forEach(function (q) {
+    var v = CourseGrade.gradeQuestion(q, responses[q.id], ticks ? ticks[q.id] : null, defaults);
+    verdicts[q.id] = { right: v.right, pending: v.pending, parts: v.parts ? v.parts.map(function (pt) { return { id: pt.id, right: pt.right, value: pt.value }; }) : null, choice: v.choice == null ? null : v.choice };
+    items.push({ question: q, verdict: v });
+  });
+  return { verdicts: verdicts, result: CourseGrade.evaluatePass(test, items) };
+}
+
+function submitAttempt(cid, mod, test, qs, draft) {
+  var selfMarked = qs.some(function (q) { return CourseGrade.SELF_MARKED[q.type]; });
+  var s = scoreAttempt(test, qs, draft.responses, null, mod.numericDefaults);
+  var responses = {};
+  qs.forEach(function (q) { responses[q.id] = draft.responses[q.id] || {}; });
+  var doc = {
+    courseId: cid, moduleId: mod.id, testId: test.id, testTitle: test.title, contentVersion: mod.contentVersion,
+    startedAt: esLabs.firebase.firestore.Timestamp.fromMillis(draft.startedAt || Date.now()),
+    submittedAt: FV().serverTimestamp(),
+    questionIds: draft.qids.slice(), responses: responses, verdicts: s.verdicts, ticks: {}, followUpTicks: {},
+    status: selfMarked ? 'marking' : 'complete',
+    score: selfMarked ? null : s.result.score, total: qs.length, passed: selfMarked ? null : s.result.passed, groups: s.result.groups
+  };
+  if (!selfMarked) doc.markedAt = FV().serverTimestamp();
+  return userRef().collection('courseAttempts').add(doc).then(function (ref) {
+    var local = Object.assign({}, doc, { submittedAt: esLabs.firebase.firestore.Timestamp.now() });
+    C.attempts[cid] = [{ id: ref.id, data: local }].concat(C.attempts[cid] || []);
+    if (!selfMarked && s.result.passed) return applyModuleStatus(cid, mod.id, test.id, ref.id).then(function () { return ref.id; });
+    return ref.id;
+  });
+}
+
+function applyModuleStatus(cid, mid, tid, attemptId) {
+  var current = moduleStatusOf(cid, mid);
+  var next = CourseGrade.moduleStatusAfter(tid, true, current);
+  if (!next || next === current) return Promise.resolve();
+  var patch = { moduleStatus: {} };
+  patch.moduleStatus[mid] = { status: next, at: FV().serverTimestamp(), attemptId: attemptId, testId: tid };
+  return writeState(cid, patch, function (st) { st.moduleStatus = st.moduleStatus || {}; st.moduleStatus[mid] = { status: next, at: Date.now(), attemptId: attemptId, testId: tid }; })
+    .then(function () { esLabs.toast(next === 'passed' ? 'Module passed.' : 'Module marked as skipped by test.'); });
+}
+
+function tolText(pt, defaults) {
+  var tol = CourseGrade.tolerance(pt, defaults);
+  if (!tol) return '';
+  if (typeof tol.abs === 'number') return '± ' + tol.abs + (pt.unit ? ' ' + pt.unit : '');
+  if (typeof tol.rel === 'number') return '± ' + Math.round(tol.rel * 1000) / 10 + '%';
+  return '';
+}
+function fmtAnswer(v) {
+  return typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 6 }) : '';
+}
+function verdictBadge(v) {
+  if (!v) return '';
+  if (v.pending) return '<span class="esl-badge esl-badge--warn">To mark</span>';
+  return v.right ? '<span class="esl-badge esl-badge--good">&#10003; Right</span>' : '<span class="esl-badge esl-badge--bad">&#10007; Wrong</span>';
+}
+
+// ── attempt review and self-marking ───────────────────────────────
+function viewAttempt(p, token) {
+  var cid = p[0], mid = p[1], aid = p[3];
+  return Promise.all([loadCourse(cid), userRef().collection('courseAttempts').doc(aid).get()]).then(function (r) {
+    var g = moduleGuard(cid, mid, token);
+    if (!g) return;
+    var snap = r[1];
+    if (!snap.exists || snap.data().moduleId !== mid) return paint(token, back(href(cid, mid), 'Module ' + g.mod.number) + '<h1 class="esl-h1">Attempt not found</h1>');
+    var attempt = snap.data();
+    return loadQuestions(cid, mid).then(function (questions) {
+      if (token !== C.token) return;
+      renderAttempt(token, cid, g.mod, aid, attempt, questions);
+    });
+  });
+}
+
+function renderAttempt(token, cid, mod, aid, attempt, questions) {
+  var byId = {};
+  questions.forEach(function (q) { byId[q.id] = q; });
+  var test = findTest(mod, attempt.testId) || { id: attempt.testId, title: attempt.testTitle || attempt.testId, pass: {} };
+  var marking = attempt.status === 'marking';
+  var qs = attempt.questionIds.map(function (id) { return byId[id] || null; });
+  var ticks = JSON.parse(JSON.stringify(attempt.ticks || {}));
+  var follow = JSON.parse(JSON.stringify(attempt.followUpTicks || {}));
+  qs.forEach(function (q) {
+    if (!q) return;
+    if (CourseGrade.SELF_MARKED[q.type] && !Array.isArray(ticks[q.id])) ticks[q.id] = (q.rubric || []).map(function () { return false; });
+    if (q.followUp && !Array.isArray(follow[q.id])) follow[q.id] = (q.followUp.rubric || []).map(function () { return false; });
+  });
+  setTitle(test.title + ': review');
+  var autoRight = 0, autoTotal = 0, toMark = 0;
+  qs.forEach(function (q) {
+    if (!q) return;
+    var v = (attempt.verdicts || {})[q.id];
+    if (CourseGrade.SELF_MARKED[q.type]) toMark++;
+    else { autoTotal++; if (v && v.right) autoRight++; }
+  });
+  var summary;
+  if (marking) {
+    summary = '<div class="esl-callout esl-callout--warn" role="status" id="crs-result"><p class="esl-callout-title">Submitted. Now mark your written answers</p>' +
+      'Auto-marked: ' + autoRight + ' of ' + autoTotal + ' right. ' + plural(toMark, 'answer') + ' to mark against ' + (toMark === 1 ? 'its' : 'their') + ' rubric below: tick each point your answer contained, then record your marks.</div>';
+  } else {
+    summary = resultHtml(test, attempt);
+  }
+  var changed = attempt.contentVersion && attempt.contentVersion !== mod.contentVersion;
+  var html = back(href(cid, mod.id), 'Module ' + mod.number + ': ' + mod.title) +
+    '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + ' · ' + (marking ? 'Marking' : 'Review') + '</span><h1 class="esl-h1">' + esc(test.title) + '</h1>' +
+    '<p class="esl-sub">Started ' + esc(fmtDate(attempt.startedAt)) + ' · submitted ' + esc(fmtDate(attempt.submittedAt)) + (changed ? ' · taken on content ' + esc(attempt.contentVersion) + ' (now ' + esc(mod.contentVersion) + ')' : '') + '</p></header>' +
+    summary + '<ol class="crs-questions crs-review">' + qs.map(function (q, i) {
+      var qid = attempt.questionIds[i];
+      if (!q) return '<li class="esl-card crs-question"><h2 class="esl-h3 crs-qnum">Question ' + (i + 1) + '</h2><p class="esl-empty">This question is no longer in the module.</p></li>';
+      return reviewQuestionHtml(q, i, qs.length, attempt, ticks[qid], follow[qid], marking, mod.numericDefaults);
+    }).join('') + '</ol>' +
+    (marking ? '<p class="crs-actions"><button type="button" class="esl-btn" id="crs-record">Record my marks</button></p>' : '') +
+    '<p class="crs-actions"><a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mod.id) + '">Back to the module</a> <a class="esl-btn esl-btn--ghost esl-btn--sm" href="' + href(cid, mod.id, 'test', test.id) + '">Take the test again</a></p>';
+
+  paint(token, html, function (el) {
+    el.addEventListener('change', function (e) {
+      var t = e.target, qid = t.getAttribute('data-q');
+      if (!qid) return;
+      var k = Number(t.getAttribute('data-k'));
+      if (t.hasAttribute('data-tick')) {
+        ticks[qid][k] = t.checked;
+      } else if (t.hasAttribute('data-follow')) {
+        follow[qid][k] = t.checked;
+        // Follow-ups are a self-check, not scored; keep them on any attempt.
+        userRef().collection('courseAttempts').doc(aid).update(new esLabs.firebase.firestore.FieldPath('followUpTicks', qid), follow[qid])
+          .catch(function (err) { esLabs.toast('Could not save the self-check: ' + (err && err.message), { err: true }); });
+      }
+    });
+    var rec = document.getElementById('crs-record');
+    if (rec) rec.addEventListener('click', function () {
+      var live = qs.filter(Boolean);
+      var s = scoreAttempt(test, live, attempt.responses || {}, ticks, mod.numericDefaults);
+      // Questions removed since the attempt count as wrong.
+      var total = attempt.questionIds.length;
+      var patch = { ticks: ticks, verdicts: s.verdicts, score: s.result.score, total: total, passed: s.result.passed && live.length === total,
+        groups: s.result.groups, status: 'complete', markedAt: FV().serverTimestamp() };
+      rec.disabled = true; rec.textContent = 'Recording…';
+      userRef().collection('courseAttempts').doc(aid).update(patch).then(function () {
+        Object.assign(attempt, patch, { markedAt: esLabs.firebase.firestore.Timestamp.now() });
+        C.attempts[cid] = null;
+        return patch.passed ? applyModuleStatus(cid, mod.id, test.id, aid) : null;
+      }).then(function () {
+        renderAttempt(++C.token, cid, mod, aid, attempt, questions);
+      }).catch(function (err) {
+        rec.disabled = false; rec.textContent = 'Record my marks';
+        esLabs.toast('Could not record the marks: ' + (err && err.message), { err: true });
+      });
+    });
+  });
+}
+
+function resultHtml(test, a) {
+  var groups = (a.groups || []).map(function (g) { return 'Part ' + esc(g.group) + ': ' + g.right + ' of ' + g.total + (g.met ? ' (met)' : ' (needs ' + g.need + ')'); }).join(' · ');
+  return '<div class="esl-callout ' + (a.passed ? 'esl-callout--good' : 'esl-callout--bad') + '" role="status" id="crs-result"><p class="esl-callout-title">' +
+    (a.passed ? 'Passed' : 'Not passed') + ': ' + esc(a.score) + ' of ' + esc(a.total) + ' right</p>' +
+    (test.passText ? esc(test.passText) : '') + (groups ? '<br>' + groups : '') + '</div>';
+}
+
+function reviewQuestionHtml(q, i, n, attempt, ticks, follow, marking, defaults) {
+  var resp = (attempt.responses || {})[q.id] || {};
+  var v = (attempt.verdicts || {})[q.id] || null;
+  var selfMarked = !!CourseGrade.SELF_MARKED[q.type];
+  if (selfMarked && marking) v = { pending: true };
+  var html = '<li class="esl-card crs-question"><h2 class="esl-h3 crs-qnum">Question ' + (i + 1) + ' of ' + n + (q.group ? ' <span class="esl-badge">Part ' + esc(q.group) + '</span>' : '') + ' ' + verdictBadge(v) + '</h2>' +
+    '<div class="crs-prose">' + md(q.prompt) + '</div>';
+  if (q.type === 'numeric') {
+    var partV = {};
+    ((v && v.parts) || []).forEach(function (pt) { partV[pt.id] = pt; });
+    html += '<div class="esl-table-wrap"><table class="esl-table crs-parts-table"><thead><tr><th scope="col">Part</th><th scope="col" class="num">Your answer</th><th scope="col" class="num">Expected</th><th scope="col">Tolerance</th><th scope="col">Verdict</th></tr></thead><tbody>' +
+      (q.parts || []).map(function (pt) {
+        var raw = (resp.parts || {})[pt.id], pv = partV[pt.id];
+        return '<tr><td>' + md(pt.label, true) + '</td><td class="num">' + (raw != null && String(raw).trim() ? esc(raw) : '<span class="esl-small">blank</span>') + '</td>' +
+          '<td class="num">' + esc(fmtAnswer(pt.answer)) + (pt.unit ? ' ' + esc(pt.unit) : '') + '</td><td class="esl-small">' + esc(tolText(pt, defaults)) + '</td>' +
+          '<td>' + (pv ? (pv.right ? '<span class="esl-badge esl-badge--good">&#10003;</span>' : '<span class="esl-badge esl-badge--bad">&#10007;</span>') : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  } else if (q.type === 'mc') {
+    html += '<ul class="crs-options crs-options--review">' + (q.options || []).map(function (opt, k) {
+      var chosen = resp.choice === k, correct = q.correct === k;
+      return '<li class="crs-option' + (correct ? ' is-correct' : '') + (chosen && !correct ? ' is-wrong' : '') + '"><span>' + md(opt, true) + '</span>' +
+        (chosen ? ' <span class="esl-badge">Your choice</span>' : '') + (correct ? ' <span class="esl-badge esl-badge--good">Correct</span>' : '') + '</li>';
+    }).join('') + '</ul>' + (typeof resp.choice !== 'number' ? '<p class="esl-small">No option chosen.</p>' : '');
+  } else {
+    html += '<div class="crs-answer"><p class="crs-label">Your answer</p>' + (String(resp.text || '').trim() ? '<div class="crs-answer-text">' + esc(resp.text) + '</div>' : '<p class="esl-small">Nothing written.</p>') + '</div>';
+  }
+  html += '<div class="crs-solution"><p class="crs-label">Solution</p><div class="crs-prose">' + md(q.solution) + '</div></div>';
+  if (selfMarked) {
+    html += '<fieldset class="crs-rubric"><legend class="crs-label">' + (marking ? 'Tick each point your answer contained' : 'Your marks') + '</legend>' +
+      (q.rubric || []).map(function (item, k) {
+        return '<label class="crs-check"><input type="checkbox" data-q="' + esc(q.id) + '" data-k="' + k + '" data-tick="1"' + (ticks && ticks[k] ? ' checked' : '') + (marking ? '' : ' disabled') + '><span>' + md(item, true) + '</span></label>';
+      }).join('') + '<p class="esl-small">Right only when every point is ticked.</p></fieldset>';
+  }
+  if (q.followUp) {
+    html += '<div class="crs-followup"><p class="crs-label">Follow-up (self-check, not scored)</p><div class="crs-prose">' + md(q.followUp.prompt) + '</div>' +
+      (q.followUp.rubric || []).map(function (item, k) {
+        return '<label class="crs-check"><input type="checkbox" data-q="' + esc(q.id) + '" data-k="' + k + '" data-follow="1"' + (follow && follow[k] ? ' checked' : '') + '><span>' + md(item, true) + '</span></label>';
+      }).join('') + '</div>';
+  }
+  return html + '</li>';
+}
+
+// ── boot ──────────────────────────────────────────────────────────
+function resetCache() {
+  C.courses = null; C.course = {}; C.modules = {}; C.state = {}; C.attempts = {}; C.lessons = {}; C.questions = {}; C.pending = {};
+}
+if (typeof esLabs !== 'undefined' && document.getElementById('crs-app')) {
+  esLabs.mountNav('#crs-nav', { active: '' });
+  esLabs.mountAuthGate('#crs-gate', {
+    eyebrow: '◉ Courses',
+    headline: 'Courses',
+    sub: 'Courses are open to the Endurance Science Labs admin account only for now. Sign in to continue.',
+    microcopy: 'Admin account only',
+    requireAdmin: true,
+    emailDefault: 'signin',
+    foot: '<a href="/account/">&larr; Back to my account</a>'
+  });
+  window.addEventListener('hashchange', route);
+  esLabs.onAuthChange(function () {
+    var app = document.getElementById('crs-app');
+    var uid = isAdmin() ? esLabs.realUser.uid : null;
+    if (uid) {
+      app.classList.add('show');
+      if (uid !== C.uid) { resetCache(); C.uid = uid; route(); }
+    } else {
+      app.classList.remove('show');
+      C.uid = null; C.token++;
+      resetCache();
+      main().innerHTML = '';
+    }
+  });
+}
