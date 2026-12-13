@@ -36,6 +36,7 @@ account/, admin/users/, admin/codes/                signed-in account and admin 
 admin/courses/      Course import: validates a course content folder and writes
                     only what changed to courses/* (docs/courses.md)
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
+                    paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
                     model; pure, + .test.js beside it), test-fixture/ (a made-up
                     course). Course content is private: courses-content/ at the

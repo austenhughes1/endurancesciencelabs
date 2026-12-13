@@ -126,18 +126,30 @@ the rest of the content).
   papers replaces the module's set whole: a stored paper not in it is deleted.
 - **Shown in the page.** The module's readings show "Open paper" with its size
   when a copy is stored, and a lesson's sources link to it. The paper view
-  reads the chunks, checks the size and SHA-256, and shows the PDF from an
-  object URL in an iframe, with "Open in a new tab" and "Download" (that URL
-  is revoked on leaving). A damaged or partial copy says so and asks for a
-  fresh import. Some phone browsers do not show a PDF in a page; the view says
-  to open it in a new tab.
+  reads the chunks and checks the size and SHA-256; a damaged or partial copy
+  says so and asks for a fresh import.
+- **Paywalled papers are view only** (owner, 2026-12-13: hosting papers is
+  fine, but the view of a paywalled one must not be downloadable).
+  `courses/paper-reader.js` draws each page into a canvas with PDF.js (6.5.438
+  from jsdelivr, pinned with SRI; its worker is fetched with the same check and
+  run from a blob URL), so the browser never gets a PDF: no object URL, no
+  browser PDF toolbar, no download or new-tab link. Right-click and drag are
+  off on the pages, and they do not print. Pages are drawn only near the screen
+  and dropped when far from it; zoom out, fit width, zoom in. This removes
+  every way the page offers the file; it cannot stop someone reading the bytes
+  out of the browser's developer tools on purpose.
+- **Free papers** (`access: "free"`) show in the browser's own viewer from an
+  object URL, with "Open in a new tab" and "Download" (the URL is revoked on
+  leaving). Some phone browsers do not show a PDF in a page; the view says to
+  open it in a new tab.
 - **Never public.** Papers are licensed to the owner. They are read only by
   the admin account, never committed, and **must not be served to any other
   account** if courses open to others: that means a rule that keeps
   `papers/**` admin-only while lessons open, not just leaving it as it is.
 
-The content README in the zip says the app should never host papers; that was
-written before this decision and is the owner's file to update.
+The content README in the zip says the app should never host papers; the
+owner has since decided hosting is fine (2026-12-13), with paywalled papers
+view only.
 
 **Questions are stored with their answers and solutions**, readable because
 only the admin can read courses. Before courses open to any other account,

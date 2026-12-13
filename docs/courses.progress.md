@@ -117,7 +117,12 @@ link out to one.
 - [x] the reading tick's "Read:" screen-reader text (which came along when the
   citation was copied) moved to the checkbox's aria-label
 - [x] suites: course-validate 85, course-import 68; npm test green
-- [ ] owner: push, then import the content folder again (writes the 13 papers)
+- [x] owner (2026-12-13): hosting papers is fine; a paywalled paper's view must
+  not be downloadable. Paywalled papers now open in the view-only reader
+  (courses/paper-reader.js, PDF.js drawing to canvases); free ones keep the
+  browser viewer with new tab and download
+- [x] owner OK to commit and push (2026-12-13)
+- [ ] owner: import the content folder again (writes the 13 papers)
 
 Checks:
 
@@ -136,3 +141,10 @@ Checks:
   read, list or write papers or chunks; a document over 1 MiB is refused
   (INVALID_ARGUMENT).
 - Harness mock: firebase.firestore.Blob added (it had none).
+- View-only reader, harness: winter1983 (scanned, 7 pages) drawn with ink on
+  the canvases; no iframe, embed, download link or blob link on the page; only
+  links are back and DOI; zoom 125% widens the pages (scrolls sideways), fit
+  width brings them back; scrolled to the end, only pages near the screen are
+  drawn (3 to 6 of 7); novacheck1998 (19 pages) after it, the old reader gone;
+  derrick2020 (free) still has new tab and download; 390 px wide: pages fit,
+  no sideways overflow.

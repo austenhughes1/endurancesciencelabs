@@ -9,7 +9,7 @@
 //   #/{course}/{module}/{lesson}    lesson
 //   #/{course}/{module}/test/{id}   take a test
 //   #/{course}/{module}/attempt/{id} a submitted attempt: verdicts, solutions, self-marking
-//   #/{course}/{module}/paper/{id}  the admin's stored copy of a reading (PDF)
+//   #/{course}/{module}/paper/{id}  the admin's stored copy of a reading (paywalled: view only)
 //
 // Admin-only for now. Every read and write uses the real signed-in account
 // (esLabs.realUser), never an act-as stand-in, and nothing is read until the
@@ -32,7 +32,8 @@ var C = {
   questions: {},          // 'c/m' -> [data with id]
   papers: {},             // 'c/m' -> { readingId: paper doc (no bytes) }
   paperBlobs: {},         // 'c/m/r' -> { sha256, blob }: papers already put together
-  paperUrl: null,         // the object URL the paper view shows; revoked on leaving
+  paperUrl: null,         // the object URL a free paper's view shows; revoked on leaving
+  paperReader: null,      // the view-only reader a paywalled paper's view shows; destroyed on leaving
   pending: {}             // save key -> flush()
 };
 
@@ -172,7 +173,10 @@ function loadPapers(cid, mid) {
 }
 function fmtMb(n) { return (n / 1048576).toFixed(1) + ' MB'; }
 function paperHref(cid, mid, rid) { return href(cid, mid, 'paper', rid); }
-function revokePaper() { if (C.paperUrl) { URL.revokeObjectURL(C.paperUrl); C.paperUrl = null; } }
+function revokePaper() {
+  if (C.paperUrl) { URL.revokeObjectURL(C.paperUrl); C.paperUrl = null; }
+  if (C.paperReader) { C.paperReader.destroy(); C.paperReader = null; }
+}
 function hexOf(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
 function damaged() {
   var e = new Error('The stored copy of this paper is incomplete or damaged. Import the module again with the paper in its papers/ folder.');
@@ -615,8 +619,9 @@ function loadNotes(det, cid, mid, rid) {
 
 // ── paper ─────────────────────────────────────────────────────────
 // The admin's own copy of a reading, from courses/.../papers (docs/courses.md,
-// "Papers"). It is shown from an object URL made here, so no link to the file
-// exists outside this signed-in page.
+// "Papers"). A free paper is shown from an object URL made here; a paywalled
+// one only as drawn pages (paper-reader.js). No link to a file exists outside
+// this signed-in page.
 function viewPaper(p, token) {
   var cid = p[0], mid = p[1], rid = p[3];
   return Promise.all([loadCourse(cid), loadPapers(cid, mid)]).then(function (r) {
@@ -637,15 +642,39 @@ function viewPaper(p, token) {
       return paint(token, head + '<p class="esl-empty">No copy of this paper is stored. Put it in the module\'s papers/ folder as <span class="esl-code">' + esc(rid) + '.pdf</span> and import the module.</p>' +
         (links.length ? '<p class="crs-reading-meta">' + links.join(' · ') + '</p>' : ''));
     }
+    // A paywalled paper is shown view-only (paper-reader.js): no file, link or
+    // browser PDF toolbar is offered. A free one gets the browser's own viewer.
+    var viewOnly = reading.access !== 'free';
     paint(token, head +
-      '<div class="crs-paper-bar"><span class="crs-paper-acts" id="crs-paper-acts" hidden>' +
-        '<a class="esl-btn esl-btn--sm esl-btn--outline" id="crs-paper-tab" target="_blank" rel="noopener">Open in a new tab</a>' +
-        '<a class="esl-btn esl-btn--sm esl-btn--ghost" id="crs-paper-dl" download="' + esc(meta.fileName || rid + '.pdf') + '">Download</a></span>' +
-        '<span class="esl-small">PDF, ' + esc(fmtMb(meta.size)) + '</span>' + (links.length ? '<span class="esl-small">' + links.join(' · ') + '</span>' : '') + '</div>' +
-      '<div class="crs-paper" id="crs-paper">' + loading('Loading the paper…') + '</div>' +
-      '<p class="esl-small crs-paper-note">Your own copy, stored for the admin account only. If it does not show here (some phone browsers do not show PDFs in a page), open it in a new tab.</p>',
+      '<div class="crs-paper-bar">' +
+        (viewOnly ? '<span class="esl-badge">View only</span>'
+          : '<span class="crs-paper-acts" id="crs-paper-acts" hidden>' +
+            '<a class="esl-btn esl-btn--sm esl-btn--outline" id="crs-paper-tab" target="_blank" rel="noopener">Open in a new tab</a>' +
+            '<a class="esl-btn esl-btn--sm esl-btn--ghost" id="crs-paper-dl" download="' + esc(meta.fileName || rid + '.pdf') + '">Download</a></span>' +
+            '<span class="esl-small">PDF, ' + esc(fmtMb(meta.size)) + '</span>') +
+        (links.length ? '<span class="esl-small">' + links.join(' · ') + '</span>' : '') + '</div>' +
+      '<div class="crs-paper' + (viewOnly ? ' crs-paper--view' : '') + '" id="crs-paper">' + loading('Loading the paper…') + '</div>' +
+      '<p class="esl-small crs-paper-note">' + (viewOnly
+        ? 'A paywalled paper is shown here for reading only: it is not offered for download, opening elsewhere or printing.'
+        : 'Your own copy, stored for the admin account only. If it does not show here (some phone browsers do not show PDFs in a page), open it in a new tab.') + '</p>',
       function (el) {
         var host = el.querySelector('#crs-paper');
+        var fail = function (e) {
+          if (token !== C.token) return;
+          console.error(e);
+          host.innerHTML = e && e.damaged ? errorBox(e.message) : errorBox('Could not load the paper.', e);
+        };
+        if (viewOnly) {
+          paperBlob(cid, mid, rid, meta).then(function (blob) { return blob.arrayBuffer(); }).then(function (buf) {
+            if (token !== C.token) return;
+            // PDF.js takes the bytes over (they move to its worker), so it gets its own copy.
+            return CoursePaperReader.mount(host, new Uint8Array(buf), { label: reading.citation.split('. ')[1] || 'Paper' }).then(function (reader) {
+              if (token !== C.token) { reader.destroy(); return; }
+              C.paperReader = reader;
+            });
+          }).catch(fail);
+          return;
+        }
         paperBlob(cid, mid, rid, meta).then(function (blob) {
           if (token !== C.token) return;
           revokePaper();
@@ -655,11 +684,7 @@ function viewPaper(p, token) {
           el.querySelector('#crs-paper-tab').href = url;
           el.querySelector('#crs-paper-dl').href = url;
           el.querySelector('#crs-paper-acts').hidden = false;
-        }).catch(function (e) {
-          if (token !== C.token) return;
-          console.error(e);
-          host.innerHTML = e && e.damaged ? errorBox(e.message) : errorBox('Could not load the paper.', e);
-        });
+        }).catch(fail);
       });
   });
 }
