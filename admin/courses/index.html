@@ -15,6 +15,9 @@
   #ci-app { display:none }
   #ci-app.show { display:block }
   .ci-pick { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
+  .ci-drop { border:2px dashed var(--border2); transition:border-color .15s, background-color .15s }
+  .ci-drop.is-over { border-color:var(--cyan); background:var(--panel2) }
+  .ci-drop-hint { margin:0 0 12px; font:400 14px/1.5 var(--ui); color:var(--muted2) }
   .ci-pick input[type=file] { font:400 13px/1.4 var(--ui); color:var(--muted2) }
   .ci-problems { margin:12px 0 0; padding-left:18px; font:400 13px/1.55 var(--mono); word-break:break-word }
   .ci-problems li + li { margin-top:4px }
@@ -39,8 +42,9 @@
       <p class="esl-sub">Choose a course folder (for example <span class="esl-code">courses-content/running-mechanics</span>) or one module folder inside it. The package is checked first; nothing is written while any problem remains. Importing replaces each module in the package whole and never touches anyone&rsquo;s progress. Your copies of the papers go in each module&rsquo;s <span class="esl-code">papers/</span> folder, named after the reading (<span class="esl-code">module-00/papers/winter1983.pdf</span>); they are stored for the admin account only. <a class="esl-link" href="/courses/">Open Courses &rarr;</a></p>
     </header>
 
-    <section class="esl-card" aria-labelledby="ci-pick-title">
+    <section class="esl-card ci-drop" id="ci-drop" aria-labelledby="ci-pick-title">
       <h2 class="esl-h3" id="ci-pick-title" style="margin-top:0">Package</h2>
+      <p class="ci-drop-hint">Drag the course folder (or one module folder) onto this box, or choose it.</p>
       <div class="ci-pick">
         <button type="button" class="esl-btn esl-btn--outline" id="ci-choose">Choose folder&hellip;</button>
         <input id="ci-folder" type="file" webkitdirectory directory multiple hidden aria-label="Course or module folder">
@@ -81,7 +85,7 @@
 <script src="/shared/site.js?v=20261212"></script>
 <script src="/courses/lib/course-validate.js?v=2026121301"></script>
 <script src="/courses/lib/course-import.js?v=2026121301"></script>
-<script src="./app.js?v=2026121301"></script>
+<script src="./app.js?v=2026121401"></script>
 
 </body>
 </html>

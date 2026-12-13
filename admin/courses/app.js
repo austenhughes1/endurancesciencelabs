@@ -24,23 +24,55 @@ function ciFmtTime(ts) {
   catch (e) { return ''; }
 }
 
-// Read the chosen files: .json and .md as text; PDFs in a papers/ folder as
-// bytes, with their SHA-256. Anything else is left alone.
-function ciIsPaper(f) { return /\.pdf$/i.test(f.name) && /(^|\/)papers\/[^/]+$/i.test(f.webkitRelativePath || ''); }
+// The chosen or dropped folder as [{ file, path }], path relative to the
+// folder's parent ('running-mechanics/module-00/module.json').
+// Read: .json and .md as text; PDFs in a papers/ folder as bytes, with their
+// SHA-256. Anything else is left alone.
+function ciIsPaper(it) { return /\.pdf$/i.test(it.file.name) && /(^|\/)papers\/[^/]+$/i.test(it.path); }
 function ciHex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
-function ciReadFiles(fileList) {
-  var files = Array.prototype.filter.call(fileList, function (f) {
-    return ciIsPaper(f) || (/\.(json|md)$/i.test(f.name) && f.size < 4 * 1024 * 1024);
+function ciReadFiles(items) {
+  var wanted = items.filter(function (it) {
+    return ciIsPaper(it) || (/\.(json|md)$/i.test(it.file.name) && it.file.size < 4 * 1024 * 1024);
   });
-  return Promise.all(files.map(function (f) {
-    var path = f.webkitRelativePath || f.name;
-    if (!ciIsPaper(f)) return f.text().then(function (text) { return { path: path, text: text }; });
+  return Promise.all(wanted.map(function (it) {
+    var f = it.file, path = it.path;
+    if (!ciIsPaper(it)) return f.text().then(function (text) { return { path: path, text: text }; });
     // Too large to store: read only the start, so the check can name it.
     if (f.size > CourseValidate.MAX_PAPER_BYTES) return f.slice(0, 8).arrayBuffer().then(function (buf) { return { path: path, bytes: new Uint8Array(buf), size: f.size, sha256: null }; });
     return f.arrayBuffer().then(function (buf) {
       return crypto.subtle.digest('SHA-256', buf).then(function (h) { return { path: path, bytes: new Uint8Array(buf), sha256: ciHex(h) }; });
     });
   }));
+}
+function ciFromInput(fileList) {
+  return Array.prototype.map.call(fileList, function (f) { return { file: f, path: f.webkitRelativePath || f.name }; });
+}
+// A dropped folder: walk its entries (readEntries hands them over in batches).
+// Hidden files and folders (.git, .DS_Store) are skipped.
+function ciFromEntries(entries) {
+  var out = [];
+  function walk(entry) {
+    if (!entry || entry.name.charAt(0) === '.') return Promise.resolve();
+    if (entry.isFile) {
+      return new Promise(function (resolve, reject) {
+        entry.file(function (f) { out.push({ file: f, path: entry.fullPath.replace(/^\/+/, '') }); resolve(); }, reject);
+      });
+    }
+    if (!entry.isDirectory) return Promise.resolve();
+    var reader = entry.createReader(), kids = [];
+    return new Promise(function (resolve, reject) {
+      (function more() {
+        reader.readEntries(function (batch) {
+          if (!batch.length) { resolve(); return; }
+          kids = kids.concat(Array.prototype.slice.call(batch));
+          more();
+        }, reject);
+      })();
+    }).then(function () { return Promise.all(kids.map(walk)); });
+  }
+  return Promise.all(entries.map(walk)).then(function () {
+    return out.sort(function (a, b) { return a.path < b.path ? -1 : a.path > b.path ? 1 : 0; });
+  });
 }
 function ciMb(n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'; }
 
@@ -113,15 +145,15 @@ function ciResetPlan() {
   document.getElementById('ci-import-note').textContent = '';
 }
 
-function ciCheck(fileList) {
+function ciCheck(items) {
   var check = document.getElementById('ci-check');
   ciResetPlan();
   ciState.pkg = null;
-  if (!fileList || !fileList.length) { document.getElementById('ci-picked').textContent = 'No folder chosen.'; check.innerHTML = ''; return; }
-  var first = fileList[0].webkitRelativePath || '';
-  document.getElementById('ci-picked').textContent = (first.split('/')[0] || 'Folder') + ' (' + fileList.length + ' files)';
+  if (!items || !items.length) { document.getElementById('ci-picked').textContent = 'No folder chosen.'; check.innerHTML = ''; return; }
+  var first = items[0].path || '';
+  document.getElementById('ci-picked').textContent = (first.indexOf('/') !== -1 ? first.split('/')[0] : 'Folder') + ' (' + items.length + ' files)';
   check.innerHTML = '<div class="esl-loading" role="status" style="margin-top:14px"><span class="esl-spin" aria-hidden="true"></span>Checking the package&hellip;</div>';
-  ciReadFiles(fileList).then(function (files) {
+  ciReadFiles(items).then(function (files) {
     var pkg = CourseImport.buildPackage(files);
     var result = CourseValidate.validatePackage(pkg);
     if (result.errors.length) { check.innerHTML = ciProblemsHtml(result.errors, 'err') + ciProblemsHtml(result.warnings, 'warn'); return null; }
@@ -231,6 +263,43 @@ function ciLoadHeld() {
   });
 }
 
+// Drag and drop: the Package card takes a course or module folder dropped on it.
+// A drop anywhere else on the page is ignored, so a missed drop never opens the file.
+function ciWireDrop(zone) {
+  var depth = 0;
+  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1; }
+  function off() { depth = 0; zone.classList.remove('is-over'); }
+  ['dragover', 'drop'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (hasFiles(e) && !zone.contains(e.target)) { e.preventDefault(); if (t === 'dragover') e.dataTransfer.dropEffect = 'none'; } });
+  });
+  zone.addEventListener('dragenter', function (e) { if (!hasFiles(e)) return; e.preventDefault(); depth++; zone.classList.add('is-over'); });
+  zone.addEventListener('dragover', function (e) { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  zone.addEventListener('dragleave', function () { if (--depth <= 0) off(); });
+  zone.addEventListener('drop', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    off();
+    if (!ciIsAdmin() || ciState.busy) return;
+    // Entries must be taken during the drop event; the list is emptied after it.
+    var items = e.dataTransfer.items, entries = [];
+    for (var i = 0; items && i < items.length; i++) {
+      var en = items[i].kind === 'file' && items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
+      if (en) entries.push(en);
+    }
+    if (!entries.length) {
+      document.getElementById('ci-check').innerHTML = '<p class="esl-field-error" role="alert" style="margin-top:14px">This browser did not hand over the folder. Use Choose folder&hellip; instead.</p>';
+      return;
+    }
+    if (entries.every(function (en) { return en.isFile; }) && !entries.some(function (en) { return /\.json$/i.test(en.name); })) {
+      document.getElementById('ci-check').innerHTML = '<p class="esl-field-error" role="alert" style="margin-top:14px">Drop the course folder itself (for example running-mechanics), not files from inside it.</p>';
+      return;
+    }
+    ciFromEntries(entries).then(ciCheck).catch(function (err) {
+      document.getElementById('ci-check').innerHTML = '<p class="esl-field-error" role="alert" style="margin-top:14px">Could not read the dropped folder: ' + ciEsc(err && err.message) + '</p>';
+    });
+  });
+}
+
 if (typeof esLabs !== 'undefined' && document.getElementById('ci-app')) {
   esLabs.mountNav('#ci-nav', { active: '' });
   esLabs.mountAuthGate('#ci-gate', {
@@ -243,7 +312,8 @@ if (typeof esLabs !== 'undefined' && document.getElementById('ci-app')) {
     foot: '<a href="/account/">&larr; Back to my account</a>'
   });
   document.getElementById('ci-choose').addEventListener('click', function () { var f = document.getElementById('ci-folder'); f.value = ''; f.click(); });
-  document.getElementById('ci-folder').addEventListener('change', function (e) { ciCheck(e.target.files); });
+  document.getElementById('ci-folder').addEventListener('change', function (e) { ciCheck(ciFromInput(e.target.files)); });
+  ciWireDrop(document.getElementById('ci-drop'));
   document.getElementById('ci-import').addEventListener('click', ciImport);
   esLabs.onAuthChange(function () {
     var app = document.getElementById('ci-app');

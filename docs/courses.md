@@ -60,8 +60,10 @@ Papers). The fields are those of the build brief
 
 ## Import
 
-The admin chooses a course folder (or one module folder; the course must then
-already be in Firestore and list it). The page reads every `.json` and `.md`
+The admin chooses a course folder, or drags it onto the Package box (or one
+module folder; the course must then already be in Firestore and list it). A
+dropped folder is walked entry by entry (hidden files and folders skipped)
+into the same paths the picker gives, so both make the same package. The page reads every `.json` and `.md`
 file, and every PDF in a `papers/` folder as bytes with its SHA-256, builds the
 package (`courses/lib/course-import.js`), validates it, reads
 what Firestore holds and shows a table of what would change. Import writes
