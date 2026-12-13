@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "practice-course",
+  "title": "Practice Course (made-up)",
+  "subtitle": "Fixture for the test suites",
+  "summary": "A pretend course with one pretend module. Nothing here is real.",
+  "contentVersion": "fixture.1",
+  "weeklyRhythm": ["Pretend to read a pretend paper.", "Write a pretend memo."],
+  "paperTemplate": [
+    { "id": "question", "label": "Pretend question" },
+    { "id": "design", "label": "Pretend design" }
+  ],
+  "guardRails": [
+    { "id": "parking-lot", "title": "Parking lot", "text": "Pretend side questions go here." }
+  ],
+  "modules": [
+    { "id": "module-00", "number": 0, "title": "Pretend toolkit", "weeks": "1", "doneWhen": "Pass the pretend test", "status": "draft" },
+    { "id": "module-01", "number": 1, "title": "Pretend later module", "weeks": "1", "doneWhen": "Not written yet", "status": "planned" }
+  ]
+}

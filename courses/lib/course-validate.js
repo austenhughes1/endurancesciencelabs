@@ -1,0 +1,393 @@
+// ════════════════════════════════════════════════════════════════
+// courses/lib/course-validate.js
+//
+// Validates a course content package before anything is written
+// (docs/courses.md, "Content package"). One pure function, used by the
+// import page (/admin/courses/) and by courses/course-validate.test.js.
+//
+//   validatePackage(pkg) -> { errors: [{ file, field, message }], warnings: [...] }
+//
+// pkg is what CourseImport.buildPackage makes from the chosen folder:
+//   { course: { file, data } | null,
+//     modules: [{ dir, module: { file, data }, questions: { file, data } | null,
+//                 files: { 'lessons/01-x.md': text, ... } }],
+//     errors: [ parse errors from buildPackage ] }
+//
+// Every error names the file and the field. A widget id is not checked: an
+// unknown one renders as "not available yet". Browser: window.CourseValidate.
+// ════════════════════════════════════════════════════════════════
+(function (root) {
+'use strict';
+
+var SCHEMA = 1;
+var MODULE_STATUS = ['planned', 'draft', 'ready'];
+var QUESTION_TYPES = ['numeric', 'mc', 'derivation', 'short'];
+var READING_ROLES = ['core', 'extension'];
+var READING_ACCESS = ['free', 'paywalled'];
+var MEDIA_KINDS = ['lecture', 'podcast', 'book'];
+var HOW_READ = ['pdf-full', 'fulltext', 'abstract', 'not-read'];
+// Ids appear in hash routes and Firestore doc ids (paper notes join them with "__").
+var ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// Ids that are only keys inside a document (answer parts, template fields, media).
+var KEY_RE = /^[A-Za-z0-9_-]+$/;
+// Lesson ids share the route slot with these words.
+var RESERVED_LESSON_IDS = ['test', 'attempt'];
+// Firestore's limit is 1 MiB a document; leave room for the other fields.
+var MAX_LESSON_BYTES = 900000;
+
+function utf8Bytes(s) {
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s).length;
+  return unescape(encodeURIComponent(s)).length;
+}
+
+function Checker(errors, warnings) {
+  this.errors = errors;
+  this.warnings = warnings;
+}
+Checker.prototype.err = function (file, field, message) { this.errors.push({ file: file, field: field, message: message }); };
+Checker.prototype.warn = function (file, field, message) { this.warnings.push({ file: file, field: field, message: message }); };
+
+function arr(v) { return Array.isArray(v) ? v : []; }
+function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+function isStr(v) { return typeof v === 'string' && v.trim() !== ''; }
+function isNum(v) { return typeof v === 'number' && isFinite(v); }
+function isInt(v) { return isNum(v) && Math.floor(v) === v; }
+function isUrl(v) { return typeof v === 'string' && /^https?:\/\/[^\s]+$/i.test(v); }
+
+// Required fields: kind is 'string' | 'number' | 'int' | 'bool' | 'array' | 'object'.
+function need(c, file, obj, prefix, fields) {
+  var ok = true;
+  Object.keys(fields).forEach(function (k) {
+    var kind = fields[k], v = obj ? obj[k] : undefined, name = prefix ? prefix + '.' + k : k;
+    var good = kind === 'string' ? isStr(v)
+      : kind === 'text' ? typeof v === 'string'
+      : kind === 'number' ? isNum(v)
+      : kind === 'int' ? isInt(v)
+      : kind === 'bool' ? typeof v === 'boolean'
+      : kind === 'array' ? Array.isArray(v)
+      : kind === 'object' ? isObj(v) : true;
+    if (!good) {
+      ok = false;
+      c.err(file, name, v === undefined ? 'missing' : 'must be ' + ({ string: 'a non-empty string', text: 'a string', number: 'a number',
+        int: 'a whole number', bool: 'true or false', array: 'a list', object: 'an object' }[kind]));
+    }
+  });
+  return ok;
+}
+function optional(c, file, obj, prefix, k, kind) {
+  if (!obj || obj[k] === undefined || obj[k] === null) return;
+  var f = {}; f[k] = kind;
+  need(c, file, obj, prefix, f);
+}
+function oneOf(c, file, field, v, list) {
+  if (list.indexOf(v) === -1) c.err(file, field, 'must be one of ' + list.join(', ') + (v === undefined ? ' (missing)' : ', not "' + v + '"'));
+}
+function checkId(c, file, field, v, loose) {
+  if (typeof v !== 'string') return;
+  if (loose) { if (!KEY_RE.test(v)) c.err(file, field, 'must be letters, digits, "_" and "-", not "' + v + '"'); }
+  else if (!ID_RE.test(v)) c.err(file, field, 'must be lower-case letters, digits and single hyphens, not "' + v + '"');
+}
+// Ids unique within a list; returns the set of ids. loose: a key inside a document.
+function uniqueIds(c, file, list, field, loose) {
+  var seen = {};
+  arr(list).forEach(function (item, i) {
+    var id = item && item.id, at = field + '[' + i + '].id';
+    if (!isStr(id)) { c.err(file, at, 'missing'); return; }
+    checkId(c, file, at, id, loose);
+    if (seen[id]) c.err(file, at, 'duplicate id "' + id + '"');
+    seen[id] = true;
+  });
+  return seen;
+}
+// Firestore stores no array directly inside another array.
+function noNestedArrays(c, file, v, path, inArray) {
+  if (Array.isArray(v)) {
+    if (inArray) { c.err(file, path || '(top)', 'a list directly inside a list cannot be stored'); return; }
+    v.forEach(function (x, i) { noNestedArrays(c, file, x, path + '[' + i + ']', true); });
+  } else if (isObj(v)) {
+    Object.keys(v).forEach(function (k) { noNestedArrays(c, file, v[k], path ? path + '.' + k : k, false); });
+  }
+}
+function checkTolerance(c, file, field, tol) {
+  if (!isObj(tol)) { c.err(file, field, 'must be { rel } or { abs }'); return false; }
+  var hasRel = tol.rel !== undefined, hasAbs = tol.abs !== undefined;
+  if (!hasRel && !hasAbs) { c.err(file, field, 'must have rel or abs'); return false; }
+  if (hasRel && !(isNum(tol.rel) && tol.rel >= 0)) c.err(file, field + '.rel', 'must be a number of zero or more');
+  if (hasAbs && !(isNum(tol.abs) && tol.abs >= 0)) c.err(file, field + '.abs', 'must be a number of zero or more');
+  return true;
+}
+function stringList(c, file, field, v, nonEmpty) {
+  if (!Array.isArray(v)) { c.err(file, field, v === undefined ? 'missing' : 'must be a list'); return; }
+  if (nonEmpty && !v.length) c.err(file, field, 'must not be empty');
+  v.forEach(function (s, i) { if (!isStr(s)) c.err(file, field + '[' + i + ']', 'must be a non-empty string'); });
+}
+
+function validateCourse(c, course) {
+  var f = course.file, d = course.data;
+  if (!isObj(d)) { c.err(f, '(top)', 'must be a JSON object'); return null; }
+  if (d.schema !== SCHEMA) { c.err(f, 'schema', 'unknown schema ' + JSON.stringify(d.schema) + ' (this app reads schema ' + SCHEMA + ')'); return null; }
+  need(c, f, d, '', { id: 'string', title: 'string', summary: 'string', contentVersion: 'string', modules: 'array' });
+  checkId(c, f, 'id', d.id);
+  optional(c, f, d, '', 'subtitle', 'string');
+  if (d.weeklyRhythm !== undefined) stringList(c, f, 'weeklyRhythm', d.weeklyRhythm, false);
+  if (d.paperTemplate !== undefined) {
+    if (!Array.isArray(d.paperTemplate)) c.err(f, 'paperTemplate', 'must be a list');
+    else {
+      uniqueIds(c, f, d.paperTemplate, 'paperTemplate', true);
+      d.paperTemplate.forEach(function (p, i) { need(c, f, p, 'paperTemplate[' + i + ']', { label: 'string' }); });
+    }
+  }
+  if (d.guardRails !== undefined) {
+    if (!Array.isArray(d.guardRails)) c.err(f, 'guardRails', 'must be a list');
+    else {
+      uniqueIds(c, f, d.guardRails, 'guardRails', true);
+      d.guardRails.forEach(function (g, i) { need(c, f, g, 'guardRails[' + i + ']', { title: 'string', text: 'string' }); });
+    }
+  }
+  var byId = {};
+  if (Array.isArray(d.modules)) {
+    uniqueIds(c, f, d.modules, 'modules');
+    var numbers = {};
+    d.modules.forEach(function (m, i) {
+      var at = 'modules[' + i + ']';
+      need(c, f, m, at, { number: 'int', title: 'string', doneWhen: 'string' });
+      optional(c, f, m, at, 'weeks', 'string');
+      oneOf(c, f, at + '.status', m && m.status, MODULE_STATUS);
+      if (m && isInt(m.number)) {
+        if (numbers[m.number]) c.err(f, at + '.number', 'duplicate module number ' + m.number);
+        numbers[m.number] = true;
+      }
+      if (m && isStr(m.id)) byId[m.id] = m;
+    });
+  }
+  noNestedArrays(c, f, d, '', false);
+  return { id: d.id, modules: byId };
+}
+
+function validateModule(c, mod, courseInfo) {
+  var f = mod.module.file, d = mod.module.data;
+  if (!isObj(d)) { c.err(f, '(top)', 'must be a JSON object'); return; }
+  if (d.schema !== SCHEMA) { c.err(f, 'schema', 'unknown schema ' + JSON.stringify(d.schema) + ' (this app reads schema ' + SCHEMA + ')'); return; }
+  need(c, f, d, '', { id: 'string', courseId: 'string', number: 'int', title: 'string', contentVersion: 'string',
+    summary: 'string', doneWhen: 'string', lessons: 'array', readings: 'array', media: 'array', tests: 'array', sources: 'array' });
+  checkId(c, f, 'id', d.id);
+  oneOf(c, f, 'status', d.status, MODULE_STATUS);
+  optional(c, f, d, '', 'weeks', 'string');
+  optional(c, f, d, '', 'authorNote', 'string');
+  optional(c, f, d, '', 'memoPrompt', 'string');
+
+  if (courseInfo) {
+    if (isStr(d.courseId) && d.courseId !== courseInfo.id) c.err(f, 'courseId', '"' + d.courseId + '" is not this course ("' + courseInfo.id + '")');
+    var entry = courseInfo.modules[d.id];
+    if (isStr(d.id) && !entry) c.err(f, 'id', 'module "' + d.id + '" is not listed in the course\'s modules');
+    else if (entry) {
+      if (entry.status !== d.status) c.warn(f, 'status', '"' + d.status + '" here but "' + entry.status + '" in the course\'s module list (the course page uses the list)');
+      if (entry.number !== d.number) c.err(f, 'number', d.number + ' here but ' + entry.number + ' in the course\'s module list');
+    }
+    if (entry && entry.status === 'planned') c.warn(f, 'status', 'the course lists this module as planned, so it stays locked after import');
+  }
+
+  // Source ledger first: lessons and readings point into it.
+  var sources = Array.isArray(d.sources) ? uniqueIds(c, f, d.sources, 'sources') : {};
+  arr(d.sources).forEach(function (s, i) {
+    var at = 'sources[' + i + ']';
+    if (!isObj(s)) { c.err(f, at, 'must be an object'); return; }
+    need(c, f, s, at, { doi: 'string' });
+    oneOf(c, f, at + '.howRead', s.howRead, HOW_READ);
+    optional(c, f, s, at, 'version', 'string');
+    optional(c, f, s, at, 'pages', 'int');
+    optional(c, f, s, at, 'readOn', 'string');
+    optional(c, f, s, at, 'citation', 'string');
+    optional(c, f, s, at, 'note', 'string');
+  });
+  function checkSourceRefs(list, at) {
+    if (list === undefined) return;
+    if (!Array.isArray(list)) { c.err(f, at, 'must be a list'); return; }
+    list.forEach(function (sid, k) {
+      if (!sources[sid]) c.err(f, at + '[' + k + ']', 'source "' + sid + '" is not in sources[]');
+    });
+  }
+
+  var lessons = Array.isArray(d.lessons) ? uniqueIds(c, f, d.lessons, 'lessons') : {};
+  arr(d.lessons).forEach(function (l, i) {
+    var at = 'lessons[' + i + ']';
+    if (!isObj(l)) { c.err(f, at, 'must be an object'); return; }
+    need(c, f, l, at, { file: 'string', title: 'string' });
+    optional(c, f, l, at, 'minutes', 'number');
+    optional(c, f, l, at, 'widget', 'string');
+    if (RESERVED_LESSON_IDS.indexOf(l.id) !== -1) c.err(f, at + '.id', '"' + l.id + '" is reserved; choose another lesson id');
+    checkSourceRefs(l.sources, at + '.sources');
+    if (isStr(l.file)) {
+      var body = mod.files ? mod.files[l.file] : undefined;
+      if (body === undefined) c.err(f, at + '.file', 'file "' + l.file + '" is not in the module folder');
+      else if (!String(body).trim()) c.err(mod.dir + '/' + l.file, '(body)', 'the lesson file is empty');
+      else if (utf8Bytes(body) > MAX_LESSON_BYTES) c.err(mod.dir + '/' + l.file, '(body)', 'the lesson file is too large to store (over 900 KB)');
+    }
+  });
+
+  if (Array.isArray(d.readings)) uniqueIds(c, f, d.readings, 'readings');
+  arr(d.readings).forEach(function (r, i) {
+    var at = 'readings[' + i + ']';
+    if (!isObj(r)) { c.err(f, at, 'must be an object'); return; }
+    need(c, f, r, at, { citation: 'string', readFor: 'string', paperTemplate: 'bool' });
+    oneOf(c, f, at + '.role', r.role, READING_ROLES);
+    oneOf(c, f, at + '.access', r.access, READING_ACCESS);
+    if (r.doi !== undefined && r.doi !== null && !isStr(r.doi)) c.err(f, at + '.doi', 'must be a non-empty string or null');
+    if (r.freeUrl !== undefined && r.freeUrl !== null && !isUrl(r.freeUrl)) c.err(f, at + '.freeUrl', 'must be an http(s) link or null');
+    // A reading is a source: its id must be in the ledger (and any sources it lists).
+    if (isStr(r.id) && !sources[r.id]) c.err(f, at + '.id', 'reading "' + r.id + '" has no entry in sources[]');
+    checkSourceRefs(r.sources, at + '.sources');
+  });
+
+  if (Array.isArray(d.media)) {
+    uniqueIds(c, f, d.media, 'media', true);
+    d.media.forEach(function (m, i) {
+      var at = 'media[' + i + ']';
+      if (!isObj(m)) { c.err(f, at, 'must be an object'); return; }
+      need(c, f, m, at, { title: 'string', use: 'string' });
+      oneOf(c, f, at + '.kind', m.kind, MEDIA_KINDS);
+      oneOf(c, f, at + '.delivery', m.delivery, ['link']);
+      if (!isUrl(m.url)) c.err(f, at + '.url', m.url === undefined ? 'missing' : 'must be an http(s) link');
+    });
+  }
+
+  if (d.build !== undefined && d.build !== null) {
+    if (!isObj(d.build)) c.err(f, 'build', 'must be an object');
+    else {
+      need(c, f, d.build, 'build', { title: 'string', task: 'string' });
+      optional(c, f, d.build, 'build', 'widget', 'string');
+      if (d.build.lessonId !== undefined && !lessons[d.build.lessonId]) c.err(f, 'build.lessonId', 'lesson "' + d.build.lessonId + '" is not in lessons[]');
+    }
+  }
+
+  // Tests: shape first; the question pool is checked against questions.json below.
+  var tests = Array.isArray(d.tests) ? uniqueIds(c, f, d.tests, 'tests') : {};
+  arr(d.tests).forEach(function (t, i) {
+    var at = 'tests[' + i + ']';
+    if (!isObj(t)) { c.err(f, at, 'must be an object'); return; }
+    need(c, f, t, at, { title: 'string', closedBook: 'bool', intro: 'string', select: 'object', pass: 'object', passText: 'string' });
+    if (isObj(t.select)) {
+      need(c, f, t.select, at + '.select', { tag: 'string' });
+      oneOf(c, f, at + '.select.order', t.select.order, ['fixed', 'random']);
+      if (t.select.order === 'random' && !(isInt(t.select.count) && t.select.count > 0)) c.err(f, at + '.select.count', 'a random test needs a whole-number count above zero');
+    }
+    if (isObj(t.pass)) {
+      oneOf(c, f, at + '.pass.rule', t.pass.rule, ['count', 'groups']);
+      if (t.pass.rule === 'count' && !(isInt(t.pass.need) && t.pass.need > 0)) c.err(f, at + '.pass.need', 'must be a whole number above zero');
+      if (t.pass.rule === 'groups') {
+        if (!Array.isArray(t.pass.groups) || !t.pass.groups.length) c.err(f, at + '.pass.groups', 'must be a non-empty list');
+        else t.pass.groups.forEach(function (g, k) {
+          var gat = at + '.pass.groups[' + k + ']';
+          if (!isObj(g) || !isStr(g.group)) { c.err(f, gat + '.group', 'missing'); return; }
+          if (!(g.need === 'all' || (isInt(g.need) && g.need > 0))) c.err(f, gat + '.need', 'must be "all" or a whole number above zero');
+        });
+      }
+    }
+  });
+  noNestedArrays(c, f, d, '', false);
+
+  // questions.json
+  if (!mod.questions) {
+    if (arr(d.tests).length) c.err(mod.dir + '/questions.json', '(file)', 'missing: the module has tests');
+    return;
+  }
+  var qf = mod.questions.file, qd = mod.questions.data;
+  if (!isObj(qd)) { c.err(qf, '(top)', 'must be a JSON object'); return; }
+  if (qd.schema !== SCHEMA) { c.err(qf, 'schema', 'unknown schema ' + JSON.stringify(qd.schema) + ' (this app reads schema ' + SCHEMA + ')'); return; }
+  if (!isStr(qd.moduleId)) c.err(qf, 'moduleId', 'missing');
+  else if (isStr(d.id) && qd.moduleId !== d.id) c.err(qf, 'moduleId', '"' + qd.moduleId + '" does not match module.json id "' + d.id + '"');
+  var defaults = qd.numericDefaults;
+  var defaultTol = null;
+  if (defaults !== undefined && defaults !== null) {
+    if (!isObj(defaults)) c.err(qf, 'numericDefaults', 'must be an object');
+    else if (defaults.tolerance !== undefined && checkTolerance(c, qf, 'numericDefaults.tolerance', defaults.tolerance)) defaultTol = defaults.tolerance;
+  }
+  if (!Array.isArray(qd.questions)) { c.err(qf, 'questions', qd.questions === undefined ? 'missing' : 'must be a list'); return; }
+  uniqueIds(c, qf, qd.questions, 'questions');
+  qd.questions.forEach(function (q, i) {
+    var at = 'questions[' + i + ']';
+    if (!isObj(q)) { c.err(qf, at, 'must be an object'); return; }
+    need(c, qf, q, at, { prompt: 'string', solution: 'string' });
+    optional(c, qf, q, at, 'group', 'string');
+    oneOf(c, qf, at + '.type', q.type, QUESTION_TYPES);
+    if (!isStr(q.lesson)) c.err(qf, at + '.lesson', 'missing');
+    else if (!lessons[q.lesson]) c.err(qf, at + '.lesson', 'lesson "' + q.lesson + '" is not in module.json lessons[]');
+    if (!Array.isArray(q.tags) || !q.tags.length) c.err(qf, at + '.tags', 'must be a non-empty list of test ids');
+    else q.tags.forEach(function (tag, k) {
+      if (!tests[tag]) c.err(qf, at + '.tags[' + k + ']', 'test "' + tag + '" is not in module.json tests[]');
+    });
+    if (q.type === 'numeric') {
+      if (!Array.isArray(q.parts) || !q.parts.length) c.err(qf, at + '.parts', 'a numeric question needs at least one part');
+      else {
+        uniqueIds(c, qf, q.parts, at + '.parts', true);
+        q.parts.forEach(function (p, k) {
+          var pat = at + '.parts[' + k + ']';
+          if (!isObj(p)) { c.err(qf, pat, 'must be an object'); return; }
+          need(c, qf, p, pat, { label: 'string', unit: 'text' });
+          if (!isNum(p.answer)) c.err(qf, pat + '.answer', p.answer === undefined ? 'missing' : 'must be a finite number');
+          if (p.tolerance !== undefined) checkTolerance(c, qf, pat + '.tolerance', p.tolerance);
+          else if (!defaultTol) c.err(qf, pat + '.tolerance', 'missing, and numericDefaults has no tolerance');
+        });
+      }
+      if (q.followUp !== undefined) {
+        if (!isObj(q.followUp)) c.err(qf, at + '.followUp', 'must be an object');
+        else { need(c, qf, q.followUp, at + '.followUp', { prompt: 'string' }); stringList(c, qf, at + '.followUp.rubric', q.followUp.rubric, true); }
+      }
+    } else if (q.type === 'mc') {
+      if (!Array.isArray(q.options) || q.options.length < 2) c.err(qf, at + '.options', 'a multiple-choice question needs at least two options');
+      else stringList(c, qf, at + '.options', q.options, true);
+      var nOpt = Array.isArray(q.options) ? q.options.length : 0;
+      if (!(isInt(q.correct) && q.correct >= 0 && q.correct < nOpt)) c.err(qf, at + '.correct', 'must be an option index from 0 to ' + (nOpt - 1) + ', not ' + JSON.stringify(q.correct));
+    } else if (q.type === 'derivation' || q.type === 'short') {
+      stringList(c, qf, at + '.rubric', q.rubric, true);
+    }
+  });
+  noNestedArrays(c, qf, qd, '', false);
+
+  // Each test can be drawn and can be passed.
+  arr(d.tests).forEach(function (t, i) {
+    if (!isObj(t) || !isObj(t.select) || !isStr(t.select.tag)) return;
+    var at = 'tests[' + i + ']';
+    var pool = qd.questions.filter(function (q) { return isObj(q) && Array.isArray(q.tags) && q.tags.indexOf(t.select.tag) !== -1; });
+    var size = t.select.order === 'random' ? (isInt(t.select.count) ? t.select.count : 0) : pool.length;
+    if (!pool.length) c.err(f, at + '.select.tag', 'no question in questions.json is tagged "' + t.select.tag + '"');
+    else if (t.select.order === 'random' && pool.length < size) c.err(f, at + '.select.count', 'draws ' + size + ' but only ' + pool.length + ' questions are tagged "' + t.select.tag + '"');
+    if (isObj(t.pass) && t.pass.rule === 'count' && isInt(t.pass.need) && size && t.pass.need > size) c.err(f, at + '.pass.need', 'needs ' + t.pass.need + ' right but an attempt has only ' + size + ' questions');
+    if (isObj(t.pass) && t.pass.rule === 'groups' && Array.isArray(t.pass.groups)) {
+      if (t.select.order === 'random') c.warn(f, at + '.pass', 'a groups rule on a random draw can leave a group empty in some attempts');
+      t.pass.groups.forEach(function (g, k) {
+        if (!isObj(g) || !isStr(g.group)) return;
+        var inGroup = pool.filter(function (q) { return q.group === g.group; }).length;
+        if (!inGroup) c.err(f, at + '.pass.groups[' + k + '].group', 'no question tagged "' + t.select.tag + '" is in group "' + g.group + '"');
+        else if (isInt(g.need) && g.need > inGroup) c.err(f, at + '.pass.groups[' + k + '].need', 'needs ' + g.need + ' but group "' + g.group + '" has ' + inGroup + ' questions');
+      });
+    }
+  });
+}
+
+function validatePackage(pkg) {
+  var errors = [], warnings = [];
+  var c = new Checker(errors, warnings);
+  pkg = pkg || {};
+  arr(pkg.errors).forEach(function (e) { errors.push(e); });
+  var courseInfo = null;
+  if (pkg.course) courseInfo = validateCourse(c, pkg.course);
+  var mods = pkg.modules || [];
+  if (!pkg.course && !mods.length && !arr(pkg.errors).length) c.err('(folder)', '(top)', 'no course.json or module.json found in the chosen folder');
+  var seen = {};
+  mods.forEach(function (m) {
+    if (!m.module) { c.err(m.dir + '/module.json', '(file)', 'missing'); return; }
+    var id = isObj(m.module.data) ? m.module.data.id : null;
+    if (id && seen[id]) c.err(m.module.file, 'id', 'module "' + id + '" appears twice in the package');
+    if (id) seen[id] = true;
+    validateModule(c, m, courseInfo);
+  });
+  return { errors: errors, warnings: warnings };
+}
+
+function formatProblem(p) { return p.file + ': ' + p.field + ': ' + p.message; }
+
+var api = { validatePackage: validatePackage, formatProblem: formatProblem, SCHEMA: SCHEMA, ID_RE: ID_RE, RESERVED_LESSON_IDS: RESERVED_LESSON_IDS };
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+else root.CourseValidate = api;
+})(this);

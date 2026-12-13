@@ -1,0 +1,125 @@
+// ════════════════════════════════════════════════════════════════
+// courses/course-grade.test.js
+//
+// Course tests (courses/lib/course-grade.js): number entry, tolerance,
+// marking each question type, question selection and the two pass rules.
+// Questions come from the made-up fixture course.
+//   node courses/course-grade.test.js
+// ════════════════════════════════════════════════════════════════
+'use strict';
+var G = require('./lib/course-grade.js');
+var Q = require('./test-fixture/practice-course/module-00/questions.json');
+var MOD = require('./test-fixture/practice-course/module-00/module.json');
+
+var failures = 0, checks = 0;
+function eq(label, got, want) {
+  checks++;
+  var g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g !== w) { failures++; console.log('  FAIL ' + label + ': got ' + g + ', want ' + w); }
+}
+var byId = {};
+Q.questions.forEach(function (q, i) { var c = JSON.parse(JSON.stringify(q)); c.order = i; byId[q.id] = c; });
+var questions = Object.keys(byId).map(function (k) { return byId[k]; });
+var defaults = Q.numericDefaults;
+var skip = MOD.tests[0], exit = MOD.tests[1];
+
+// ── Number entry ──
+[
+  ['1498', 1498], [' 1498 ', 1498], ['1,498', 1498], ['1,498.25', 1498.25], ['12,345,678', 12345678],
+  ['0.36', 0.36], ['.36', 0.36], ['12.', 12], ['-12', -12], ['+3', 3], ['−12', -12], ['  -0.5\t', -0.5],
+  ['1e3', 1000], ['2.5E-2', 0.025], [7, 7]
+].forEach(function (c) { eq('parse ' + JSON.stringify(c[0]), G.parseNumber(c[0]), c[1]); });
+['', '   ', 'abc', '1,49', '1,4980', '12,34.5', '1.2.3', '12 kg', '5%', '1 498', '--1', '.', '-', 'e5', '.e5', '0x10', 'Infinity', 'NaN', null, undefined, NaN, Infinity]
+  .forEach(function (s) { eq('reject ' + JSON.stringify(s), isNaN(G.parseNumber(s)), true); });
+
+// ── Tolerance ──
+eq('rel: inside', G.withinTolerance(1.01, 1, { rel: 0.02 }), true);
+eq('rel: on the boundary (floating point)', G.withinTolerance(1.02, 1, { rel: 0.02 }), true);
+eq('rel: just outside', G.withinTolerance(1.0201, 1, { rel: 0.02 }), false);
+eq('rel: negative answer uses |answer|', G.withinTolerance(-11.8, -12, { rel: 0.02 }), true);
+eq('rel: zero answer accepts only zero', G.withinTolerance(0.0001, 0, { rel: 0.02 }), false);
+eq('abs: inside', G.withinTolerance(12.4, 12, { abs: 0.5 }), true);
+eq('abs: on the boundary', G.withinTolerance(12.5, 12, { abs: 0.5 }), true);
+eq('abs: outside', G.withinTolerance(12.51, 12, { abs: 0.5 }), false);
+eq('abs: boundary of 0.3 around 10.7 (floating point)', G.withinTolerance(11.0, 10.7, { abs: 0.3 }), true);
+eq('no tolerance never matches', G.withinTolerance(1, 1, null), false);
+eq('not a number never matches', G.withinTolerance(NaN, 1, { abs: 1 }), false);
+eq('part tolerance wins over the default', G.tolerance({ tolerance: { abs: 10 } }, defaults), { abs: 10 });
+eq('the default applies when a part has none', G.tolerance({}, defaults), { rel: 0.02 });
+
+// ── numeric ──
+var num = byId['q-num'];
+var vRight = G.gradeQuestion(num, { parts: { flight_t: '0.252', force: '1,505' } }, null, defaults);
+eq('numeric: all parts right', vRight.right, true);
+eq('numeric: per-part verdicts', vRight.parts.map(function (p) { return p.right; }), [true, true]);
+eq('numeric: expected value and unit reported', [vRight.parts[1].answer, vRight.parts[1].unit], [1500, 'N']);
+eq('numeric: parsed value kept', vRight.parts[1].value, 1505);
+var vOne = G.gradeQuestion(num, { parts: { flight_t: '0.252', force: '1511' } }, null, defaults);
+eq('numeric: one part outside its abs tolerance -> wrong', [vOne.right, vOne.parts[1].right], [false, false]);
+eq('numeric: the default rel tolerance applies to a part without one', G.gradeQuestion(num, { parts: { flight_t: '0.256', force: '1500' } }, null, defaults).parts[0].right, false);
+var vBlank = G.gradeQuestion(num, { parts: { flight_t: '', force: 'abc' } }, null, defaults);
+eq('numeric: blank and unparseable are wrong', [vBlank.right, vBlank.parts[0].value, vBlank.parts[1].value, vBlank.parts[1].raw], [false, null, null, 'abc']);
+eq('numeric: no response at all is wrong', G.gradeQuestion(num, null, null, defaults).right, false);
+eq('numeric: never pending', vRight.pending, false);
+
+// ── mc ──
+var mc = byId['q-mc'];
+eq('mc: correct index', G.gradeQuestion(mc, { choice: 1 }).right, true);
+eq('mc: wrong index', G.gradeQuestion(mc, { choice: 0 }).right, false);
+eq('mc: no choice', G.gradeQuestion(mc, {}).right, false);
+eq('mc: index as a string is not a choice', G.gradeQuestion(mc, { choice: '1' }).right, false);
+
+// ── derivation and short: self-marked ──
+var der = byId['q-der'], sh = byId['q-short'];
+eq('derivation: before marking it is pending and not right', [G.gradeQuestion(der, { text: 'x' }, null).pending, G.gradeQuestion(der, { text: 'x' }, null).right], [true, false]);
+eq('derivation: every rubric item ticked -> right', G.gradeQuestion(der, { text: '' }, [true, true]).right, true);
+eq('derivation: one item unticked -> wrong', G.gradeQuestion(der, {}, [true, false]).right, false);
+eq('derivation: tick count must match the rubric', G.gradeQuestion(der, {}, [true]).pending, true);
+eq('short: one item ticked -> right', G.gradeQuestion(sh, {}, [true]).right, true);
+eq('short: an empty answer may still be self-marked', G.gradeQuestion(sh, { text: '' }, [true]).pending, false);
+
+// ── Selection ──
+eq('pool: tagged questions in file order', G.poolFor(skip, questions).map(function (q) { return q.id; }), ['q-num', 'q-mc', 'q-der']);
+eq('fixed: the whole pool, file order', G.selectQuestions(skip, questions.slice().reverse()).map(function (q) { return q.id; }), ['q-num', 'q-mc', 'q-der']);
+function seq(values) { var i = 0; return function () { return values[i++ % values.length]; }; }
+var drawn = G.selectQuestions(exit, questions, seq([0.99, 0, 0]));
+eq('random: draws count', drawn.length, 3);
+eq('random: order as drawn', drawn.map(function (q) { return q.id; }), ['q-short', 'q-mc', 'q-num']);
+var bigTest = { select: { tag: 't', count: 4, order: 'random' } };
+var big = []; for (var i = 0; i < 10; i++) big.push({ id: 'b' + i, tags: ['t'], order: i });
+var seenAll = {};
+for (var run = 0; run < 200; run++) {
+  var d = G.selectQuestions(bigTest, big);
+  var ids = d.map(function (q) { return q.id; });
+  if (ids.length !== 4 || ids.filter(function (x, k) { return ids.indexOf(x) !== k; }).length) { eq('random: 4 distinct each attempt', ids, 'distinct'); break; }
+  ids.forEach(function (x) { seenAll[x] = true; });
+}
+eq('random: without replacement, 200 attempts', true, true);
+eq('random: every question can be drawn', Object.keys(seenAll).length, 10);
+eq('random: count above the pool is capped', G.selectQuestions({ select: { tag: 'exit', count: 99, order: 'random' } }, questions).length, 3);
+
+// ── Pass rules ──
+function items(list) { return list.map(function (x) { return { question: byId[x[0]], verdict: { right: x[1], pending: !!x[2] } }; }); }
+var gAll = G.evaluatePass(skip, items([['q-num', true], ['q-mc', true], ['q-der', true]]));
+eq('groups: all of A and 1 of B -> pass', [gAll.passed, gAll.score, gAll.total], [true, 3, 3]);
+eq('groups: per-group summary', gAll.groups, [{ group: 'A', right: 2, total: 2, need: 2, met: true }, { group: 'B', right: 1, total: 1, need: 1, met: true }]);
+eq('groups: one of A wrong -> fail', G.evaluatePass(skip, items([['q-num', false], ['q-mc', true], ['q-der', true]])).passed, false);
+eq('groups: B short -> fail', G.evaluatePass(skip, items([['q-num', true], ['q-mc', true], ['q-der', false]])).passed, false);
+eq('groups: pending self-mark -> not passed yet', G.evaluatePass(skip, items([['q-num', true], ['q-mc', true], ['q-der', false, true]])), { score: 2, total: 3, passed: false, pending: true,
+  groups: [{ group: 'A', right: 2, total: 2, need: 2, met: true }, { group: 'B', right: 0, total: 1, need: 1, met: false }] });
+eq('groups: a listed group with no questions in the attempt is not met', G.evaluatePass({ pass: { rule: 'groups', groups: [{ group: 'Z', need: 'all' }] } }, items([['q-num', true]])).passed, false);
+eq('count: 2 of 3 -> pass', G.evaluatePass(exit, items([['q-num', true], ['q-mc', false], ['q-short', true]])).passed, true);
+eq('count: 1 of 3 -> fail', G.evaluatePass(exit, items([['q-num', true], ['q-mc', false], ['q-short', false]])).passed, false);
+eq('count: 3 of 3 -> pass, score 3', G.evaluatePass(exit, items([['q-num', true], ['q-mc', true], ['q-short', true]])).score, 3);
+eq('count: no groups summary', G.evaluatePass(exit, items([['q-num', true]])).groups, null);
+eq('unknown rule never passes', G.evaluatePass({ pass: { rule: 'vibes' } }, items([['q-num', true]])).passed, false);
+
+// ── Module status after a test ──
+eq('skip passed -> skipped', G.moduleStatusAfter('skip', true, null), 'skipped');
+eq('exit passed -> passed', G.moduleStatusAfter('exit', true, 'skipped'), 'passed');
+eq('skip passed after exit passed stays passed', G.moduleStatusAfter('skip', true, 'passed'), 'passed');
+eq('a failed test changes nothing', G.moduleStatusAfter('exit', false, 'skipped'), 'skipped');
+eq('another test id changes nothing', G.moduleStatusAfter('quiz', true, null), null);
+
+console.log(checks + ' checks, ' + failures + ' failures');
+process.exit(failures ? 1 : 0);

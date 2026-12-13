@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "module-00",
+  "courseId": "practice-course",
+  "number": 0,
+  "title": "Pretend toolkit",
+  "weeks": "1",
+  "status": "draft",
+  "contentVersion": "fixture.1",
+  "summary": "Two pretend lessons and two pretend tests.",
+  "doneWhen": "Pass the pretend test",
+  "authorNote": "Made up for the tests.",
+  "lessons": [
+    { "id": "l01", "file": "lessons/01-pretend-maths.md", "title": "Pretend maths", "minutes": 5, "sources": ["fake2001"] },
+    { "id": "l02", "file": "lessons/02-pretend-build.md", "title": "Pretend build", "minutes": 10, "sources": ["fake2001", "madeup2002"], "widget": "stride-calculator" }
+  ],
+  "readings": [
+    { "id": "fake2001", "role": "core", "citation": "Nobody A. A paper that does not exist. Journal of Nothing 2001;1:1-2.", "doi": "10.0000/fake.2001", "readFor": "Nothing.", "access": "free", "freeUrl": "https://example.org/fake.pdf", "paperTemplate": true },
+    { "id": "madeup2002", "role": "extension", "citation": "Nobody B. Another paper that does not exist. 2002.", "doi": "10.0000/fake.2002", "readFor": "Nothing either.", "access": "paywalled", "freeUrl": null, "paperTemplate": false }
+  ],
+  "media": [
+    { "id": "pretend-lecture", "kind": "lecture", "title": "A pretend lecture", "url": "https://example.org/lecture", "use": "None.", "delivery": "link" }
+  ],
+  "build": { "title": "Pretend build", "lessonId": "l02", "widget": "stride-calculator", "task": "Pretend to build something." },
+  "memoPrompt": "Write a pretend memo.",
+  "tests": [
+    { "id": "skip", "title": "Pretend skip test", "closedBook": true, "intro": "Closed book, pretend.", "select": { "tag": "skip", "order": "fixed" },
+      "pass": { "rule": "groups", "groups": [ { "group": "A", "need": "all" }, { "group": "B", "need": 1 } ] }, "passText": "All of A and one of B." },
+    { "id": "exit", "title": "Pretend exit test", "closedBook": true, "intro": "Three drawn at random.", "select": { "tag": "exit", "count": 3, "order": "random" },
+      "pass": { "rule": "count", "need": 2 }, "passText": "Two of three." }
+  ],
+  "sources": [
+    { "id": "fake2001", "doi": "10.0000/fake.2001", "howRead": "pdf-full", "version": "Pretend", "pages": 2, "readOn": "2001-01-01" },
+    { "id": "madeup2002", "doi": "10.0000/fake.2002", "howRead": "not-read", "citation": "Nobody B. Another paper that does not exist. 2002." }
+  ]
+}

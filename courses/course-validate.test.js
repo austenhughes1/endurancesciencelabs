@@ -1,0 +1,147 @@
+// ════════════════════════════════════════════════════════════════
+// courses/course-validate.test.js
+//
+// The content validator (courses/lib/course-validate.js), against the
+// made-up fixture course and broken copies of it. Each broken copy must be
+// refused with a message naming the file and the field.
+//   node courses/course-validate.test.js
+// ════════════════════════════════════════════════════════════════
+'use strict';
+var V = require('./lib/course-validate.js');
+var I = require('./lib/course-import.js');
+var F = require('./test-fixture/load.js');
+
+var failures = 0, checks = 0;
+function eq(label, got, want) {
+  checks++;
+  var g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g !== w) { failures++; console.log('  FAIL ' + label + ': got ' + g + ', want ' + w); }
+}
+function run(files) { return V.validatePackage(I.buildPackage(files)); }
+
+var COURSE = F.files('practice-course');
+var MODULE_ONLY = F.files('practice-course/module-00');
+
+// ── The fixture is valid ──
+var good = run(COURSE);
+eq('fixture course: no errors', good.errors.map(V.formatProblem), []);
+eq('fixture course: no warnings', good.warnings.map(V.formatProblem), []);
+eq('fixture module folder alone: no errors', run(MODULE_ONLY).errors.map(V.formatProblem), []);
+eq('fixture: an unknown widget id is allowed', run(F.withJson(COURSE, 'module-00/module.json', function (d) { d.lessons[1].widget = 'future-widget'; d.build.widget = 'future-widget'; })).errors.length, 0);
+
+// expect(label, files, file suffix, field, message pattern)
+function expect(label, files, fileSuffix, field, pattern) {
+  var r = run(files);
+  var hit = r.errors.filter(function (e) {
+    return e.file.slice(-fileSuffix.length) === fileSuffix && e.field === field && (!pattern || pattern.test(e.message));
+  });
+  checks++;
+  if (!hit.length) {
+    failures++;
+    console.log('  FAIL ' + label + ': no error on ' + fileSuffix + ' ' + field + (pattern ? ' ' + pattern : '') + '; got:\n    ' + (r.errors.map(V.formatProblem).join('\n    ') || '(no errors)'));
+  }
+}
+function mod(fn) { return F.withJson(COURSE, 'module-00/module.json', fn); }
+function qs(fn) { return F.withJson(COURSE, 'module-00/questions.json', fn); }
+function course(fn) { return F.withJson(COURSE, 'practice-course/course.json', fn); }
+
+// ── Unknown schema ──
+expect('course schema 2', course(function (d) { d.schema = 2; }), 'course.json', 'schema', /unknown schema 2/);
+expect('module schema missing', mod(function (d) { delete d.schema; }), 'module.json', 'schema', /unknown schema/);
+expect('questions schema "1"', qs(function (d) { d.schema = '1'; }), 'questions.json', 'schema', /unknown schema "1"/);
+
+// ── Missing required fields ──
+expect('course id missing', course(function (d) { delete d.id; }), 'course.json', 'id', /missing/);
+expect('course title empty', course(function (d) { d.title = '  '; }), 'course.json', 'title', /non-empty string/);
+expect('course module status missing', course(function (d) { delete d.modules[0].status; }), 'course.json', 'modules[0].status', /one of planned, draft, ready/);
+expect('course module doneWhen missing', course(function (d) { delete d.modules[1].doneWhen; }), 'course.json', 'modules[1].doneWhen', /missing/);
+expect('module title missing', mod(function (d) { delete d.title; }), 'module.json', 'title', /missing/);
+expect('module contentVersion missing', mod(function (d) { delete d.contentVersion; }), 'module.json', 'contentVersion', /missing/);
+expect('module lessons not a list', mod(function (d) { d.lessons = {}; }), 'module.json', 'lessons', /a list/);
+expect('lesson title missing', mod(function (d) { delete d.lessons[0].title; }), 'module.json', 'lessons[0].title', /missing/);
+expect('reading role wrong', mod(function (d) { d.readings[0].role = 'main'; }), 'module.json', 'readings[0].role', /not "main"/);
+expect('reading paperTemplate missing', mod(function (d) { delete d.readings[1].paperTemplate; }), 'module.json', 'readings[1].paperTemplate', /missing/);
+expect('test closedBook missing', mod(function (d) { delete d.tests[0].closedBook; }), 'module.json', 'tests[0].closedBook', /missing/);
+expect('random test count missing', mod(function (d) { delete d.tests[1].select.count; }), 'module.json', 'tests[1].select.count', /count/);
+expect('question prompt missing', qs(function (d) { delete d.questions[0].prompt; }), 'questions.json', 'questions[0].prompt', /missing/);
+expect('question type unknown', qs(function (d) { d.questions[1].type = 'essay'; }), 'questions.json', 'questions[1].type', /not "essay"/);
+expect('derivation rubric missing', qs(function (d) { delete d.questions[2].rubric; }), 'questions.json', 'questions[2].rubric', /missing/);
+expect('short rubric empty', qs(function (d) { d.questions[3].rubric = []; }), 'questions.json', 'questions[3].rubric', /not be empty/);
+expect('source howRead unknown', mod(function (d) { d.sources[0].howRead = 'skimmed'; }), 'module.json', 'sources[0].howRead', /not "skimmed"/);
+expect('media url not a link', mod(function (d) { d.media[0].url = 'javascript:alert(1)'; }), 'module.json', 'media[0].url', /http\(s\)/);
+expect('reading freeUrl not a link', mod(function (d) { d.readings[0].freeUrl = 'ftp://x'; }), 'module.json', 'readings[0].freeUrl', /http\(s\)/);
+expect('media delivery not link', mod(function (d) { d.media[0].delivery = 'hosted'; }), 'module.json', 'media[0].delivery', /not "hosted"/);
+
+// ── Duplicate ids ──
+expect('duplicate lesson id', mod(function (d) { d.lessons[1].id = 'l01'; }), 'module.json', 'lessons[1].id', /duplicate id "l01"/);
+expect('duplicate question id', qs(function (d) { d.questions[3].id = 'q-num'; }), 'questions.json', 'questions[3].id', /duplicate id "q-num"/);
+expect('duplicate module id in the course', course(function (d) { d.modules[1].id = 'module-00'; }), 'course.json', 'modules[1].id', /duplicate/);
+expect('duplicate module number', course(function (d) { d.modules[1].number = 0; }), 'course.json', 'modules[1].number', /duplicate module number 0/);
+expect('duplicate test id', mod(function (d) { d.tests[1].id = 'skip'; }), 'module.json', 'tests[1].id', /duplicate/);
+expect('duplicate part id', qs(function (d) { d.questions[0].parts[1].id = 'flight_t'; }), 'questions.json', 'questions[0].parts[1].id', /duplicate/);
+expect('duplicate source id', mod(function (d) { d.sources[1].id = 'fake2001'; }), 'module.json', 'sources[1].id', /duplicate/);
+expect('bad lesson id', mod(function (d) { d.lessons[0].id = 'Lesson_1'; }), 'module.json', 'lessons[0].id', /lower-case/);
+expect('reserved lesson id', mod(function (d) { d.lessons[0].id = 'test'; }), 'module.json', 'lessons[0].id', /reserved/);
+
+// ── Lesson files ──
+expect('lesson file absent', mod(function (d) { d.lessons[0].file = 'lessons/99-missing.md'; }), 'module.json', 'lessons[0].file', /not in the module folder/);
+expect('lesson file empty', COURSE.map(function (f) { return /01-pretend-maths\.md$/.test(f.path) ? { path: f.path, text: ' \n\n' } : f; }),
+  'lessons/01-pretend-maths.md', '(body)', /empty/);
+expect('lesson file not valid JSON neighbour', COURSE.map(function (f) { return /questions\.json$/.test(f.path) ? { path: f.path, text: '{ nope' } : f; }),
+  'questions.json', '(json)', /not valid JSON/);
+
+// ── Pointers that point at nothing ──
+expect('question lesson unknown', qs(function (d) { d.questions[0].lesson = 'l99'; }), 'questions.json', 'questions[0].lesson', /"l99"/);
+expect('question tag unknown', qs(function (d) { d.questions[1].tags = ['skip', 'final']; }), 'questions.json', 'questions[1].tags[1]', /"final"/);
+expect('question with no tags', qs(function (d) { d.questions[1].tags = []; }), 'questions.json', 'questions[1].tags', /non-empty/);
+expect('lesson source unknown', mod(function (d) { d.lessons[1].sources.push('ghost1999'); }), 'module.json', 'lessons[1].sources[2]', /"ghost1999"/);
+expect('reading not in the source ledger', mod(function (d) { d.sources.splice(1, 1); d.lessons[1].sources = ['fake2001']; }), 'module.json', 'readings[1].id', /no entry in sources/);
+expect('reading sources unknown', mod(function (d) { d.readings[0].sources = ['ghost1999']; }), 'module.json', 'readings[0].sources[0]', /"ghost1999"/);
+expect('build lesson unknown', mod(function (d) { d.build.lessonId = 'l09'; }), 'module.json', 'build.lessonId', /"l09"/);
+expect('questions.json for another module', qs(function (d) { d.moduleId = 'module-07'; }), 'questions.json', 'moduleId', /does not match/);
+expect('module not listed in the course', mod(function (d) { d.id = 'module-05'; }), 'module.json', 'id', /not listed/);
+expect('module for another course', mod(function (d) { d.courseId = 'other-course'; }), 'module.json', 'courseId', /not this course/);
+expect('module number disagrees with the course', mod(function (d) { d.number = 4; }), 'module.json', 'number', /in the course/);
+
+// ── Tests that cannot be drawn or passed ──
+expect('random test draws more than the pool', mod(function (d) { d.tests[1].select.count = 4; }), 'module.json', 'tests[1].select.count', /only 3/);
+expect('test tag with no questions', F.withJson(qs(function (d) { d.questions.forEach(function (q) { q.tags = q.tags.filter(function (t) { return t !== 'skip'; }); if (!q.tags.length) q.tags = ['exit']; }); }), 'x', function () {}),
+  'module.json', 'tests[0].select.tag', /no question/);
+expect('count rule needs more than an attempt has', mod(function (d) { d.tests[1].pass.need = 4; }), 'module.json', 'tests[1].pass.need', /only 3/);
+expect('groups rule names a group with no questions', mod(function (d) { d.tests[0].pass.groups.push({ group: 'C', need: 1 }); }), 'module.json', 'tests[0].pass.groups[2].group', /group "C"/);
+expect('groups rule needs more than the group has', mod(function (d) { d.tests[0].pass.groups[1].need = 2; }), 'module.json', 'tests[0].pass.groups[1].need', /has 1/);
+expect('groups need neither "all" nor a number', mod(function (d) { d.tests[0].pass.groups[0].need = 'most'; }), 'module.json', 'tests[0].pass.groups[0].need', /"all"/);
+expect('pass rule unknown', mod(function (d) { d.tests[1].pass.rule = 'vibes'; }), 'module.json', 'tests[1].pass.rule', /not "vibes"/);
+
+// ── mc and numeric ──
+expect('mc correct out of range', qs(function (d) { d.questions[1].correct = 3; }), 'questions.json', 'questions[1].correct', /0 to 2, not 3/);
+expect('mc correct negative', qs(function (d) { d.questions[1].correct = -1; }), 'questions.json', 'questions[1].correct', /not -1/);
+expect('mc correct not a number', qs(function (d) { d.questions[1].correct = '1'; }), 'questions.json', 'questions[1].correct', /not "1"/);
+expect('mc with one option', qs(function (d) { d.questions[1].options = ['Only']; d.questions[1].correct = 0; }), 'questions.json', 'questions[1].options', /two options/);
+expect('numeric answer not finite', qs(function (d) { d.questions[0].parts[0].answer = '0.25'; }), 'questions.json', 'questions[0].parts[0].answer', /finite/);
+expect('numeric answer missing', qs(function (d) { delete d.questions[0].parts[1].answer; }), 'questions.json', 'questions[0].parts[1].answer', /missing/);
+expect('numeric part with no tolerance and no default', qs(function (d) { delete d.numericDefaults; }), 'questions.json', 'questions[0].parts[0].tolerance', /numericDefaults/);
+expect('numeric tolerance negative', qs(function (d) { d.questions[0].parts[1].tolerance = { abs: -1 }; }), 'questions.json', 'questions[0].parts[1].tolerance.abs', /zero or more/);
+expect('numeric tolerance empty', qs(function (d) { d.questions[0].parts[1].tolerance = {}; }), 'questions.json', 'questions[0].parts[1].tolerance', /rel or abs/);
+expect('numeric with no parts', qs(function (d) { d.questions[0].parts = []; }), 'questions.json', 'questions[0].parts', /at least one part/);
+expect('followUp rubric missing', qs(function (d) { delete d.questions[0].followUp.rubric; }), 'questions.json', 'questions[0].followUp.rubric', /missing/);
+
+// ── Firestore shape ──
+expect('a list inside a list', qs(function (d) { d.questions[1].options = [['a'], 'b']; }), 'questions.json', 'questions[1].options[0]', /inside a list/);
+
+// ── Package shape ──
+expect('empty folder', [], '(folder)', '(top)', /no course\.json or module\.json/);
+expect('two course.json files', COURSE.concat([{ path: 'other/course.json', text: '{}' }]), 'other/course.json, practice-course/course.json', '(folder)', /more than one/);
+expect('module.json with no questions.json while it has tests', COURSE.filter(function (f) { return !/questions\.json$/.test(f.path); }), 'module-00/questions.json', '(file)', /has tests/);
+expect('a module outside the course folder', COURSE.concat(MODULE_ONLY.map(function (f) { return { path: 'elsewhere/' + f.path, text: f.text }; })), 'elsewhere/module-00/module.json', '(folder)', /outside the course folder/);
+
+// ── Warnings do not block ──
+var warned = run(mod(function (d) { d.status = 'ready'; }));
+eq('status disagreeing with the course is a warning, not an error', [warned.errors.length, warned.warnings.length > 0, warned.warnings[0].field], [0, true, 'status']);
+
+// ── Messages name the file and field ──
+var one = run(qs(function (d) { d.questions[1].correct = 9; })).errors[0];
+eq('formatted problem: file, field and message', V.formatProblem(one), 'practice-course/module-00/questions.json: questions[1].correct: must be an option index from 0 to 2, not 9');
+
+console.log(checks + ' checks, ' + failures + ' failures');
+process.exit(failures ? 1 : 0);

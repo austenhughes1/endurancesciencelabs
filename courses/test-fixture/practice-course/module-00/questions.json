@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "moduleId": "module-00",
+  "numericDefaults": { "tolerance": { "rel": 0.02 } },
+  "questions": [
+    { "id": "q-num", "tags": ["skip", "exit"], "group": "A", "type": "numeric", "lesson": "l01",
+      "prompt": "A pretend runner has $T_{step} = 0.5$ s and $t_c = 0.25$ s.",
+      "parts": [
+        { "id": "flight_t", "label": "Pretend flight time", "unit": "s", "answer": 0.25 },
+        { "id": "force", "label": "Pretend force", "unit": "N", "answer": 1500, "tolerance": { "abs": 10 } }
+      ],
+      "solution": "$t_f = 0.5 - 0.25 = 0.25$ s.",
+      "followUp": { "prompt": "Pretend follow-up.", "rubric": ["Said something pretend"] } },
+    { "id": "q-mc", "tags": ["skip", "exit"], "group": "A", "type": "mc", "lesson": "l01",
+      "prompt": "Which pretend option is right?", "options": ["Wrong one", "Right one", "Also wrong"], "correct": 1,
+      "solution": "The second." },
+    { "id": "q-der", "tags": ["skip"], "group": "B", "type": "derivation", "lesson": "l02",
+      "prompt": "Pretend to derive $F = ma$.", "solution": "$$F = \\frac{d(mv)}{dt}$$",
+      "rubric": ["Wrote a pretend equation", "Named a pretend assumption"] },
+    { "id": "q-short", "tags": ["exit"], "type": "short", "lesson": "l02",
+      "prompt": "Say something pretend.", "solution": "Anything pretend.", "rubric": ["Said something"] }
+  ]
+}
