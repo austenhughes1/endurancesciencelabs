@@ -1,0 +1,225 @@
+// ════════════════════════════════════════════════════════════════
+// admin/courses/app.js
+//
+// "Course import" (docs/courses.md, "Import"): the admin picks a course or
+// module folder; the page validates it (CourseValidate), compares it with
+// what Firestore holds and, on Import, writes only the documents that
+// differ (CourseImport.planImport), in batches, each stamped importedAt.
+// Lessons and questions no longer in a module are deleted. Nothing here
+// reads or writes users/*. The rules let only the admin touch courses/*;
+// the gate below is the page's UX.
+// ════════════════════════════════════════════════════════════════
+'use strict';
+
+var ciState = { pkg: null, plan: null, busy: false, loadedHeld: false };
+
+function ciEsc(s) { return esLabs.escapeHtml(s == null ? '' : String(s)); }
+function ciDb() { return esLabs.db; }
+function ciIsAdmin() { return !!(esLabs.realUser && esLabs.isAdmin()); }
+function ciFmtTime(ts) {
+  if (!ts || !ts.toDate) return '';
+  try { return ts.toDate().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  catch (e) { return ''; }
+}
+
+// Read the chosen files: only .json and .md, as text.
+function ciReadFiles(fileList) {
+  var files = Array.prototype.filter.call(fileList, function (f) { return /\.(json|md)$/i.test(f.name) && f.size < 4 * 1024 * 1024; });
+  return Promise.all(files.map(function (f) {
+    return f.text().then(function (text) { return { path: f.webkitRelativePath || f.name, text: text }; });
+  }));
+}
+
+// What Firestore holds for the course and the package's modules.
+function ciLoadExisting(docs) {
+  var cref = ciDb().collection('courses').doc(docs.courseId);
+  var out = { course: null, modules: {} };
+  function data(snap) { var d = snap.data(); delete d.importedAt; return d; }
+  return cref.get().then(function (snap) {
+    if (snap.exists) out.course = data(snap);
+    return Promise.all(docs.modules.map(function (m) {
+      var mref = cref.collection('modules').doc(m.id);
+      var e = out.modules[m.id] = { data: null, lessons: {}, questions: {} };
+      return Promise.all([mref.get(), mref.collection('lessons').get(), mref.collection('questions').get()]).then(function (r) {
+        if (r[0].exists) e.data = data(r[0]);
+        r[1].forEach(function (d) { e.lessons[d.id] = data(d); });
+        r[2].forEach(function (d) { e.questions[d.id] = data(d); });
+      });
+    }));
+  }).then(function () { return out; });
+}
+
+function ciProblemsHtml(list, kind) {
+  if (!list.length) return '';
+  var title = kind === 'err'
+    ? list.length + (list.length === 1 ? ' problem' : ' problems') + ': nothing will be imported until ' + (list.length === 1 ? 'it is' : 'they are') + ' fixed'
+    : list.length + (list.length === 1 ? ' warning' : ' warnings') + ' (import is still allowed)';
+  return '<div class="esl-callout ' + (kind === 'err' ? 'esl-callout--bad' : 'esl-callout--gold') + '" role="' + (kind === 'err' ? 'alert' : 'note') + '" style="margin-top:14px">' +
+    '<p class="esl-callout-title">' + ciEsc(title) + '</p><ul class="ci-problems">' +
+    list.map(function (p) { return '<li>' + ciEsc(CourseValidate.formatProblem(p)) + '</li>'; }).join('') + '</ul></div>';
+}
+
+function ciIdList(label, ids) {
+  if (!ids.length) return '';
+  return '<div class="ci-ids">' + ciEsc(label) + ': ' + ciEsc(ids.join(', ')) + '</div>';
+}
+
+function ciPlanHtml(plan) {
+  var rows = '';
+  if (plan.course) {
+    rows += '<tr><th scope="row">Course <span class="ci-ids">' + ciEsc(plan.course.id) + '</span></th><td>' + ciStatusBadge(plan.course.status) + '</td>' +
+      '<td class="ci-ids">' + ciEsc(plan.course.versionFrom || '—') + ' &rarr; ' + ciEsc(plan.course.versionTo) + '</td><td colspan="2" class="esl-small">course.json: title, how it works, module list</td></tr>';
+  }
+  plan.modules.forEach(function (m) {
+    var l = m.lessons, q = m.questions;
+    rows += '<tr><th scope="row">Module ' + ciEsc(m.number) + ': ' + ciEsc(m.title) + ' <span class="ci-ids">' + ciEsc(m.id) + '</span>' +
+      (m.listedStatus ? ' <span class="esl-badge">' + ciEsc(m.listedStatus) + '</span>' : '') + '</th>' +
+      '<td>' + ciStatusBadge(m.status) + '</td>' +
+      '<td class="ci-ids">' + ciEsc(m.versionFrom || '—') + ' &rarr; ' + ciEsc(m.versionTo) + '</td>' +
+      '<td>' + m.lessonCount + ' lessons' + ciIdList('added', l.added) + ciIdList('changed', l.changed) + ciIdList('removed', l.removed) + '</td>' +
+      '<td>' + m.questionCount + ' questions' + ciIdList('added', q.added) + ciIdList('changed', q.changed) + ciIdList('removed', q.removed) + '</td></tr>';
+  });
+  return '<div class="esl-table-wrap"><table class="esl-table ci-table"><thead><tr><th scope="col">Package</th><th scope="col">Status</th><th scope="col">Content version</th><th scope="col">Lessons</th><th scope="col">Questions</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>';
+}
+function ciStatusBadge(s) {
+  return s === 'new' ? '<span class="esl-badge esl-badge--accent">New</span>'
+    : s === 'changed' ? '<span class="esl-badge esl-badge--warn">Changes</span>'
+    : '<span class="esl-badge">Unchanged</span>';
+}
+
+function ciResetPlan() {
+  ciState.plan = null;
+  document.getElementById('ci-plan-sec').hidden = true;
+  document.getElementById('ci-import').disabled = true;
+  document.getElementById('ci-import-note').textContent = '';
+}
+
+function ciCheck(fileList) {
+  var check = document.getElementById('ci-check');
+  ciResetPlan();
+  ciState.pkg = null;
+  if (!fileList || !fileList.length) { document.getElementById('ci-picked').textContent = 'No folder chosen.'; check.innerHTML = ''; return; }
+  var first = fileList[0].webkitRelativePath || '';
+  document.getElementById('ci-picked').textContent = (first.split('/')[0] || 'Folder') + ' (' + fileList.length + ' files)';
+  check.innerHTML = '<div class="esl-loading" role="status" style="margin-top:14px"><span class="esl-spin" aria-hidden="true"></span>Checking the package&hellip;</div>';
+  ciReadFiles(fileList).then(function (files) {
+    var pkg = CourseImport.buildPackage(files);
+    var result = CourseValidate.validatePackage(pkg);
+    if (result.errors.length) { check.innerHTML = ciProblemsHtml(result.errors, 'err') + ciProblemsHtml(result.warnings, 'warn'); return null; }
+    ciState.pkg = pkg;
+    var docs = CourseImport.docsFor(pkg);
+    check.innerHTML = '<div class="esl-callout esl-callout--good" role="status" style="margin-top:14px"><p class="esl-callout-title">The package checks out</p>' +
+      (pkg.course ? 'Course ' + ciEsc(docs.courseId) + ', ' : 'Module folder for course ' + ciEsc(docs.courseId) + ', ') +
+      docs.modules.length + (docs.modules.length === 1 ? ' module' : ' modules') + '. Comparing with Firestore&hellip;</div>' +
+      ciProblemsHtml(result.warnings, 'warn');
+    return ciLoadExisting(docs).then(function (existing) { return ciShowPlan(docs, existing, result); });
+  }).catch(function (e) {
+    check.innerHTML = '<p class="esl-field-error" role="alert" style="margin-top:14px">Could not read the folder or Firestore: ' + ciEsc(e && e.message) + '</p>';
+  });
+}
+
+function ciShowPlan(docs, existing, result) {
+  var plan = CourseImport.planImport(docs, existing);
+  var check = document.getElementById('ci-check');
+  if (plan.errors.length) { check.innerHTML = ciProblemsHtml(plan.errors, 'err') + ciProblemsHtml(result.warnings, 'warn'); return; }
+  check.innerHTML = '<div class="esl-callout esl-callout--good" role="status" style="margin-top:14px"><p class="esl-callout-title">The package checks out</p>' +
+    'No problems found in ' + docs.modules.length + (docs.modules.length === 1 ? ' module' : ' modules') + '.</div>' + ciProblemsHtml(result.warnings, 'warn');
+  ciState.plan = plan;
+  var sets = plan.ops.filter(function (o) { return o.type === 'set'; }).length, dels = plan.ops.length - sets;
+  document.getElementById('ci-plan').innerHTML = ciPlanHtml(plan);
+  document.getElementById('ci-plan-sec').hidden = false;
+  var btn = document.getElementById('ci-import');
+  btn.disabled = !plan.ops.length;
+  document.getElementById('ci-import-note').textContent = plan.ops.length
+    ? sets + (sets === 1 ? ' document' : ' documents') + ' to write' + (dels ? ', ' + dels + ' to delete' : '') + '.'
+    : 'Firestore already matches this package. Nothing to import.';
+}
+
+function ciImport() {
+  var plan = ciState.plan;
+  if (!plan || !plan.ops.length || ciState.busy) return;
+  var dels = plan.ops.filter(function (o) { return o.type === 'delete'; }).length;
+  if (dels && !window.confirm('This deletes ' + dels + (dels === 1 ? ' lesson or question that is' : ' lessons or questions that are') + ' no longer in the package. Progress is kept. Import?')) return;
+  ciState.busy = true;
+  var btn = document.getElementById('ci-import'), note = document.getElementById('ci-import-note');
+  btn.disabled = true; btn.textContent = 'Importing…';
+  var db = ciDb(), FV = esLabs.firebase.firestore.FieldValue;
+  var groups = CourseImport.batches(plan.ops, 400), done = 0;
+  var chain = Promise.resolve();
+  groups.forEach(function (ops) {
+    chain = chain.then(function () {
+      var batch = db.batch();
+      ops.forEach(function (op) {
+        var ref = db.doc(op.path);
+        if (op.type === 'delete') batch.delete(ref);
+        else batch.set(ref, Object.assign({}, op.data, { importedAt: FV.serverTimestamp() }));
+      });
+      return batch.commit().then(function () { done += ops.length; note.textContent = done + ' of ' + plan.ops.length + ' written…'; });
+    });
+  });
+  chain.then(function () {
+    esLabs.toast('Imported: ' + plan.ops.length + (plan.ops.length === 1 ? ' change.' : ' changes.'));
+    var docs = CourseImport.docsFor(ciState.pkg);
+    return ciLoadExisting(docs).then(function (existing) { ciShowPlan(docs, existing, CourseValidate.validatePackage(ciState.pkg)); });
+  }).catch(function (e) {
+    note.textContent = '';
+    esLabs.toast('Import stopped after ' + done + ' of ' + plan.ops.length + ': ' + (e && e.message) + '. Importing again finishes it.', { err: true });
+    btn.disabled = false;
+  }).then(function () {
+    ciState.busy = false;
+    btn.textContent = 'Import';
+    ciLoadHeld();
+  });
+}
+
+// The courses and modules Firestore holds.
+function ciLoadHeld() {
+  var host = document.getElementById('ci-held');
+  ciDb().collection('courses').get().then(function (snap) {
+    if (snap.empty) { host.innerHTML = '<p class="esl-empty">No course imported yet.</p>'; return; }
+    return Promise.all(snap.docs.map(function (c) {
+      return c.ref.collection('modules').get().then(function (ms) { return { course: c, modules: ms.docs }; });
+    })).then(function (list) {
+      host.innerHTML = list.map(function (it) {
+        var c = it.course.data();
+        var mods = it.modules.map(function (m) { return m.data(); }).sort(function (a, b) { return a.number - b.number; });
+        return '<div class="esl-table-wrap" style="margin-bottom:14px"><table class="esl-table ci-table ci-held"><thead><tr><th scope="col">' + ciEsc(c.title) +
+          ' <span class="ci-ids">' + ciEsc(it.course.id) + ' · ' + ciEsc(c.contentVersion) + '</span></th><th scope="col">Status</th><th scope="col">Content version</th><th scope="col">Imported</th></tr></thead><tbody>' +
+          (mods.length ? mods.map(function (m) {
+            return '<tr><td>Module ' + ciEsc(m.number) + ': ' + ciEsc(m.title) + '</td><td>' + ciEsc(m.status) + '</td><td class="ci-ids">' + ciEsc(m.contentVersion) + '</td><td>' + ciEsc(ciFmtTime(m.importedAt)) + '</td></tr>';
+          }).join('') : '<tr><td colspan="4" class="esl-small">No modules imported.</td></tr>') +
+          '</tbody></table></div>';
+      }).join('');
+    });
+  }).catch(function (e) {
+    host.innerHTML = '<p class="esl-field-error">Could not read Firestore: ' + ciEsc(e && e.message) + '</p>';
+  });
+}
+
+if (typeof esLabs !== 'undefined' && document.getElementById('ci-app')) {
+  esLabs.mountNav('#ci-nav', { active: '' });
+  esLabs.mountAuthGate('#ci-gate', {
+    eyebrow: '◉ Admin',
+    headline: 'Course import',
+    sub: 'This console is restricted to the Endurance Science Labs admin account. Sign in to continue.',
+    microcopy: 'Admin account only',
+    requireAdmin: true,
+    emailDefault: 'signin',
+    foot: '<a href="/account/">&larr; Back to my account</a>'
+  });
+  document.getElementById('ci-choose').addEventListener('click', function () { var f = document.getElementById('ci-folder'); f.value = ''; f.click(); });
+  document.getElementById('ci-folder').addEventListener('change', function (e) { ciCheck(e.target.files); });
+  document.getElementById('ci-import').addEventListener('click', ciImport);
+  esLabs.onAuthChange(function () {
+    var app = document.getElementById('ci-app');
+    if (ciIsAdmin()) {
+      app.classList.add('show');
+      if (!ciState.loadedHeld) { ciState.loadedHeld = true; ciLoadHeld(); }
+    } else {
+      app.classList.remove('show');
+      ciState.loadedHeld = false;
+      ciResetPlan();
+    }
+  });
+}
