@@ -40,6 +40,14 @@ function userRef() { return db().collection('users').doc(C.uid); }
 function stateRef(cid) { return userRef().collection('courseState').doc(cid); }
 function main() { return document.getElementById('crs-main'); }
 function href() { return '#/' + Array.prototype.slice.call(arguments).map(encodeURIComponent).join('/'); }
+// "3" -> "3 weeks"; "3, or skip by test" -> "3 weeks, or skip by test"; anything naming weeks as is.
+function weeksText(w) {
+  w = String(w || '').trim();
+  if (!w || /week/i.test(w)) return w;
+  var m = /^(\d+(?:\s*(?:to|-|–)\s*\d+)?)(.*)$/.exec(w);
+  if (!m) return w;
+  return m[1] + (m[1] === '1' ? ' week' : ' weeks') + m[2];
+}
 function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
 function isAdmin() { return !!(esLabs.realUser && esLabs.isAdmin()); }
 function fmtDate(v) {
@@ -260,7 +268,7 @@ function viewCourse(p, token) {
         var locked = entry.status === 'planned';
         var title = 'Module ' + esc(entry.number) + ' · ' + esc(entry.title);
         var meta = [];
-        if (entry.weeks) meta.push(esc(entry.weeks) + (/week/i.test(entry.weeks) ? '' : ' weeks'));
+        if (entry.weeks) meta.push(esc(weeksText(entry.weeks)));
         var prog = '';
         if (!locked && mod) {
           var pr = moduleProgress(cid, mod);
@@ -271,7 +279,7 @@ function viewCourse(p, token) {
         }
         var head = locked || !mod ? '<span class="crs-modtitle">' + title + '</span>' : '<a class="crs-modtitle" href="' + href(cid, entry.id) + '">' + title + '</a>';
         return '<li class="crs-mod' + (locked ? ' crs-mod--locked' : '') + '">' +
-          '<div class="crs-mod-main">' + head + ' ' + (locked ? '<span class="esl-badge">&#128274; Planned</span>' : statusBadge(entry.status)) + ' ' + learnerBadge(moduleStatusOf(cid, entry.id)) +
+          '<div class="crs-mod-main">' + head + ' ' + (locked ? '<span class="esl-badge">Planned</span>' : statusBadge(entry.status)) + ' ' + learnerBadge(moduleStatusOf(cid, entry.id)) +
             '<p class="crs-done-when"><span class="crs-label">Done when</span> ' + esc(entry.doneWhen) + '</p></div>' +
           '<div class="crs-mod-side">' + (meta.length ? '<span class="esl-small">' + meta.join(' · ') + '</span>' : '') + prog + '</div></li>';
       }).join('') + '</ol></section>';
@@ -289,7 +297,7 @@ function viewCourse(p, token) {
       '<p class="esl-sec-sub">Side questions that would take more than two sessions. Park them here and keep going.</p></div></div>' +
       '<div class="esl-card"><ul class="crs-lot" id="crs-lot"></ul>' +
       '<form class="crs-lot-form" id="crs-lot-form"><label class="esl-sr-only" for="crs-lot-text">New parking-lot question</label>' +
-      '<input class="esl-input" id="crs-lot-text" maxlength="500" placeholder="A side question to come back to" autocomplete="off">' +
+      '<input class="esl-input crs-lot-text" id="crs-lot-text" maxlength="500" placeholder="A side question to come back to" autocomplete="off">' +
       '<label class="esl-sr-only" for="crs-lot-mod">Module</label><select class="esl-input crs-lot-mod" id="crs-lot-mod"><option value="">No module</option>' +
       (course.modules || []).map(function (m) { return '<option value="' + esc(m.id) + '">Module ' + esc(m.number) + '</option>'; }).join('') +
       '</select><button class="esl-btn" type="submit">Add</button></form></div></section>';
@@ -363,7 +371,7 @@ function moduleGuard(cid, mid, token) {
   var entry = courseEntry(cid, mid);
   var mod = (C.modules[cid] || {})[mid];
   if (!entry) { paint(token, back(href(cid), course.title) + '<h1 class="esl-h1">Module not found</h1>'); return null; }
-  if (entry.status === 'planned') { setTitle(entry.title); paint(token, lockedHtml(cid, entry, '&#128274; This module is planned. Its content is not written yet.')); return null; }
+  if (entry.status === 'planned') { setTitle(entry.title); paint(token, lockedHtml(cid, entry, 'This module is planned. Its content is not written yet.')); return null; }
   if (!mod) { setTitle(entry.title); paint(token, lockedHtml(cid, entry, 'This module is not imported yet. Use <a class="esl-link" href="/admin/courses/">Course import</a>.')); return null; }
   return { course: course, entry: entry, mod: mod };
 }
@@ -381,7 +389,7 @@ function viewModule(p, token) {
     var pr = moduleProgress(cid, mod);
 
     var html = back(href(cid), course.title) +
-      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + (mod.weeks ? ' · ' + esc(mod.weeks) + (/week/i.test(mod.weeks) ? '' : ' weeks') : '') + '</span>' +
+      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + (mod.weeks ? ' · ' + esc(weeksText(mod.weeks)) : '') + '</span>' +
       '<h1 class="esl-h1">' + esc(mod.title) + '</h1>' +
       '<p class="crs-badges">' + statusBadge(g.entry.status) + ' ' + learnerBadge(moduleStatusOf(cid, mid)) + ' <span class="esl-small">' + pr.lessonsDone + ' / ' + pr.lessons + ' lessons done</span>' +
       ' <span class="esl-small">· content ' + esc(mod.contentVersion) + '</span></p></header>' +

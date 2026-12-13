@@ -33,6 +33,13 @@ account/, admin/users/, admin/codes/                signed-in account and admin 
                     (admin/codes/: esFormLab access codes; admin/users/add-user.js:
                     Add user, an account with a temporary password, optionally
                     emailed, + .test.js; docs/admin-add-user.md)
+admin/courses/      Course import: validates a course content folder and writes
+                    only what changed to courses/* (docs/courses.md)
+courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
+                    lib/ (validator, import plan, grading, maths protection, stride
+                    model; pure, + .test.js beside it), test-fixture/ (a made-up
+                    course). Course content is private: courses-content/ at the
+                    repo root is in .gitignore and never committed
 esformlab/          running form analysis; docs/esformlab.md describes it. Node suites:
                     detect-issues (rules, report), gait-metrics (metric code, ranges,
                     side-view test, reference-data parity), frame-store (coverage),
@@ -99,7 +106,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all thirty-four suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all thirty-nine suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -140,6 +147,11 @@ node functions/esformlab-report-data.test.js
 node esformlab/page-flows.test.js
 node esformlab/event-report.test.js
 node esformlab/access-codes.test.js
+node courses/stride-model.test.js
+node courses/course-math.test.js
+node courses/course-grade.test.js
+node courses/course-validate.test.js
+node courses/course-import.test.js
 ```
 
 There is no lint, typecheck or build. Page behaviour in a browser is not
@@ -163,6 +175,8 @@ resolution from Garmin files: garmin-series runs 160; garmin 684 with `npm insta
 137; esformlab/access-codes (last) 78, 81 since the code field opens for everyone (b9c84c7).
 2026-12-12, Add user: shared/temp-password (after analytics) runs 24; functions/new-accounts
 (after functions/access-codes) 88; admin/users/add-user (after it) 49.
+2026-12-12, Courses: five suites run last, in this order: stride-model 55, course-math 53,
+course-grade 92, course-validate 75, course-import 45.
 
 ## Conventions
 

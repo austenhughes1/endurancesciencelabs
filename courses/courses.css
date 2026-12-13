@@ -47,7 +47,7 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-lot-item.is-done label { color:var(--muted2); text-decoration:line-through }
 .crs-lot-when { white-space:nowrap }
 .crs-lot-form { display:flex; flex-wrap:wrap; gap:8px }
-.crs-lot-form .esl-input:first-of-type { flex:1 1 260px }
+.crs-lot-text { flex:1 1 260px; min-width:0 }
 .crs-lot-mod { flex:0 0 140px }
 
 /* Lessons and readings (module page) */

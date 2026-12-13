@@ -11,12 +11,80 @@ package (`courses-content/`) is private and never committed.
 - [x] (a) `courses-content/` in .gitignore (checked with `git check-ignore`); package placed at the repo root
 - [x] (b) pure libraries + suites: validator, grading, stride model, maths protection, import plan (courses/lib/, courses/*.test.js, made-up fixture in courses/test-fixture/)
 - [x] (c) Firestore rules for courses/* and users/{uid}/course* (emulator, project demo-courses: 23 checks, admin yes; other account, signed out and admin-on-another-user no; existing user-doc read and catch-all unchanged)
-- [x] (d) /admin/courses/ import page (browser check pending, see g)
-- [x] (e) /courses/ shell: course, module, lesson, test views; widgets (browser check pending, see g)
-- [ ] (f) docs/courses.md, AGENTS.md, account page link, npm test green
-- [ ] (g) local checks: validator and real render libraries over the real package; browser check
-- [ ] report
+- [x] (d) /admin/courses/ import page
+- [x] (e) /courses/ shell: course, module, lesson, test views; widgets
+- [x] (f) docs/courses.md, AGENTS.md, account page link, npm test green (39 suites)
+- [x] (g) local checks: validator over the real package; browser check (below)
+- [x] report (2026-12-12); not deployed or pushed: waiting on the owner
+
+## Checks (2026-12-12)
+
+- Validator over the real `courses-content/running-mechanics`: 0 errors, 0
+  warnings (21 files, 2 modules). Module 1's folder alone: 0 errors. First
+  import plans 58 writes; the same package again plans 0.
+- Browser, in the local render harness (mock Firebase with the site's rules
+  ported, real marked/DOMPurify/KaTeX from jsdelivr), real package, admin:
+  import, then each of the 16 lessons (Module 0 and 1): every formula
+  typeset, 0 KaTeX errors, no stray `$`, tables rendered; lesson and reading
+  ticks, paper notes, memo and a parking-lot item (add, tick) survive a
+  reload; calculator in lesson 7 gives both brief vectors (0.333 s, 0.093 s,
+  0.360, 2.18 BW, 1,498 N; 0.353 s, 0.093 s, 0.368, 2.13 BW, 1,255 N) and the
+  no-flight message; skip test all right: passed, module "Skipped by test";
+  exit test with wrong answers: 7 of 10, not passed; attempts listed on the
+  module page; Module 1: 9 lessons, exit test only, no widget; Module 3
+  locked. Re-import after reload: "already matches"; an edited lesson 3:
+  1 write (`changed: l03`); `mc.correct` set to 7: refused,
+  `module-00/questions.json: questions[7].correct`. Dark 1280 and light 390
+  (no sideways overflow).
+- Signed out, athlete and non-admin coach on /courses/, a module route and
+  /admin/courses/: gate shown, app hidden, nothing rendered or read.
+- Admin acting as an athlete: a lesson tick lands in the admin's own
+  courseState; nothing is written to the athlete.
+- Not checked: the real Firestore and the live site (no deploy); Safari and
+  Firefox (the harness is Chromium); a folder picked by hand (the harness
+  sets the folder input programmatically).
+- Harness fixes made for this (in ~/esl-ux-audit/harness, outside the repo):
+  its rules port gained the courses rules, and its nested-array check now
+  resets inside a map, as the real SDK does (it refused
+  `lessons[].sources`, which Firestore accepts).
 
 ## Decisions
 
+- Kept from the brief: folder import in the browser; one shell with hash
+  routing; self-marked rubrics; answers stored with questions while
+  admin-only; one state document per course.
+- Import writes only documents that differ (order-insensitive compare,
+  `importedAt` ignored). That is what makes "import twice changes nothing" and
+  "an edited lesson updates only that lesson" literally true.
+- Routes `#/{c}/{m}/test/{t}` and `#/{c}/{m}/attempt/{id}`; the validator
+  reserves lesson ids `test` and `attempt`.
+- Ids that reach routes or doc ids are strict (`a-z0-9` and single hyphens);
+  in-document keys (answer parts like `sem_r`, template fields, media) may use
+  `_`. The real content uses underscores in part ids.
+- A reading must have an entry in `sources[]` (the brief lists "a lesson or
+  reading `sources` id missing"; readings carry no `sources`, and every
+  reading in the content is in the ledger).
+- `numericDefaults` from questions.json is stored on the module doc; question
+  docs gain `order` (file order for fixed tests).
+- Attempts with derivation/short questions save at submit with status
+  `marking`; "Record my marks" completes them, so an abandoned marking is
+  not lost. Follow-up self-checks save on any attempt and are not scored.
+- Test drafts (draw + typed answers) live in localStorage until submit.
+- Course page: modules first (status, lessons done, core readings done, a
+  bar, passed/skipped), then how it works, then the parking lot.
+- Libraries: marked 18.4.1, DOMPurify 3.5.1, KaTeX 0.19.1, pinned with SRI.
+- No emoji in the UI (headless and some systems lack the font).
+
 ## To go live (owner)
+
+1. Firestore rules: paste `firestore.rules.txt` into the console (or the
+   rules-only deploy recipe) and publish. Test first in the Rules Playground:
+   admin reads `courses/running-mechanics`; another uid is denied; the admin
+   writes `users/<admin uid>/courseState/running-mechanics`.
+2. Site: merge `feat/courses` to main and push (publishes /courses/,
+   /admin/courses/ and the account page's two new links). No Cloud Function
+   changes.
+3. Sign in as admin, open /admin/courses/, choose
+   `courses-content/running-mechanics`, review the table, Import.
+4. Open /courses/ and take the Module 0 skip test.
+
