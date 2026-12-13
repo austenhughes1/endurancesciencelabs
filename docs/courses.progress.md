@@ -122,7 +122,8 @@ link out to one.
   (courses/paper-reader.js, PDF.js drawing to canvases); free ones keep the
   browser viewer with new tab and download
 - [x] owner OK to commit and push (2026-12-13)
-- [ ] owner: import the content folder again (writes the 13 papers)
+- [x] owner imported the content folder with its 13 papers (2026-12-13), after
+  drag and drop was added to Course import (2cb204f, live)
 
 Checks:
 
