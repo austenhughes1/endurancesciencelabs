@@ -88,3 +88,12 @@ package (`courses-content/`) is private and never committed.
    `courses-content/running-mechanics`, review the table, Import.
 4. Open /courses/ and take the Module 0 skip test.
 
+
+## Live 2026-12-12
+
+- Rules: `firebase deploy --only firestore:rules --project es-form-labs` (from a
+  temp folder holding a copy of firestore.rules.txt). A signed-out REST read of
+  `courses/running-mechanics` answers 403; `computed_ranges/male` still 200.
+- Site: feat/courses fast-forwarded to main at 0717cb9; /courses/ and
+  /admin/courses/ served.
+- Waiting on the owner: import the package and take the Module 0 skip test.
