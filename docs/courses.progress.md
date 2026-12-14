@@ -175,5 +175,9 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
   course-validate 119, course-import 77)
 - [x] content: module-00/equations.json (private), 26 equations, 0 errors and 0 warnings;
   every card's starting numbers match the lesson's worked numbers
-- [ ] browser check (harness, fixture and the real module)
+- [x] browser check (harness, fixture and the real module): 26 cards, every calculator starts with
+  a result, no KaTeX errors, no page errors; Find, Reset and a bad number checked; 1280 dark and
+  light, 390 and 360 light with nothing wider than the page. Fixed on the way (44599ab): jumps and
+  deep links stopped under the sticky nav; "this lesson's 1 equation, each with"; a value wrapping
+  from its unit. Content: two wide display equations stacked for phones
 - [ ] report; push waits on the owner
