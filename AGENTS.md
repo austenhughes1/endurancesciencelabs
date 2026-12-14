@@ -35,6 +35,10 @@ account/, admin/users/, admin/codes/                signed-in account and admin 
                     emailed, + .test.js; docs/admin-add-user.md)
 admin/courses/      Course import: validates a course content folder and writes
                     only what changed to courses/* (docs/courses.md)
+admin/overlay/      Overlay video (admin only): one clip posed on every frame with
+                    esFormLab's v2 tracker + Thunder, replayed with drawPose's overlay,
+                    exported with MediaRecorder; nothing leaves the browser.
+                    overlay-lib.js is the pure part (+ .test.js; docs/admin-overlay.md)
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
@@ -109,7 +113,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all thirty-nine suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -155,6 +159,7 @@ node courses/course-math.test.js
 node courses/course-grade.test.js
 node courses/course-validate.test.js
 node courses/course-import.test.js
+node admin/overlay/overlay-lib.test.js
 ```
 
 There is no lint, typecheck or build. Page behaviour in a browser is not
@@ -181,6 +186,8 @@ resolution from Garmin files: garmin-series runs 160; garmin 684 with `npm insta
 2026-12-12, Courses: five suites run last, in this order: stride-model 55, course-math 53,
 course-grade 92, course-validate 75, course-import 45.
 2026-12-13, papers in Courses: course-validate runs 85, course-import 68.
+2026-12-14, Overlay video: admin/overlay/overlay-lib runs last, 45 checks; gait-metrics runs 263
+(drawPose's angles and note options).
 
 ## Conventions
 

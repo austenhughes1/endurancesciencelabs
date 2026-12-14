@@ -534,6 +534,11 @@ function sideViewChecks() {
   eq('drawPose, frontal-looking pose in the side clip: no angles, not-a-side-view note', [ctx.isSideView(back), draw(back, { view: 'side' })],
     [false, ['Not a side view -- pose overlay only']]);
   eq('drawPose, an unknown view falls back to isSideView', draw(back, { view: 'diagonal' }), [OVERLAY_ONLY]);
+  // admin/overlay/ options: angles:false draws no labels at all; note:false keeps angles but drops the caption
+  eq('drawPose, angles:false on a side pose: no text', draw(side, { view: 'side', angles: false }), []);
+  eq('drawPose, note:false on a front clip: no caption', draw(side, { view: 'front', note: false }), []);
+  eq('drawPose, note:false on a frontal pose in the side clip: no caption', draw(back, { view: 'side', note: false }), []);
+  ok('drawPose, note:false keeps side angles', draw(side, { view: 'side', note: false }).some(function (x) { return /°$/.test(x); }));
 }
 
 // ── 7. reference-data/index.html keeps copies of this maths: they must agree ──

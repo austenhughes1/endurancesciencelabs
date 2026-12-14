@@ -44,16 +44,19 @@ function isSideView(kps){
 // side card's "Side view required" verdict (ph.sideView), so a frame the page calls
 // unusable never shows angles. A side-clip frame that fails gets a "Not a side view" note;
 // a front/back clip always gets the "pose overlay only" note. Without a view, isSideView
-// decides from the pose, as before.
+// decides from the pose, as before. opts.angles === false draws the skeleton only (no trunk
+// line, no arcs); opts.note === false leaves out the "pose overlay only" caption. esFormLab
+// passes neither; the admin overlay video page (admin/overlay/) uses both.
 function drawPose(ctx,kps,W,H,opts){
   var view = opts && (opts.view === 'side' || opts.view === 'front' || opts.view === 'back') ? opts.view : null;
-  var sideOverlay = (view === null || view === 'side') && isSideView(kps);
+  var sideOverlay = !(opts && opts.angles === false) && (view === null || view === 'side') && isSideView(kps);
+  var note = !(opts && opts.note === false);
   ctx.save();SKELETON.forEach(function(pair){var a=pair[0],b=pair[1];var ka=kps[a],kb=kps[b];if(!ka||!kb||ka.score<MIN_CONF||kb.score<MIN_CONF)return;ctx.beginPath();ctx.moveTo(ka.x,ka.y);ctx.lineTo(kb.x,kb.y);ctx.strokeStyle=LEFT_KPS.has(a)&&LEFT_KPS.has(b)?'#00d4aa':RIGHT_KPS.has(a)&&RIGHT_KPS.has(b)?'#ff6b35':'#8b7cf8';ctx.lineWidth=Math.max(2,W*0.003);ctx.lineCap='round';ctx.globalAlpha=0.85;ctx.stroke();});
   ctx.globalAlpha=1;var r=Math.max(4,W*0.007);
   kps.forEach(function(k,i){if(!k||k.score<MIN_CONF)return;ctx.beginPath();ctx.arc(k.x,k.y,r,0,2*Math.PI);ctx.fillStyle=i<5?'#fff':LEFT_KPS.has(i)?'#00d4aa':'#ff6b35';ctx.fill();ctx.strokeStyle='rgba(0,0,0,.55)';ctx.lineWidth=Math.max(1.5,W*0.002);ctx.stroke();});
   if(sideOverlay){
     drawAngles(ctx,kps,W);
-  } else {
+  } else if(note && !(opts && opts.angles === false)){
     ctx.save();
     var fs=Math.max(12,Math.min(18,W*0.02));
     ctx.font='700 '+fs+'px "Space Mono","Courier New",monospace';

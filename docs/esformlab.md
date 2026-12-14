@@ -2145,6 +2145,10 @@ view given, on any pose that fails the test). The trunk label on the overlay is 
 raw lean without the facing-direction sign, so it can show the opposite sign to the
 `trunk` metric when the runner faces left.
 
+Two options esFormLab never passes, used by the admin overlay video page
+(docs/admin-overlay.md): `opts.angles === false` draws the skeleton only, and
+`opts.note === false` leaves out the caption.
+
 ---
 
 ## 8. The six issue rules (`detectIssues`, `gait-engine.js:600-911`)

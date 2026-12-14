@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>try{if(localStorage.getItem('esl-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Overlay video &mdash; Endurance Science Labs</title>
+<meta name="description" content="Admin tool: a running clip with the esFormLab pose and angle overlay on every frame.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/site.css?v=20261204">
+<style>
+  body { min-height:100vh; margin:0 }
+  #ov-app { display:none }
+  #ov-app.show { display:block }
+  .ov-drop { margin-top:4px; border-style:dashed; border-width:2px; text-align:center; padding:28px 20px; transition:border-color .15s, background .15s }
+  .ov-drop.over { border-color:var(--accent-ink); background:var(--hover) }
+  .ov-drop-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:12px; margin-top:14px }
+  .ov-hint { margin:8px 0 0; font:400 12px/1.5 var(--ui); color:var(--muted2) }
+  .ov-file { font:600 13px/1.4 var(--ui); color:var(--text) }
+  .ov-progress { margin-top:16px }
+  .ov-bar { height:6px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-pill); overflow:hidden; margin-top:10px }
+  .ov-bar > i { display:block; height:100%; width:0; background:var(--cyan); transition:width .2s }
+  .ov-step { font:400 13px/1.45 var(--ui); color:var(--muted2) }
+  .ov-player { margin-top:16px; padding:0; overflow:hidden }
+  .ov-stage { background:#06080d; display:flex; align-items:center; justify-content:center }
+  .ov-stage canvas { display:block; max-width:100%; max-height:72vh; width:auto; height:auto }
+  .ov-controls { padding:14px 18px 16px; display:grid; gap:12px }
+  .ov-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px }
+  .ov-time { font:700 13px/1.2 var(--mono); font-variant-numeric:tabular-nums; color:var(--text); min-width:170px }
+  .ov-scrub { width:100%; accent-color:var(--cyan); margin:0 }
+  .ov-label { font:600 12px/1.2 var(--ui); color:var(--muted2) }
+  .ov-spacer { flex:1 1 auto }
+  .ov-range { font:400 12px/1.4 var(--mono); color:var(--muted2) }
+  .ov-export { border-top:1px solid var(--border); padding-top:12px }
+  .ov-export-status { font:400 13px/1.45 var(--ui); color:var(--muted2) }
+  .ov-keys { font:400 12px/1.45 var(--ui); color:var(--muted2) }
+  .ov-keys kbd { font:700 11px/1 var(--mono); padding:2px 5px; border:1px solid var(--border2); border-radius:4px; background:var(--panel2) }
+  [hidden] { display:none !important }
+</style>
+</head>
+<body>
+
+<nav class="eslabs-nav" id="ov-nav"></nav>
+<div id="ov-gate"></div>
+
+<div id="ov-app">
+  <main id="main" class="esl-wrap">
+    <header class="esl-page-head">
+      <span class="esl-eyebrow">&#9673; Admin</span>
+      <h1 class="esl-h1">Overlay video</h1>
+      <p class="esl-sub">One running clip with esFormLab's pose overlay on every frame: MoveNet Thunder through the v2 tracker, the same skeleton, trunk line and joint angles as the analysis. The video stays in this browser; nothing is uploaded or saved.</p>
+    </header>
+
+    <section class="esl-card ov-drop" id="ov-drop" aria-labelledby="ov-pick-title">
+      <h2 class="esl-h3" id="ov-pick-title" style="margin:0">Choose a video</h2>
+      <p class="ov-hint">Drag a clip onto this box or choose one. Up to 30 s keeps every frame of a 60 fps clip; longer clips are stored at a lower frame rate.</p>
+      <div class="ov-drop-row">
+        <span class="ov-label" id="ov-view-label">Camera</span>
+        <div class="esl-seg" role="group" aria-labelledby="ov-view-label" id="ov-view">
+          <button type="button" data-view="side" aria-pressed="true">Side</button>
+          <button type="button" data-view="front" aria-pressed="false">Front</button>
+          <button type="button" data-view="back" aria-pressed="false">Back</button>
+        </div>
+        <label class="esl-btn" for="ov-input">Choose video</label>
+        <input type="file" id="ov-input" accept="video/*" hidden>
+      </div>
+      <p class="ov-hint">Angles are drawn on side clips, on frames where the runner is side-on. Front and back clips get the skeleton.</p>
+      <div class="ov-progress" id="ov-progress" hidden>
+        <div class="ov-file" id="ov-file"></div>
+        <div class="ov-step" id="ov-step" role="status" aria-live="polite"></div>
+        <div class="ov-bar" aria-hidden="true"><i id="ov-bar"></i></div>
+        <div class="ov-drop-row"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" id="ov-cancel">Cancel</button></div>
+      </div>
+      <p class="esl-field-error" id="ov-error" role="alert"></p>
+    </section>
+
+    <section class="esl-card ov-player" id="ov-player" hidden aria-label="Overlay player">
+      <div class="ov-stage"><canvas id="ov-canvas" width="16" height="9"></canvas></div>
+      <div class="ov-controls">
+        <input type="range" class="ov-scrub" id="ov-scrub" min="0" max="0" step="1" value="0" aria-label="Frame">
+        <div class="ov-row">
+          <button type="button" class="esl-btn esl-btn--outline esl-btn--sm" id="ov-back" aria-label="Back one frame">&minus;1f</button>
+          <button type="button" class="esl-btn esl-btn--sm" id="ov-play" style="min-width:76px">&#9654; Play</button>
+          <button type="button" class="esl-btn esl-btn--outline esl-btn--sm" id="ov-fwd" aria-label="Forward one frame">+1f</button>
+          <span class="ov-time" id="ov-time" aria-live="off">0.00 s</span>
+          <span class="ov-spacer"></span>
+          <span class="ov-label" id="ov-speed-label">Speed</span>
+          <div class="esl-seg" role="group" aria-labelledby="ov-speed-label" id="ov-speed"></div>
+        </div>
+        <div class="ov-row" role="group" aria-label="Overlay options">
+          <button type="button" class="esl-chip" id="ov-loop" aria-pressed="true">Loop</button>
+          <button type="button" class="esl-chip" id="ov-show" aria-pressed="true">Overlay</button>
+          <button type="button" class="esl-chip" id="ov-angles" aria-pressed="true">Angles</button>
+          <button type="button" class="esl-chip" id="ov-smooth" aria-pressed="false" title="Averages each point over the two frames either side, for display only">Smooth</button>
+          <button type="button" class="esl-chip" id="ov-swap" aria-pressed="false" title="Left and right on the wrong legs? Swap them on every frame">Swap L/R</button>
+          <span class="ov-spacer"></span>
+          <button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" id="ov-in">Set start</button>
+          <button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" id="ov-out">Set end</button>
+          <button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" id="ov-clear-range">Clear range</button>
+          <span class="ov-range" id="ov-range"></span>
+        </div>
+        <div class="ov-row ov-export">
+          <button type="button" class="esl-btn esl-btn--purple esl-btn--sm" id="ov-export">Export video</button>
+          <span class="ov-export-status" id="ov-export-status">Records the start-to-end range at the speed above, as it plays. Keep this tab in front while it records.</span>
+          <a class="esl-link" id="ov-download" hidden>Download again</a>
+          <span class="ov-spacer"></span>
+          <button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" id="ov-new">New video</button>
+        </div>
+        <div class="ov-keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> one frame &middot; <kbd>Shift</kbd>+<kbd>&larr;</kbd> <kbd>&rarr;</kbd> ten frames</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="esl-app-footer">
+    <div class="esl-app-footer-meta"><a href="/privacy/">Privacy</a> &middot; <a href="/terms/">Terms</a> &middot; &copy; 2026 Endurance Science Labs</div>
+  </footer>
+</div>
+
+<video id="ov-video" muted playsinline webkit-playsinline disablepictureinpicture disableremoteplayback preload="auto" style="position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0" aria-hidden="true"></video>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
+<script src="/shared/site.js?v=20261212"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+<script src="/esformlab/frame-store.js?v=2026120304"></script>
+<script src="/esformlab/gait-data.js?v=20261121"></script>
+<script src="/esformlab/gait-engine.js?v=2026121401"></script>
+<script src="/esformlab/v2/pose-v2.js?v=161efdcd47db2b90"></script>
+<script src="./overlay-lib.js?v=2026121401"></script>
+<script src="./app.js?v=2026121401"></script>
+
+</body>
+</html>
