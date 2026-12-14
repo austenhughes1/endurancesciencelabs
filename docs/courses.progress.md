@@ -180,4 +180,5 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
   light, 390 and 360 light with nothing wider than the page. Fixed on the way (44599ab): jumps and
   deep links stopped under the sticky nav; "this lesson's 1 equation, each with"; a value wrapping
   from its unit. Content: two wide display equations stacked for phones
-- [ ] report; push waits on the owner
+- [x] reported; owner OK, pushed 2026-12-14 (3c7a251), Pages built, live files match the commit.
+  Left: the owner imports running-mechanics at /admin/courses/ (Module 0's row should list 26 equations added)
