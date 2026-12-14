@@ -112,6 +112,13 @@ function ciIdList(label, ids) {
   return '<div class="ci-ids">' + ciEsc(label) + ': ' + ciEsc(ids.join(', ')) + '</div>';
 }
 
+// The module's equation sheet entries (equations.json, stored on the module doc).
+function ciEquations(m) {
+  var e = m.equations;
+  if (!e || (!m.equationCount && !e.removed.length)) return '';
+  return '<div class="ci-eqs">' + m.equationCount + (m.equationCount === 1 ? ' equation' : ' equations') + '</div>' +
+    ciIdList('added', e.added) + ciIdList('changed', e.changed) + ciIdList('removed', e.removed);
+}
 function ciPlanHtml(plan) {
   var rows = '';
   if (plan.course) {
@@ -124,7 +131,7 @@ function ciPlanHtml(plan) {
       (m.listedStatus ? ' <span class="esl-badge">' + ciEsc(m.listedStatus) + '</span>' : '') + '</th>' +
       '<td>' + ciStatusBadge(m.status) + '</td>' +
       '<td class="ci-ids">' + ciEsc(m.versionFrom || '—') + ' &rarr; ' + ciEsc(m.versionTo) + '</td>' +
-      '<td>' + m.lessonCount + ' lessons' + ciIdList('added', l.added) + ciIdList('changed', l.changed) + ciIdList('removed', l.removed) + '</td>' +
+      '<td>' + m.lessonCount + ' lessons' + ciIdList('added', l.added) + ciIdList('changed', l.changed) + ciIdList('removed', l.removed) + ciEquations(m) + '</td>' +
       '<td>' + m.questionCount + ' questions' + ciIdList('added', q.added) + ciIdList('changed', q.changed) + ciIdList('removed', q.removed) + '</td>' +
       '<td>' + m.paperCount + (m.paperCount === 1 ? ' paper' : ' papers') + (m.paperBytes ? ' <span class="ci-ids">(' + ciEsc(ciMb(m.paperBytes)) + ' to upload)</span>' : '') +
       ciIdList('added', m.papers.added) + ciIdList('changed', m.papers.changed) + ciIdList('removed', m.papers.removed) + '</td></tr>';

@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "moduleId": "module-00",
+  "constants": [
+    { "id": "g", "value": 9.81, "tex": "g", "name": "Pretend gravity", "unit": "m/s²" }
+  ],
+  "equations": [
+    {
+      "id": "pretend-step-time", "title": "Pretend step time", "lesson": "l01",
+      "tex": "T_{step} = \\frac{60}{\\text{cadence}}",
+      "text": "Pretend: one step lasts 60 over the cadence.",
+      "vars": [
+        { "id": "cadence", "tex": "\\text{cadence}", "name": "Cadence", "unit": "steps/min", "example": 180 },
+        { "id": "T_step", "tex": "T_{step}", "name": "Step time", "unit": "s", "dp": 3 }
+      ],
+      "solve": [
+        { "for": "T_step", "expr": "60 / cadence" },
+        { "for": "cadence", "expr": "60 / T_step" }
+      ],
+      "also": [ { "name": "Pretend stride time", "unit": "s", "expr": "2 * T_step", "dp": 3 } ],
+      "notes": [ { "if": "cadence < 150", "text": "Pretend note: a slow cadence." } ]
+    },
+    {
+      "id": "pretend-weight", "title": "Pretend weight", "lesson": "l02",
+      "tex": "W = m\\,g",
+      "vars": [
+        { "id": "m", "tex": "m", "name": "Mass", "unit": "kg", "example": 70 },
+        { "id": "W", "tex": "W", "name": "Weight", "unit": "N" }
+      ],
+      "solve": [
+        { "for": "W", "expr": "m * g" },
+        { "for": "m", "expr": "W / g" }
+      ],
+      "notes": [ { "if": "m <= 0", "text": "Pretend warning: no mass.", "level": "warn" } ]
+    }
+  ]
+}

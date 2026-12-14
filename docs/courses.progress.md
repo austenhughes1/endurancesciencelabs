@@ -164,8 +164,10 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
 (no eval); the validator checks each rearranged form against the examples.
 
 - [x] course-formula.js + suite (parse, evaluate, TeX of the working, equation checks): 84 checks
-- [ ] validator (equations.json; module id "equations" reserved), import
-  (buildPackage, docsFor, plan), fixture equations, suites
+- [x] validator (equations.json; module id "equations" reserved), import
+  (buildPackage, docsFor, plan), fixture equations, suites: course-validate
+  119, course-import 77; the import page's plan names equations added,
+  changed and removed
 - [ ] page: course-page entry, sheet route, calculators, module and lesson links; styles
 - [ ] docs/courses.md, AGENTS.md, npm test green
 - [ ] content: module-00/equations.json (private), validated; lesson numbers reproduced

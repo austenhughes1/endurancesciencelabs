@@ -11,7 +11,8 @@
 //                              writes and deletes that make Firestore match
 //
 // An import replaces each module in the package whole: lessons and questions no
-// longer in it are deleted. A document whose content is unchanged is not written,
+// longer in it are deleted. A module's equations.json (the equation sheet) goes
+// on the module document, as equations and equationConstants. A document whose content is unchanged is not written,
 // so importing the same package twice writes nothing, and an edited lesson
 // rewrites only that lesson. Papers (module-NN/papers/{readingId}.pdf) are
 // stored in chunks and compared by SHA-256: a module whose folder brings no
@@ -77,6 +78,12 @@ function buildPackage(files) {
       var qd = parseJson(qp, byPath[qp], errors);
       if (qd !== undefined) questions = { file: qp, data: qd };
     }
+    var ep = join(dir, 'equations.json');
+    var equations = null;
+    if (byPath[ep] !== undefined) {
+      var ed = parseJson(ep, byPath[ep], errors);
+      if (ed !== undefined) equations = { file: ep, data: ed };
+    }
     var files = {};
     paths.forEach(function (p) { if (p.indexOf(dir + '/') === 0) files[p.slice(dir.length + 1)] = byPath[p]; });
     var papers = [];
@@ -88,7 +95,7 @@ function buildPackage(files) {
       var b = binary[p];
       papers.push({ file: p, name: baseOf(p), readingId: m[1], size: b.size, sha256: b.sha256, bytes: b.bytes });
     });
-    modules.push({ dir: dir, module: { file: mp, data: md }, questions: questions, files: files, papers: papers });
+    modules.push({ dir: dir, module: { file: mp, data: md }, questions: questions, equations: equations, files: files, papers: papers });
   });
   var strayPapers = Object.keys(binary).sort().filter(function (p) { return !claimed[p]; });
   return { course: course, modules: modules, errors: errors, strayPapers: strayPapers };
@@ -103,6 +110,11 @@ function docsFor(pkg) {
     var data = clone(md);
     var qd = m.questions ? m.questions.data : null;
     if (qd && qd.numericDefaults) data.numericDefaults = clone(qd.numericDefaults);
+    var ed = m.equations ? m.equations.data : null;
+    if (ed && Array.isArray(ed.equations)) {
+      data.equations = clone(ed.equations);
+      data.equationConstants = clone(Array.isArray(ed.constants) ? ed.constants : []);
+    }
     var lessons = {};
     (md.lessons || []).forEach(function (l, i) {
       lessons[l.id] = {
@@ -150,6 +162,11 @@ function canon(v) {
 }
 function same(a, b) { return canon(a) === canon(b); }
 
+function byId(list) {
+  var out = {};
+  (Array.isArray(list) ? list : []).forEach(function (x) { if (x && typeof x.id === 'string') out[x.id] = x; });
+  return out;
+}
 function diffDocs(next, prev) {
   prev = prev || {};
   var out = { added: [], changed: [], removed: [], unchanged: [] };
@@ -192,6 +209,8 @@ function planImport(docs, existing) {
     var docStatus = !prev.data ? 'new' : same(m.data, prev.data) ? 'unchanged' : 'changed';
     var lessons = diffDocs(m.lessons, prev.lessons);
     var questions = diffDocs(m.questions, prev.questions);
+    // Equations live on the module doc; the plan still names which ones changed.
+    var equations = diffDocs(byId(m.data.equations), byId(prev.data && prev.data.equations));
     if (docStatus !== 'unchanged') ops.push({ type: 'set', path: mPath, data: m.data });
     lessons.added.concat(lessons.changed).forEach(function (id) { ops.push({ type: 'set', path: mPath + '/lessons/' + id, data: m.lessons[id] }); });
     lessons.removed.forEach(function (id) { ops.push({ type: 'delete', path: mPath + '/lessons/' + id }); });
@@ -207,6 +226,7 @@ function planImport(docs, existing) {
       listedStatus: entry ? entry.status : null,
       versionFrom: prev.data ? prev.data.contentVersion : null, versionTo: m.data.contentVersion,
       lessons: lessons, questions: questions, questionCount: Object.keys(m.questions).length, lessonCount: Object.keys(m.lessons).length,
+      equations: equations, equationCount: (m.data.equations || []).length,
       papers: papers, paperCount: papers.added.length + papers.changed.length + papers.unchanged.length, paperBytes: papers.bytes
     };
   });

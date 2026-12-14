@@ -176,6 +176,38 @@ eq('hints on, no question with a hint: one warning', unhinted.warnings.map(funct
 var docsTimed = I.docsFor(I.buildPackage(mod(function (d) { d.lessons[0].minutes = 35; })));
 eq('time estimates: a lesson doc never carries minutes', 'minutes' in docsTimed.modules[0].lessons.l01, false);
 
+// ── equations.json ──
+function eqs(fn) { return F.withJson(COURSE, 'module-00/equations.json', fn); }
+var E = 'module-00/equations.json';
+expect('equations: schema', eqs(function (d) { delete d.schema; }), E, 'schema', /unknown schema/);
+expect('equations: moduleId must match', eqs(function (d) { d.moduleId = 'module-09'; }), E, 'moduleId', /does not match module.json id "module-00"/);
+expect('equations: a list of equations', eqs(function (d) { d.equations = {}; }), E, 'equations', /must be a list/);
+expect('equations: ids unique', eqs(function (d) { d.equations[1].id = d.equations[0].id; }), E, 'equations[1].id', /duplicate id/);
+expect('equations: ids route-safe', eqs(function (d) { d.equations[0].id = 'Step Time'; }), E, 'equations[0].id', /lower-case/);
+expect('equations: the lesson must be the module\'s', eqs(function (d) { d.equations[0].lesson = 'l09'; }), E, 'equations[0].lesson', /not in module.json lessons/);
+expect('equations: a display equation', eqs(function (d) { delete d.equations[0].tex; }), E, 'equations[0].tex', /missing/);
+expect('equations: a variable needs a name', eqs(function (d) { delete d.equations[0].vars[1].name; }), E, 'equations[0].vars[1].name', /missing/);
+expect('equations: two variables at least', eqs(function (d) { d.equations[0].vars = d.equations[0].vars.slice(0, 1); }), E, 'equations[0].vars', /at least two variables/);
+expect('equations: variable ids unique', eqs(function (d) { d.equations[1].vars[1].id = 'm'; }), E, 'equations[1].vars[1].id', /duplicate id "m"/);
+expect('equations: something to find', eqs(function (d) { d.equations[0].solve = []; }), E, 'equations[0].solve', /at least one/);
+expect('equations: a form needs an expression', eqs(function (d) { delete d.equations[0].solve[1].expr; }), E, 'equations[0].solve[1].expr', /missing/);
+expect('equations: also is a list', eqs(function (d) { d.equations[0].also = { name: 'x' }; }), E, 'equations[0].also', /must be a list/);
+expect('equations: note levels', eqs(function (d) { d.equations[1].notes[0].level = 'loud'; }), E, 'equations[1].notes[0].level', /must be one of info, warn/);
+expect('equations: decimal places 0 to 6', eqs(function (d) { d.equations[0].vars[1].dp = 9; }), E, 'equations[0].vars[1].dp', /0 to 6/);
+expect('equations: a constant needs a value', eqs(function (d) { delete d.constants[0].value; }), E, 'constants[0].value', /missing/);
+expect('equations: a constant cannot be a function name', eqs(function (d) { d.constants[0].id = 'sqrt'; }), E, 'constants[0].id', /function or constant/);
+expect('equations: a wrong rearrangement, with the full path', eqs(function (d) { d.equations[1].solve[1].expr = 'W * g'; }), E, 'equations[1].solve[1].expr', /check the rearrangement/);
+expect('equations: a name the equation lacks', eqs(function (d) { d.equations[1].solve[0].expr = 'mass * g'; }), E, 'equations[1].solve[0].expr', /unknown name "mass"/);
+expect('equations: a missing constant', eqs(function (d) { d.constants = []; }), E, 'equations[1].solve[0].expr', /unknown name "g"/);
+expect('equations: module id "equations" is the sheet\'s', mod(function (d) { d.id = 'equations'; }), 'module-00/module.json', 'id', /equation sheet/);
+expect('equations: none in module.json', mod(function (d) { d.equations = []; }), 'module-00/module.json', 'equations', /belongs in equations.json/);
+var spare = run(eqs(function (d) { d.equations[0].vars.push({ id: 'spare', tex: 's', name: 'Spare', example: 1 }); }));
+eq('equations: an unused variable is a warning with its path', [spare.errors.length, spare.warnings.map(V.formatProblem)],
+  [0, ['practice-course/module-00/equations.json: equations[0].vars[2]: spare is not used by any expression']]);
+var emptySheet = run(eqs(function (d) { d.equations = []; }));
+eq('equations: an empty list is a warning', [emptySheet.errors.length, emptySheet.warnings.map(function (w) { return w.field; })], [0, ['equations']]);
+eq('equations: none at all is fine', run(COURSE.filter(function (f) { return !/equations\.json$/.test(f.path); })).errors.length, 0);
+
 // ── Messages name the file and field ──
 var one = run(qs(function (d) { d.questions[1].correct = 9; })).errors[0];
 eq('formatted problem: file, field and message', V.formatProblem(one), 'practice-course/module-00/questions.json: questions[1].correct: must be an option index from 0 to 2, not 9');

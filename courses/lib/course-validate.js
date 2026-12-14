@@ -10,15 +10,19 @@
 // pkg is what CourseImport.buildPackage makes from the chosen folder:
 //   { course: { file, data } | null,
 //     modules: [{ dir, module: { file, data }, questions: { file, data } | null,
+//                 equations: { file, data } | null,
 //                 files: { 'lessons/01-x.md': text, ... } }],
 //     errors: [ parse errors from buildPackage ] }
 //
 // Every error names the file and the field. A widget id is not checked: an
-// unknown one renders as "not available yet". Browser: window.CourseValidate.
+// unknown one renders as "not available yet". An equation's expressions are
+// checked by CourseFormula (course-formula.js, loaded first in the browser).
+// Browser: window.CourseValidate.
 // ════════════════════════════════════════════════════════════════
 (function (root) {
 'use strict';
 
+var CF = typeof module !== 'undefined' && module.exports ? require('./course-formula.js') : root.CourseFormula;
 var SCHEMA = 1;
 var MODULE_STATUS = ['planned', 'draft', 'ready'];
 var QUESTION_TYPES = ['numeric', 'mc', 'derivation', 'short'];
@@ -32,6 +36,9 @@ var ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 var KEY_RE = /^[A-Za-z0-9_-]+$/;
 // Lesson ids share the route slot with these words.
 var RESERVED_LESSON_IDS = ['test', 'attempt', 'paper'];
+// Module ids share theirs with the equation sheet's (#/{course}/equations).
+var RESERVED_MODULE_IDS = ['equations'];
+var NOTE_LEVELS = ['info', 'warn'];
 // A paper is stored in chunks, so the cap is about what the page can assemble and show.
 var MAX_PAPER_BYTES = 40 * 1024 * 1024;
 // Firestore's limit is 1 MiB a document; leave room for the other fields.
@@ -184,8 +191,10 @@ function validateModule(c, mod, courseInfo) {
   need(c, f, d, '', { id: 'string', courseId: 'string', number: 'int', title: 'string', contentVersion: 'string',
     summary: 'string', doneWhen: 'string', lessons: 'array', readings: 'array', media: 'array', tests: 'array', sources: 'array' });
   checkId(c, f, 'id', d.id);
+  if (RESERVED_MODULE_IDS.indexOf(d.id) !== -1) c.err(f, 'id', '"' + d.id + '" is the equation sheet\'s address; choose another id');
   oneOf(c, f, 'status', d.status, MODULE_STATUS);
   noEstimate(c, f, d, '', 'weeks');
+  if (d.equations !== undefined || d.equationConstants !== undefined) c.err(f, d.equations !== undefined ? 'equations' : 'equationConstants', 'belongs in equations.json, beside module.json');
   optional(c, f, d, '', 'authorNote', 'string');
   optional(c, f, d, '', 'memoPrompt', 'string');
 
@@ -397,6 +406,92 @@ function validateModule(c, mod, courseInfo) {
   });
 }
 
+// equations.json (optional): the module's equations for the equation sheet.
+function dpField(c, file, at, o) {
+  if (o.dp !== undefined && !(isInt(o.dp) && o.dp >= 0 && o.dp <= 6)) c.err(file, at + '.dp', 'must be a whole number from 0 to 6');
+}
+function validateEquations(c, mod) {
+  var ef = mod.equations.file, ed = mod.equations.data, d = mod.module.data;
+  if (!isObj(ed)) { c.err(ef, '(top)', 'must be a JSON object'); return; }
+  if (ed.schema !== SCHEMA) { c.err(ef, 'schema', 'unknown schema ' + JSON.stringify(ed.schema) + ' (this app reads schema ' + SCHEMA + ')'); return; }
+  if (!isStr(ed.moduleId)) c.err(ef, 'moduleId', 'missing');
+  else if (isStr(d.id) && ed.moduleId !== d.id) c.err(ef, 'moduleId', '"' + ed.moduleId + '" does not match module.json id "' + d.id + '"');
+  var lessons = {};
+  arr(d.lessons).forEach(function (l) { if (isObj(l) && isStr(l.id)) lessons[l.id] = true; });
+
+  var consts = [];
+  if (ed.constants !== undefined) {
+    if (!Array.isArray(ed.constants)) c.err(ef, 'constants', 'must be a list');
+    else {
+      var seenConst = {};
+      ed.constants.forEach(function (k, i) {
+        var at = 'constants[' + i + ']';
+        if (!isObj(k)) { c.err(ef, at, 'must be an object'); return; }
+        if (!need(c, ef, k, at, { id: 'string', value: 'number', tex: 'string', name: 'string' })) return;
+        optional(c, ef, k, at, 'unit', 'string');
+        var why = CF.nameProblem(k.id);
+        if (why) { c.err(ef, at + '.id', why); return; }
+        if (seenConst[k.id]) { c.err(ef, at + '.id', 'duplicate id "' + k.id + '"'); return; }
+        seenConst[k.id] = true;
+        consts.push({ id: k.id, value: k.value });
+      });
+    }
+  }
+
+  if (!Array.isArray(ed.equations)) { c.err(ef, 'equations', ed.equations === undefined ? 'missing' : 'must be a list'); return; }
+  if (!ed.equations.length) c.warn(ef, 'equations', 'empty: the equation sheet shows nothing for this module');
+  uniqueIds(c, ef, ed.equations, 'equations');
+  ed.equations.forEach(function (e, i) {
+    var at = 'equations[' + i + ']';
+    if (!isObj(e)) { c.err(ef, at, 'must be an object'); return; }
+    var ok = need(c, ef, e, at, { title: 'string', lesson: 'string', tex: 'string', vars: 'array', solve: 'array' });
+    optional(c, ef, e, at, 'text', 'string');
+    if (isStr(e.lesson) && !lessons[e.lesson]) c.err(ef, at + '.lesson', 'lesson "' + e.lesson + '" is not in module.json lessons[]');
+    var seenVar = {};
+    arr(e.vars).forEach(function (v, k) {
+      var vat = at + '.vars[' + k + ']';
+      if (!isObj(v)) { c.err(ef, vat, 'must be an object'); ok = false; return; }
+      if (!need(c, ef, v, vat, { id: 'string', tex: 'string', name: 'string' })) { ok = false; return; }
+      optional(c, ef, v, vat, 'unit', 'string');
+      dpField(c, ef, vat, v);
+      if (seenVar[v.id]) { c.err(ef, vat + '.id', 'duplicate id "' + v.id + '"'); ok = false; }
+      seenVar[v.id] = true;
+    });
+    if (Array.isArray(e.vars) && e.vars.length < 2) { c.err(ef, at + '.vars', 'needs at least two variables: one to find and one to start from'); ok = false; }
+    if (Array.isArray(e.solve) && !e.solve.length) { c.err(ef, at + '.solve', 'must give at least one variable to find'); ok = false; }
+    arr(e.solve).forEach(function (s, k) {
+      var sat = at + '.solve[' + k + ']';
+      if (!isObj(s)) { c.err(ef, sat, 'must be an object'); ok = false; return; }
+      if (!need(c, ef, s, sat, { for: 'string', expr: 'string' })) ok = false;
+    });
+    if (e.also !== undefined) {
+      if (!Array.isArray(e.also)) { c.err(ef, at + '.also', 'must be a list'); ok = false; }
+      else e.also.forEach(function (a, k) {
+        var aat = at + '.also[' + k + ']';
+        if (!isObj(a)) { c.err(ef, aat, 'must be an object'); ok = false; return; }
+        if (!need(c, ef, a, aat, { name: 'string', expr: 'string' })) ok = false;
+        optional(c, ef, a, aat, 'unit', 'string');
+        dpField(c, ef, aat, a);
+      });
+    }
+    if (e.notes !== undefined) {
+      if (!Array.isArray(e.notes)) { c.err(ef, at + '.notes', 'must be a list'); ok = false; }
+      else e.notes.forEach(function (n, k) {
+        var nat = at + '.notes[' + k + ']';
+        if (!isObj(n)) { c.err(ef, nat, 'must be an object'); ok = false; return; }
+        if (!need(c, ef, n, nat, { if: 'string', text: 'string' })) ok = false;
+        if (n.level !== undefined) oneOf(c, ef, nat + '.level', n.level, NOTE_LEVELS);
+      });
+    }
+    if (!ok) return;
+    CF.checkEquation(e, consts).forEach(function (p) {
+      if (p.level === 'warning') c.warn(ef, at + '.' + p.path, p.message);
+      else c.err(ef, at + '.' + p.path, p.message);
+    });
+  });
+  noNestedArrays(c, ef, ed, '', false);
+}
+
 function validatePackage(pkg) {
   var errors = [], warnings = [];
   var c = new Checker(errors, warnings);
@@ -416,13 +511,15 @@ function validatePackage(pkg) {
     if (id && seen[id]) c.err(m.module.file, 'id', 'module "' + id + '" appears twice in the package');
     if (id) seen[id] = true;
     validateModule(c, m, courseInfo);
+    if (m.equations && isObj(m.module.data)) validateEquations(c, m);
   });
   return { errors: errors, warnings: warnings };
 }
 
 function formatProblem(p) { return p.file + ': ' + p.field + ': ' + p.message; }
 
-var api = { validatePackage: validatePackage, formatProblem: formatProblem, SCHEMA: SCHEMA, ID_RE: ID_RE, RESERVED_LESSON_IDS: RESERVED_LESSON_IDS, MAX_PAPER_BYTES: MAX_PAPER_BYTES };
+var api = { validatePackage: validatePackage, formatProblem: formatProblem, SCHEMA: SCHEMA, ID_RE: ID_RE, RESERVED_LESSON_IDS: RESERVED_LESSON_IDS,
+  RESERVED_MODULE_IDS: RESERVED_MODULE_IDS, MAX_PAPER_BYTES: MAX_PAPER_BYTES };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseValidate = api;
 })(this);
