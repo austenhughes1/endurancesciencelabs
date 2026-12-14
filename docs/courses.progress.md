@@ -149,3 +149,25 @@ Checks:
   drawn (3 to 6 of 7); novacheck1998 (19 pages) after it, the old reader gone;
   derrick2020 (free) still has new tab and download; 390 px wide: pages fit,
   no sideways overflow.
+
+## Equation sheet (2026-12-14, branch `feat/equation-sheet`)
+
+Owner (2026-12-14): a section reached from the course page with every equation
+covered in Module 0, each with a calculator to plug example numbers into; a
+central spot for the equations and a tool in its own right.
+
+Design: each module's content folder may hold `equations.json` (variables with
+example numbers, and an expression for each variable the calculator can find);
+the import puts it on the module doc; `#/{course}/equations` shows every open
+module's equations with a calculator each (choose what to find, change the
+numbers, see the working). Expressions are read by courses/lib/course-formula.js
+(no eval); the validator checks each rearranged form against the examples.
+
+- [x] course-formula.js + suite (parse, evaluate, TeX of the working, equation checks): 84 checks
+- [ ] validator (equations.json; module id "equations" reserved), import
+  (buildPackage, docsFor, plan), fixture equations, suites
+- [ ] page: course-page entry, sheet route, calculators, module and lesson links; styles
+- [ ] docs/courses.md, AGENTS.md, npm test green
+- [ ] content: module-00/equations.json (private), validated; lesson numbers reproduced
+- [ ] browser check (harness, fixture and the real module)
+- [ ] report; push waits on the owner
