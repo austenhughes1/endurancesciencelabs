@@ -162,3 +162,45 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-pdf-page:last-child { margin-bottom:0 }
 .crs-pdf-page canvas { display:block; width:100%; height:100%; pointer-events:none }
 @media print { .crs-paper--view, .crs-pdf-pages { display:none !important } }
+
+/* Equation sheet (#/{course}/equations) */
+.crs-eq-entry { display:flex; flex-direction:column; gap:4px }
+.crs-eq-entry-t { font:700 15px/1.4 var(--ui); color:var(--text) }
+.crs-eq-link { margin:14px 0 0 }
+.crs-eq-toc { margin:0 0 6px }
+.crs-eq-toc-mod + .crs-eq-toc-mod { margin-top:12px }
+.crs-eq-toc-list { margin:6px 0 0; padding:0; list-style:none; columns:3 220px; column-gap:28px }
+.crs-eq-toc-list > li { break-inside:avoid; margin:0 0 12px }
+.crs-eq-toc-list ul { margin:3px 0 0; padding:0; list-style:none }
+.crs-eq-toc-lesson { display:block; font:600 12px/1.4 var(--ui); color:var(--muted2) }
+.crs-eq-jump { padding:2px 0; font:500 13px/1.45 var(--ui); color:var(--accent-ink); text-align:left; background:none; border:0; cursor:pointer }
+.crs-eq-jump:hover { text-decoration:underline }
+.crs-eq-consts { margin:0 0 4px }
+.crs-eq-consts .crs-label { margin-right:6px }
+.crs-eq-lesson .crs-subhead { margin:22px 0 10px }
+.crs-eq { margin:0 0 14px; scroll-margin-top:84px }
+.crs-eq-title { margin:0; font:700 15px/1.4 var(--ui) }
+.crs-eq-title:focus { outline:none }
+.crs-eq-tex { margin:10px 0 8px; overflow-x:auto; overflow-y:hidden }
+.crs-eq-tex .katex-display { margin:0; text-align:left }
+.crs-eq-tex .katex-display > .katex { text-align:left }
+.crs-eq-text { font-size:14px }
+.crs-eq-text > :last-child { margin-bottom:0 }
+.crs-calc { margin-top:14px; padding-top:14px; border-top:1px solid var(--border) }
+.crs-calc-find { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:0 0 12px }
+.crs-calc-find .esl-seg { flex-wrap:wrap }
+.crs-calc-inputs { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px }
+.crs-calc-inputs .esl-label .katex { font-size:1.05em; color:var(--text) }
+.crs-calc-out { margin-top:14px; padding:10px 14px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-md) }
+.crs-calc-work { display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:6px 6px; overflow-x:auto; overflow-y:hidden; padding:2px 0 }
+.crs-calc-work .katex { font-size:1.1em }
+.crs-calc-lhs { text-align:right }
+.crs-calc-res { color:var(--accent-ink) }
+.crs-calc-unit { margin-left:4px; font:600 14px/1 var(--ui) }
+.crs-calc-also { display:flex; flex-wrap:wrap; gap:6px 26px; margin:10px 0 0; padding-top:10px; border-top:1px solid var(--border) }
+.crs-calc-also div { display:flex; align-items:baseline; gap:8px }
+.crs-calc-also dt { font:400 13px/1.4 var(--ui); color:var(--muted2) }
+.crs-calc-also dd { margin:0; font:600 14px/1.4 var(--ui); font-variant-numeric:tabular-nums }
+.crs-calc-note { margin-top:10px; padding:9px 12px }
+.crs-calc-msg { margin:0 }
+.crs-calc-foot { margin:10px 0 0 }

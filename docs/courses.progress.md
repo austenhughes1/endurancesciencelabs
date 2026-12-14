@@ -168,7 +168,9 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
   (buildPackage, docsFor, plan), fixture equations, suites: course-validate
   119, course-import 77; the import page's plan names equations added,
   changed and removed
-- [ ] page: course-page entry, sheet route, calculators, module and lesson links; styles
+- [x] page: course-page entry, sheet route, calculators, module and lesson links; styles.
+  Also: the closed-book notice now names the equation sheet among what not to use;
+  the parking lot's subtitle lost its "more than two sessions" (as the guard rail did)
 - [ ] docs/courses.md, AGENTS.md, npm test green
 - [ ] content: module-00/equations.json (private), validated; lesson numbers reproduced
 - [ ] browser check (harness, fixture and the real module)

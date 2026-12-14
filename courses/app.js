@@ -10,6 +10,7 @@
 //   #/{course}/{module}/test/{id}   take a test
 //   #/{course}/{module}/attempt/{id} a submitted attempt: verdicts, solutions, self-marking
 //   #/{course}/{module}/paper/{id}  the admin's stored copy of a reading (paywalled: view only)
+//   #/{course}/equations[/{module}[/{lesson}]]  the equation sheet, opened at a module or lesson
 //
 // Admin-only for now. Every read and write uses the real signed-in account
 // (esLabs.realUser), never an act-as stand-in, and nothing is read until the
@@ -245,6 +246,7 @@ function route() {
   var p = parts(), token = ++C.token;
   var view = !p.length ? viewList
     : p.length === 1 ? viewCourse
+    : p[1] === 'equations' ? viewEquations
     : p.length === 2 ? viewModule
     : p[2] === 'test' && p[3] ? viewTest
     : p[2] === 'attempt' && p[3] ? viewAttempt
@@ -326,6 +328,13 @@ function viewCourse(p, token) {
           '<div class="crs-mod-side">' + prog + '</div></li>';
       }).join('') + '</ol></section>';
 
+    var nEq = sheetCount(cid);
+    if (nEq) {
+      html += '<section class="esl-sec" aria-labelledby="crs-eqs-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-eqs-t">Equation sheet</h2></div></div>' +
+        '<a class="esl-card crs-card-link crs-eq-entry" href="' + href(cid, 'equations') + '"><span class="crs-eq-entry-t">' + plural(nEq, 'equation') + ' from the lessons, each with a calculator</span>' +
+        '<span class="esl-small">Put in your own numbers, or choose which quantity to find, and see the working. Open the sheet &rarr;</span></a></section>';
+    }
+
     if ((course.guardRails || []).length) {
       html += '<section class="esl-sec" aria-labelledby="crs-how-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-how-t">How the course works</h2></div></div>';
       html += '<div class="crs-tiles">' + course.guardRails.map(function (g) {
@@ -335,7 +344,7 @@ function viewCourse(p, token) {
     }
 
     html += '<section class="esl-sec" aria-labelledby="crs-lot-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-lot-t">Parking lot</h2>' +
-      '<p class="esl-sec-sub">Side questions that would take more than two sessions. Park them here and keep going.</p></div></div>' +
+      '<p class="esl-sec-sub">Side questions that would pull you off the module. Park them here and keep going.</p></div></div>' +
       '<div class="esl-card"><ul class="crs-lot" id="crs-lot"></ul>' +
       '<form class="crs-lot-form" id="crs-lot-form"><label class="esl-sr-only" for="crs-lot-text">New parking-lot question</label>' +
       '<input class="esl-input crs-lot-text" id="crs-lot-text" maxlength="500" placeholder="A side question to come back to" autocomplete="off">' +
@@ -446,7 +455,7 @@ function viewModule(p, token) {
       return '<li class="crs-lesson' + (done ? ' is-done' : '') + '"><input type="checkbox" id="' + id + '" data-lesson-done="' + esc(l.id) + '"' + (done ? ' checked' : '') + ' aria-label="Done: ' + esc(l.title) + '">' +
         '<a class="crs-lesson-title" href="' + href(cid, mid, l.id) + '"><span class="crs-num">' + (i + 1) + '</span>' + esc(l.title) + '</a>' +
         '<span class="esl-small">' + (l.widget ? 'tool' : '') + '</span></li>';
-    }).join('') + '</ol>');
+    }).join('') + '</ol>' + sheetLink(cid, mid, null, (Array.isArray(mod.equations) ? mod.equations : []).length, 'module'));
 
     var core = (mod.readings || []).filter(function (r) { return r.role === 'core'; }), ext = (mod.readings || []).filter(function (r) { return r.role !== 'core'; });
     var readingHtml = function (r) {
@@ -705,6 +714,7 @@ function viewLesson(p, token) {
         '<h1 class="esl-h1">' + esc(lesson.title || entry.title) + '</h1></header>' +
         '<article class="crs-prose crs-body">' + md(lesson.bodyMd || '') + '</article>' +
         (widget ? '<div class="crs-widget-host" id="crs-widget-host"></div>' : '') +
+        sheetLink(cid, mid, lid, lessonEquations(mod, lid).length, 'lesson') +
         ((lesson.sources || []).length ? '<section class="crs-lesson-sources" aria-labelledby="crs-ls-t"><h2 class="esl-h3" id="crs-ls-t">Sources for this lesson</h2><ul class="crs-list">' +
           lesson.sources.map(function (sid) {
             var s = sources[sid];
@@ -737,6 +747,241 @@ function viewLesson(p, token) {
   });
 }
 
+// ── equation sheet ────────────────────────────────────────────────
+// Every open module's equations (its equations.json, on the module doc as
+// equations and equationConstants), each with a calculator: choose what to
+// find, change the numbers, see the working. The arithmetic and the TeX of
+// the working are CourseFormula's (courses/lib/course-formula.js); the
+// validator has already checked every expression against its examples.
+function sheetModules(cid) {
+  var course = C.course[cid] || {}, mods = C.modules[cid] || {};
+  return (course.modules || []).slice().sort(function (a, b) { return a.number - b.number; }).filter(function (entry) {
+    var mod = mods[entry.id];
+    return entry.status !== 'planned' && mod && Array.isArray(mod.equations) && mod.equations.length;
+  }).map(function (entry) { return { id: entry.id, mod: mods[entry.id] }; });
+}
+function sheetCount(cid) { return sheetModules(cid).reduce(function (n, x) { return n + x.mod.equations.length; }, 0); }
+function lessonEquations(mod, lid) { return (Array.isArray(mod.equations) ? mod.equations : []).filter(function (e) { return e && e.lesson === lid; }); }
+function sheetLink(cid, mid, lid, n, what) {
+  if (!n) return '';
+  return '<p class="esl-small crs-eq-link"><a class="esl-link" href="' + (lid ? href(cid, 'equations', mid, lid) : href(cid, 'equations', mid)) + '">Equation sheet</a>: this ' + what + '\'s ' +
+    plural(n, 'equation') + ', each with a calculator.</p>';
+}
+function eqAnchor(mid, eid) { return 'crs-eq-' + mid + '-' + eid; }
+function lessonAnchor(mid, lid) { return 'crs-eql-' + mid + '-' + lid; }
+
+function viewEquations(p, token) {
+  var cid = p[0], atMid = p[2] || null, atLid = p[3] || null;
+  return loadCourse(cid).then(function () {
+    var course = C.course[cid];
+    if (!course) return paint(token, back('#/', 'Courses') + '<h1 class="esl-h1">Course not found</h1><p class="esl-sub">No course "' + esc(cid) + '" has been imported.</p>');
+    setTitle('Equation sheet');
+    var list = sheetModules(cid);
+    var html = back(href(cid), course.title) +
+      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; ' + esc(course.title) + '</span><h1 class="esl-h1">Equation sheet</h1>' +
+      '<p class="esl-sub">Every equation in the lessons so far, each with a calculator. Each one starts from example numbers: change any of them, or choose which quantity to find, and the working follows.</p></header>';
+    if (!list.length) {
+      return paint(token, html + '<div class="esl-card crs-empty"><p class="esl-empty">No module has equations yet.</p><p class="esl-small">A module\'s equations come from equations.json in its content folder.</p></div>');
+    }
+    html += sheetContents(list);
+    list.forEach(function (x) { html += sheetModuleHtml(cid, x.id, x.mod); });
+    paint(token, html, function (el) {
+      list.forEach(function (x) {
+        var byId = {};
+        x.mod.equations.forEach(function (e) { byId[e.id] = e; });
+        el.querySelectorAll('[data-calc^="' + x.id + '/"]').forEach(function (host) {
+          mountCalc(host, byId[host.getAttribute('data-calc').slice(x.id.length + 1)], x.mod.equationConstants);
+        });
+      });
+      el.querySelectorAll('.crs-eq-jump').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var card = document.getElementById(b.getAttribute('data-jump'));
+          if (!card) return;
+          card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          var h = card.querySelector('.crs-eq-title');
+          if (h) { try { h.focus({ preventScroll: true }); } catch (e) {} }
+        });
+      });
+      // paint() scrolls to the top after this; a link from a module or lesson starts there instead.
+      if (atMid) setTimeout(function () {
+        var t = (atLid && document.getElementById(lessonAnchor(atMid, atLid))) || document.getElementById('crs-eqm-' + atMid);
+        if (t && token === C.token) t.scrollIntoView({ block: 'start' });
+      }, 0);
+    });
+  });
+}
+
+function sheetContents(list) {
+  return '<nav class="esl-card crs-eq-toc" aria-labelledby="crs-eq-toc-t"><h2 class="esl-h3 crs-card-title" id="crs-eq-toc-t">On this sheet</h2>' + list.map(function (x) {
+    var mod = x.mod;
+    return '<div class="crs-eq-toc-mod">' + (list.length > 1 ? '<p class="crs-label">Module ' + esc(mod.number) + '</p>' : '') + '<ol class="crs-eq-toc-list">' + (mod.lessons || []).map(function (l, i) {
+      var eqs = lessonEquations(mod, l.id);
+      if (!eqs.length) return '';
+      return '<li><span class="crs-eq-toc-lesson">Lesson ' + (i + 1) + ' · ' + esc(l.title) + '</span><ul>' + eqs.map(function (e) {
+        return '<li><button type="button" class="crs-eq-jump" data-jump="' + esc(eqAnchor(x.id, e.id)) + '">' + esc(e.title) + '</button></li>';
+      }).join('') + '</ul></li>';
+    }).join('') + '</ol></div>';
+  }).join('') + '</nav>';
+}
+
+function sheetModuleHtml(cid, mid, mod) {
+  var consts = Array.isArray(mod.equationConstants) ? mod.equationConstants : [];
+  var body = consts.length ? '<p class="esl-small crs-eq-consts"><span class="crs-label">Constants</span> ' + consts.map(function (k) {
+    return '<span class="crs-math">' + esc(k.tex + ' = ' + CourseFormula.texNumber(k.value)) + '</span>' + (k.unit ? ' ' + esc(k.unit) : '') + ' (' + esc(k.name) + ')';
+  }).join('; ') + '</p>' : '';
+  (mod.lessons || []).forEach(function (l, i) {
+    var eqs = lessonEquations(mod, l.id);
+    if (!eqs.length) return;
+    body += '<div class="crs-eq-lesson" id="' + esc(lessonAnchor(mid, l.id)) + '"><h3 class="esl-h3 crs-subhead">Lesson ' + (i + 1) + ' · <a class="esl-link" href="' + href(cid, mid, l.id) + '">' + esc(l.title) + '</a></h3>' +
+      eqs.map(function (e) { return eqCardHtml(mid, e); }).join('') + '</div>';
+  });
+  return section('crs-eqm-' + mid, 'Module ' + mod.number + ': ' + mod.title, '', body);
+}
+
+function eqCardHtml(mid, e) {
+  var id = eqAnchor(mid, e.id);
+  return '<article class="esl-card crs-eq" id="' + esc(id) + '" aria-labelledby="' + esc(id) + '-t">' +
+    '<h4 class="crs-eq-title" id="' + esc(id) + '-t" tabindex="-1">' + esc(e.title) + '</h4>' +
+    '<div class="crs-eq-tex"><span class="crs-math" data-display="1">' + esc(e.tex) + '</span></div>' +
+    (e.text ? '<div class="crs-prose crs-eq-text">' + md(e.text) + '</div>' : '') +
+    '<div class="crs-calc" data-calc="' + esc(mid + '/' + e.id) + '"></div></article>';
+}
+
+// A result as the page shows it: 4 significant figures (or the variable's dp
+// decimal places), with thousands separators; tiny or huge in powers of ten.
+function eqNum(x, dp) {
+  if (x === 0) x = 0;
+  var ax = Math.abs(x);
+  if (dp == null && ax && (ax >= 1e9 || ax < 1e-4)) {
+    var parts = x.toExponential(3).split('e'), mant = String(Number(parts[0])), ex = Number(parts[1]);
+    return { text: mant.replace('-', '−') + ' × 10^' + ex, tex: mant + ' \\times 10^{' + ex + '}' };
+  }
+  var s = x.toLocaleString('en-US', dp == null ? { maximumSignificantDigits: 4 } : { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  return { text: s.replace('-', '−'), tex: s.replace(/,/g, '{,}') };
+}
+function kx(tex) {
+  return katex.renderToString('\\displaystyle ' + tex, { displayMode: false, throwOnError: false, trust: false, output: 'htmlAndMathml' });
+}
+function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+
+var calcSeq = 0;
+function mountCalc(host, eq, constants) {
+  var compiled = eq && window.CourseFormula ? CourseFormula.compileEquation(eq) : null;
+  if (!compiled) { host.innerHTML = '<p class="esl-small">This calculator could not be read. Import the module again.</p>'; return; }
+  var uid = 'crs-calc-' + (++calcSeq);
+  var vars = Object.create(null), order = [], values0 = Object.create(null), symbols = Object.create(null);
+  (Array.isArray(constants) ? constants : []).forEach(function (k) { values0[k.id] = k.value; symbols[k.id] = k.tex; });
+  (eq.vars || []).forEach(function (v) { vars[v.id] = v; order.push(v.id); symbols[v.id] = v.tex; });
+  function examples() {
+    var t = {};
+    order.forEach(function (id) { if (typeof vars[id].example === 'number') t[id] = CourseFormula.plainNumber(vars[id].example); });
+    return t;
+  }
+  var noteHtml = (eq.notes || []).map(function (n) { return md(n.text, true); });
+  var state = { target: compiled.forms[0].for, typed: examples(), last: null };
+  function current() { return compiled.forms.filter(function (f) { return f.for === state.target; })[0]; }
+  function inputs() { return order.filter(function (id) { return id !== state.target; }); }
+
+  function render() {
+    host.innerHTML =
+      (compiled.forms.length > 1 ? '<div class="crs-calc-find"><span class="crs-label" id="' + uid + '-fl">Find</span><div class="esl-seg" role="group" aria-labelledby="' + uid + '-fl">' +
+        compiled.forms.map(function (f) {
+          return '<button type="button" data-find="' + esc(f.for) + '" aria-pressed="' + (f.for === state.target ? 'true' : 'false') + '">' + esc(vars[f.for].name) + '</button>';
+        }).join('') + '</div></div>' : '') +
+      '<div class="crs-calc-inputs">' + inputs().map(function (id) {
+        var v = vars[id], iid = uid + '-' + id;
+        // A symbol that is only a word (\text{cadence}) says nothing the name does not.
+        var symbol = /^\\text\{[^{}]*\}$/.test(v.tex) ? '' : ' <span class="crs-math">' + esc(v.tex) + '</span>';
+        return '<div class="esl-field"><label class="esl-label" for="' + esc(iid) + '">' + esc(v.name) + symbol +
+          (v.unit ? ' <span class="esl-unit">' + esc(v.unit) + '</span>' : '') + '</label>' +
+          '<input class="esl-input" id="' + esc(iid) + '" data-var="' + esc(id) + '" autocomplete="off" spellcheck="false" value="' + esc(state.typed[id] == null ? '' : state.typed[id]) + '"></div>';
+      }).join('') + '</div>' +
+      '<div class="crs-calc-out" id="' + uid + '-o"></div>' +
+      '<p class="crs-calc-foot"><button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" data-reset>Reset</button>' +
+      '<span class="esl-sr-only" aria-live="polite" id="' + uid + '-live"></span></p>';
+    typeset(host);
+    update();
+  }
+
+  function update() {
+    var out = document.getElementById(uid + '-o'), live = document.getElementById(uid + '-live');
+    if (!out) return;
+    var f = current(), tv = vars[state.target], values = Object.create(null);
+    Object.keys(values0).forEach(function (k) { values[k] = values0[k]; });
+    inputs().forEach(function (id) {
+      var text = state.typed[id] == null ? '' : String(state.typed[id]), x = CourseGrade.parseNumber(text);
+      var field = document.getElementById(uid + '-' + id);
+      if (field) { if (text.trim() && !isFinite(x)) field.setAttribute('aria-invalid', 'true'); else field.removeAttribute('aria-invalid'); }
+      if (isFinite(x)) values[id] = x;
+    });
+    state.last = null;
+    var need = CourseFormula.names(f.ast).filter(function (n) { return vars[n] && !(n in values); });
+    if (need.length) {
+      out.innerHTML = '<p class="esl-small crs-calc-msg">Enter a number for ' + esc(andList(need.map(function (n) { return vars[n].name; }))) + '.</p>';
+      live.textContent = '';
+      return;
+    }
+    var result = CourseFormula.evaluate(f.ast, values);
+    if (!isFinite(result)) {
+      out.innerHTML = '<p class="esl-small crs-calc-msg">No answer for these numbers: look for a division by zero, or a square root of a negative number.</p>';
+      live.textContent = '';
+      return;
+    }
+    state.last = result;
+    values[state.target] = result;
+    var res = eqNum(result, tv.dp), unit = tv.unit ? ' <span class="crs-calc-unit">' + esc(tv.unit) + '</span>' : '';
+    var html;
+    if (window.katex) {
+      var sym = CourseFormula.toTex(f.ast, { tex: symbols }), nums = CourseFormula.toTex(f.ast, { tex: symbols, values: values });
+      html = '<div class="crs-calc-work"><span class="crs-calc-lhs">' + kx(tv.tex) + '</span><span>' + kx('= ' + sym) + '</span>' +
+        (nums !== sym ? '<span></span><span>' + kx('= ' + nums) + '</span>' : '') +
+        '<span></span><span class="crs-calc-res">' + kx('= ' + res.tex) + unit + '</span></div>';
+    } else {
+      html = '<p class="crs-calc-res">' + esc(tv.name) + ' = ' + esc(res.text) + unit + '</p>';
+    }
+    if (compiled.also.length) {
+      html += '<dl class="crs-calc-also">' + compiled.also.map(function (ast, i) {
+        var a = eq.also[i], x = CourseFormula.evaluate(ast, values);
+        return '<div><dt>' + esc(a.name) + '</dt><dd>' + (isFinite(x) ? esc(eqNum(x, a.dp).text) + (a.unit ? ' ' + esc(a.unit) : '') : '—') + '</dd></div>';
+      }).join('') + '</dl>';
+    }
+    compiled.notes.forEach(function (ast, i) {
+      if (CourseFormula.evaluate(ast, values)) html += '<div class="esl-callout' + (eq.notes[i].level === 'warn' ? ' esl-callout--warn' : '') + ' crs-calc-note" role="note">' + noteHtml[i] + '</div>';
+    });
+    out.innerHTML = html;
+    typeset(out);
+    live.textContent = tv.name + ': ' + res.text + (tv.unit ? ' ' + tv.unit : '');
+  }
+
+  host.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-find]');
+    if (b) {
+      var to = b.getAttribute('data-find');
+      if (to === state.target) return;
+      if (state.last !== null) state.typed[state.target] = CourseFormula.plainNumber(state.last);
+      state.target = to;
+      render();
+      var again = host.querySelector('[data-find="' + to + '"]');
+      if (again) again.focus();
+      return;
+    }
+    if (e.target.closest('[data-reset]')) {
+      state.typed = examples();
+      state.target = compiled.forms[0].for;
+      render();
+      var r = host.querySelector('[data-reset]');
+      if (r) r.focus();
+    }
+  });
+  host.addEventListener('input', function (e) {
+    var id = e.target && e.target.getAttribute ? e.target.getAttribute('data-var') : null;
+    if (!id) return;
+    state.typed[id] = e.target.value;
+    update();
+  });
+  render();
+}
+
 // ── tests ─────────────────────────────────────────────────────────
 function draftKey(cid, mid, tid) { return 'crs-draft:' + C.uid + ':' + cid + ':' + mid + ':' + tid; }
 function readDraft(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
@@ -766,7 +1011,7 @@ function viewTest(p, token) {
       var pool = CourseGrade.poolFor(test, questions);
       var hinted = pool.filter(function (q) { return CourseGrade.hintFor(test, q); }).length;
       var hintLine = !hinted ? '' : (hinted === pool.length ? 'Each question has' : 'Some questions have') + ' a hint you can open; opening one does not change your score.';
-      var intro = (test.closedBook ? '<div class="esl-callout esl-callout--warn" role="note"><p class="esl-callout-title">Closed book</p>No notes, lessons or papers while you answer. Solutions appear only after you submit.' +
+      var intro = (test.closedBook ? '<div class="esl-callout esl-callout--warn" role="note"><p class="esl-callout-title">Closed book</p>No notes, lessons, papers or equation sheet while you answer. Solutions appear only after you submit.' +
           (hintLine ? ' ' + hintLine : '') + '</div>' : (hintLine ? '<p class="esl-small">' + hintLine + '</p>' : '')) +
         '<div class="crs-prose">' + md(test.intro) + '</div>' +
         '<p class="esl-small">' + plural(size, 'question') + (test.select.order === 'random' ? ', drawn at random from ' + CourseGrade.poolFor(test, questions).length : '') + '. <span class="crs-label">Pass</span> ' + esc(test.passText) + '</p>';
