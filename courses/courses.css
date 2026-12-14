@@ -177,8 +177,10 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-eq-jump:hover { text-decoration:underline }
 .crs-eq-consts { margin:0 0 4px }
 .crs-eq-consts .crs-label { margin-right:6px }
+/* Clear the sticky site nav (58px) when a jump or a deep link scrolls here. */
+.crs-eq, .crs-eq-lesson, [id^="crs-eqm-"] { scroll-margin-top:84px }
 .crs-eq-lesson .crs-subhead { margin:22px 0 10px }
-.crs-eq { margin:0 0 14px; scroll-margin-top:84px }
+.crs-eq { margin:0 0 14px }
 .crs-eq-title { margin:0; font:700 15px/1.4 var(--ui) }
 .crs-eq-title:focus { outline:none }
 .crs-eq-tex { margin:10px 0 8px; overflow-x:auto; overflow-y:hidden }
@@ -200,7 +202,7 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-calc-also { display:flex; flex-wrap:wrap; gap:6px 26px; margin:10px 0 0; padding-top:10px; border-top:1px solid var(--border) }
 .crs-calc-also div { display:flex; align-items:baseline; gap:8px }
 .crs-calc-also dt { font:400 13px/1.4 var(--ui); color:var(--muted2) }
-.crs-calc-also dd { margin:0; font:600 14px/1.4 var(--ui); font-variant-numeric:tabular-nums }
+.crs-calc-also dd { margin:0; font:600 14px/1.4 var(--ui); font-variant-numeric:tabular-nums; white-space:nowrap }
 .crs-calc-note { margin-top:10px; padding:9px 12px }
 .crs-calc-msg { margin:0 }
 .crs-calc-foot { margin:10px 0 0 }

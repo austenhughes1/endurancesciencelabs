@@ -331,7 +331,7 @@ function viewCourse(p, token) {
     var nEq = sheetCount(cid);
     if (nEq) {
       html += '<section class="esl-sec" aria-labelledby="crs-eqs-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-eqs-t">Equation sheet</h2></div></div>' +
-        '<a class="esl-card crs-card-link crs-eq-entry" href="' + href(cid, 'equations') + '"><span class="crs-eq-entry-t">' + plural(nEq, 'equation') + ' from the lessons, each with a calculator</span>' +
+        '<a class="esl-card crs-card-link crs-eq-entry" href="' + href(cid, 'equations') + '"><span class="crs-eq-entry-t">' + (nEq === 1 ? 'An equation from the lessons, with a calculator' : nEq + ' equations from the lessons, each with a calculator') + '</span>' +
         '<span class="esl-small">Put in your own numbers, or choose which quantity to find, and see the working. Open the sheet &rarr;</span></a></section>';
     }
 
@@ -765,7 +765,7 @@ function lessonEquations(mod, lid) { return (Array.isArray(mod.equations) ? mod.
 function sheetLink(cid, mid, lid, n, what) {
   if (!n) return '';
   return '<p class="esl-small crs-eq-link"><a class="esl-link" href="' + (lid ? href(cid, 'equations', mid, lid) : href(cid, 'equations', mid)) + '">Equation sheet</a>: this ' + what + '\'s ' +
-    plural(n, 'equation') + ', each with a calculator.</p>';
+    (n === 1 ? 'equation, with a calculator.' : n + ' equations, each with a calculator.') + '</p>';
 }
 function eqAnchor(mid, eid) { return 'crs-eq-' + mid + '-' + eid; }
 function lessonAnchor(mid, lid) { return 'crs-eql-' + mid + '-' + lid; }
