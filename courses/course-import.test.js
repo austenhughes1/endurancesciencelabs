@@ -71,7 +71,7 @@ eq('package: a BOM is fine', I.buildPackage(edit(COURSE, 'course.json', function
 var docs = I.docsFor(pkg);
 var m0 = docs.modules[0];
 eq('docs: course id', docs.courseId, 'practice-course');
-eq('docs: lesson doc fields', Object.keys(m0.lessons.l02).sort(), ['bodyMd', 'minutes', 'order', 'sources', 'title', 'widget']);
+eq('docs: lesson doc fields', Object.keys(m0.lessons.l02).sort(), ['bodyMd', 'order', 'sources', 'title', 'widget']);
 eq('docs: lesson order and widget', [m0.lessons.l01.order, m0.lessons.l02.order, m0.lessons.l01.widget, m0.lessons.l02.widget], [0, 1, null, 'stride-calculator']);
 eq('docs: lesson body from its file', /^Pretend build lesson\./.test(m0.lessons.l02.bodyMd), true);
 eq('docs: module doc keeps lesson entries without bodies', [m0.data.lessons.length, 'bodyMd' in m0.data.lessons[0]], [2, false]);

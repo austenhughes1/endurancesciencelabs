@@ -86,6 +86,11 @@ function optional(c, file, obj, prefix, k, kind) {
   var f = {}; f[k] = kind;
   need(c, file, obj, prefix, f);
 }
+// The course shows no time estimates: a weeks or minutes field is a warning, so it gets taken out.
+function noEstimate(c, file, obj, prefix, k) {
+  if (!obj || obj[k] === undefined) return;
+  c.warn(file, (prefix ? prefix + '.' : '') + k, 'not used: the course shows no time estimates; remove it');
+}
 function oneOf(c, file, field, v, list) {
   if (list.indexOf(v) === -1) c.err(file, field, 'must be one of ' + list.join(', ') + (v === undefined ? ' (missing)' : ', not "' + v + '"'));
 }
@@ -158,7 +163,7 @@ function validateCourse(c, course) {
     d.modules.forEach(function (m, i) {
       var at = 'modules[' + i + ']';
       need(c, f, m, at, { number: 'int', title: 'string', doneWhen: 'string' });
-      optional(c, f, m, at, 'weeks', 'string');
+      noEstimate(c, f, m, at, 'weeks');
       oneOf(c, f, at + '.status', m && m.status, MODULE_STATUS);
       if (m && isInt(m.number)) {
         if (numbers[m.number]) c.err(f, at + '.number', 'duplicate module number ' + m.number);
@@ -179,7 +184,7 @@ function validateModule(c, mod, courseInfo) {
     summary: 'string', doneWhen: 'string', lessons: 'array', readings: 'array', media: 'array', tests: 'array', sources: 'array' });
   checkId(c, f, 'id', d.id);
   oneOf(c, f, 'status', d.status, MODULE_STATUS);
-  optional(c, f, d, '', 'weeks', 'string');
+  noEstimate(c, f, d, '', 'weeks');
   optional(c, f, d, '', 'authorNote', 'string');
   optional(c, f, d, '', 'memoPrompt', 'string');
 
@@ -220,7 +225,7 @@ function validateModule(c, mod, courseInfo) {
     var at = 'lessons[' + i + ']';
     if (!isObj(l)) { c.err(f, at, 'must be an object'); return; }
     need(c, f, l, at, { file: 'string', title: 'string' });
-    optional(c, f, l, at, 'minutes', 'number');
+    noEstimate(c, f, l, at, 'minutes');
     optional(c, f, l, at, 'widget', 'string');
     if (RESERVED_LESSON_IDS.indexOf(l.id) !== -1) c.err(f, at + '.id', '"' + l.id + '" is reserved; choose another lesson id');
     checkSourceRefs(l.sources, at + '.sources');

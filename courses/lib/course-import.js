@@ -107,7 +107,6 @@ function docsFor(pkg) {
     (md.lessons || []).forEach(function (l, i) {
       lessons[l.id] = {
         title: l.title, order: i,
-        minutes: typeof l.minutes === 'number' ? l.minutes : null,
         sources: (l.sources || []).slice(),
         widget: l.widget || null,
         bodyMd: String(m.files[l.file] || '').replace(/\r\n?/g, '\n')

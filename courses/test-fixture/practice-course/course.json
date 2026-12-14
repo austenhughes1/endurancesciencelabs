@@ -14,7 +14,7 @@
     { "id": "parking-lot", "title": "Parking lot", "text": "Pretend side questions go here." }
   ],
   "modules": [
-    { "id": "module-00", "number": 0, "title": "Pretend toolkit", "weeks": "1", "doneWhen": "Pass the pretend test", "status": "draft" },
-    { "id": "module-01", "number": 1, "title": "Pretend later module", "weeks": "1", "doneWhen": "Not written yet", "status": "planned" }
+    { "id": "module-00", "number": 0, "title": "Pretend toolkit", "doneWhen": "Pass the pretend test", "status": "draft" },
+    { "id": "module-01", "number": 1, "title": "Pretend later module", "doneWhen": "Not written yet", "status": "planned" }
   ]
 }

@@ -4,15 +4,14 @@
   "courseId": "practice-course",
   "number": 0,
   "title": "Pretend toolkit",
-  "weeks": "1",
   "status": "draft",
   "contentVersion": "fixture.1",
   "summary": "Two pretend lessons and two pretend tests.",
   "doneWhen": "Pass the pretend test",
   "authorNote": "Made up for the tests.",
   "lessons": [
-    { "id": "l01", "file": "lessons/01-pretend-maths.md", "title": "Pretend maths", "minutes": 5, "sources": ["fake2001"] },
-    { "id": "l02", "file": "lessons/02-pretend-build.md", "title": "Pretend build", "minutes": 10, "sources": ["fake2001", "madeup2002"], "widget": "stride-calculator" }
+    { "id": "l01", "file": "lessons/01-pretend-maths.md", "title": "Pretend maths", "sources": ["fake2001"] },
+    { "id": "l02", "file": "lessons/02-pretend-build.md", "title": "Pretend build", "sources": ["fake2001", "madeup2002"], "widget": "stride-calculator" }
   ],
   "readings": [
     { "id": "fake2001", "role": "core", "citation": "Nobody A. A paper that does not exist. Journal of Nothing 2001;1:1-2.", "doi": "10.0000/fake.2001", "readFor": "Nothing.", "access": "free", "freeUrl": "https://example.org/fake.pdf", "paperTemplate": true },

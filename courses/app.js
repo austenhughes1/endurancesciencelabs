@@ -45,14 +45,6 @@ function userRef() { return db().collection('users').doc(C.uid); }
 function stateRef(cid) { return userRef().collection('courseState').doc(cid); }
 function main() { return document.getElementById('crs-main'); }
 function href() { return '#/' + Array.prototype.slice.call(arguments).map(encodeURIComponent).join('/'); }
-// "3" -> "3 weeks"; "3, or skip by test" -> "3 weeks, or skip by test"; anything naming weeks as is.
-function weeksText(w) {
-  w = String(w || '').trim();
-  if (!w || /week/i.test(w)) return w;
-  var m = /^(\d+(?:\s*(?:to|-|–)\s*\d+)?)(.*)$/.exec(w);
-  if (!m) return w;
-  return m[1] + (m[1] === '1' ? ' week' : ' weeks') + m[2];
-}
 function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
 function isAdmin() { return !!(esLabs.realUser && esLabs.isAdmin()); }
 function fmtDate(v) {
@@ -319,8 +311,6 @@ function viewCourse(p, token) {
         var mod = mods[entry.id];
         var locked = entry.status === 'planned';
         var title = 'Module ' + esc(entry.number) + ' · ' + esc(entry.title);
-        var meta = [];
-        if (entry.weeks) meta.push(esc(weeksText(entry.weeks)));
         var prog = '';
         if (!locked && mod) {
           var pr = moduleProgress(cid, mod);
@@ -333,7 +323,7 @@ function viewCourse(p, token) {
         return '<li class="crs-mod' + (locked ? ' crs-mod--locked' : '') + '">' +
           '<div class="crs-mod-main">' + head + ' ' + (locked ? '<span class="esl-badge">Planned</span>' : statusBadge(entry.status)) + ' ' + learnerBadge(moduleStatusOf(cid, entry.id)) +
             '<p class="crs-done-when"><span class="crs-label">Done when</span> ' + esc(entry.doneWhen) + '</p></div>' +
-          '<div class="crs-mod-side">' + (meta.length ? '<span class="esl-small">' + meta.join(' · ') + '</span>' : '') + prog + '</div></li>';
+          '<div class="crs-mod-side">' + prog + '</div></li>';
       }).join('') + '</ol></section>';
 
     if ((course.weeklyRhythm || []).length || (course.guardRails || []).length) {
@@ -441,7 +431,7 @@ function viewModule(p, token) {
     var pr = moduleProgress(cid, mod);
 
     var html = back(href(cid), course.title) +
-      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + (mod.weeks ? ' · ' + esc(weeksText(mod.weeks)) : '') + '</span>' +
+      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + '</span>' +
       '<h1 class="esl-h1">' + esc(mod.title) + '</h1>' +
       '<p class="crs-badges">' + statusBadge(g.entry.status) + ' ' + learnerBadge(moduleStatusOf(cid, mid)) + ' <span class="esl-small">' + pr.lessonsDone + ' / ' + pr.lessons + ' lessons done</span>' +
       ' <span class="esl-small">· content ' + esc(mod.contentVersion) + '</span></p></header>' +
@@ -456,7 +446,7 @@ function viewModule(p, token) {
       var key = mid + '/' + l.id, done = !!lessonsDone[key], id = 'crs-ld-' + esc(l.id);
       return '<li class="crs-lesson' + (done ? ' is-done' : '') + '"><input type="checkbox" id="' + id + '" data-lesson-done="' + esc(l.id) + '"' + (done ? ' checked' : '') + ' aria-label="Done: ' + esc(l.title) + '">' +
         '<a class="crs-lesson-title" href="' + href(cid, mid, l.id) + '"><span class="crs-num">' + (i + 1) + '</span>' + esc(l.title) + '</a>' +
-        '<span class="esl-small">' + (l.minutes ? esc(l.minutes) + ' min' : '') + (l.widget ? ' · tool' : '') + '</span></li>';
+        '<span class="esl-small">' + (l.widget ? 'tool' : '') + '</span></li>';
     }).join('') + '</ol>');
 
     var core = (mod.readings || []).filter(function (r) { return r.role === 'core'; }), ext = (mod.readings || []).filter(function (r) { return r.role !== 'core'; });
@@ -712,7 +702,7 @@ function viewLesson(p, token) {
       var prev = list[idx - 1], next = list[idx + 1];
       var widget = lesson.widget || entry.widget;
       var html = back(href(cid, mid), 'Module ' + mod.number + ': ' + mod.title) +
-        '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Lesson ' + (idx + 1) + ' of ' + list.length + (lesson.minutes ? ' · ' + esc(lesson.minutes) + ' min' : '') + '</span>' +
+        '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Lesson ' + (idx + 1) + ' of ' + list.length + '</span>' +
         '<h1 class="esl-h1">' + esc(lesson.title || entry.title) + '</h1></header>' +
         '<article class="crs-prose crs-body">' + md(lesson.bodyMd || '') + '</article>' +
         (widget ? '<div class="crs-widget-host" id="crs-widget-host"></div>' : '') +

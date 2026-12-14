@@ -42,7 +42,7 @@ Papers). The fields are those of the build brief
 - every error names the file and the field (`module-00/questions.json:
   questions[7].correct: must be an option index from 0 to 3, not 7`);
 - warnings (a module's status disagreeing with the course list, a groups rule
-  on a random draw) do not block an import;
+  on a random draw, a time estimate) do not block an import;
 - ids that reach routes or document ids (course, module, lesson, test,
   question, reading, source) are lower-case letters, digits and single
   hyphens; ids that are only keys inside a document (answer parts, template
@@ -54,6 +54,9 @@ Papers). The fields are those of the build brief
 - a list directly inside a list is refused (Firestore cannot store it);
 - a lesson file over 900 KB is refused (Firestore's 1 MiB document limit);
 - an unknown widget id is allowed (it renders as "not available yet");
+- the course shows no time estimates (the owner's decision, 14 Dec 2026): a
+  `weeks` field (course module list, module.json) or a lesson's `minutes` is a
+  warning, the import does not write `minutes`, and no page shows either;
 - a paper must be named after a reading of its module, in lower case, start
   with `%PDF-`, and be at most 40 MB; a PDF in a `papers/` folder outside a
   module is a warning and is ignored.
@@ -82,7 +85,7 @@ finishes it. Import never touches `users/*`. Modules dropped from
 courses/{course}                                 course.json + importedAt
 courses/{course}/modules/{module}                module.json (lesson entries without bodies)
                                                  + numericDefaults from questions.json + importedAt
-courses/{course}/modules/{module}/lessons/{id}   { title, order, minutes, sources, widget, bodyMd, importedAt }
+courses/{course}/modules/{module}/lessons/{id}   { title, order, sources, widget, bodyMd, importedAt }
 courses/{course}/modules/{module}/questions/{id} the question as authored + order + importedAt
 courses/{course}/modules/{module}/papers/{reading}             { readingId, fileName, contentType, size, sha256, chunks, importedAt }
 courses/{course}/modules/{module}/papers/{reading}/chunks/{id} { i, of, sha256, data: Bytes (at most 750,000), importedAt }

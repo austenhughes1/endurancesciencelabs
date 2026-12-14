@@ -156,6 +156,16 @@ expect('lesson id "paper" is reserved', mod(function (d) { d.lessons[0].id = 'pa
 var warned = run(mod(function (d) { d.status = 'ready'; }));
 eq('status disagreeing with the course is a warning, not an error', [warned.errors.length, warned.warnings.length > 0, warned.warnings[0].field], [0, true, 'status']);
 
+// Time estimates are not used: each weeks or minutes field is a warning naming it, never an error
+var timed = run(F.withJson(mod(function (d) { d.weeks = '3'; d.lessons[0].minutes = 35; }), 'course.json',
+  function (d) { d.modules[0].weeks = '3, or skip by test'; }));
+eq('time estimates: warnings, not errors', timed.errors.map(V.formatProblem), []);
+eq('time estimates: one warning per field, by file and field', timed.warnings.map(function (w) { return w.file.replace(/^practice-course\//, '') + ' ' + w.field; }).sort(),
+  ['course.json modules[0].weeks', 'module-00/module.json lessons[0].minutes', 'module-00/module.json weeks']);
+eq('time estimates: the message says to remove it', /no time estimates; remove it/.test(timed.warnings[0].message), true);
+var docsTimed = I.docsFor(I.buildPackage(mod(function (d) { d.lessons[0].minutes = 35; })));
+eq('time estimates: a lesson doc never carries minutes', 'minutes' in docsTimed.modules[0].lessons.l01, false);
+
 // ── Messages name the file and field ──
 var one = run(qs(function (d) { d.questions[1].correct = 9; })).errors[0];
 eq('formatted problem: file, field and message', V.formatProblem(one), 'practice-course/module-00/questions.json: questions[1].correct: must be an option index from 0 to 2, not 9');
