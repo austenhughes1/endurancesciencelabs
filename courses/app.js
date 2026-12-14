@@ -326,10 +326,9 @@ function viewCourse(p, token) {
           '<div class="crs-mod-side">' + prog + '</div></li>';
       }).join('') + '</ol></section>';
 
-    if ((course.weeklyRhythm || []).length || (course.guardRails || []).length) {
+    if ((course.guardRails || []).length) {
       html += '<section class="esl-sec" aria-labelledby="crs-how-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-how-t">How the course works</h2></div></div>';
-      if ((course.weeklyRhythm || []).length) html += '<div class="esl-card"><h3 class="esl-h3 crs-card-title">Each week</h3><ul class="crs-list">' + course.weeklyRhythm.map(function (r) { return '<li>' + md(r, true) + '</li>'; }).join('') + '</ul></div>';
-      if ((course.guardRails || []).length) html += '<div class="crs-tiles">' + course.guardRails.map(function (g) {
+      html += '<div class="crs-tiles">' + course.guardRails.map(function (g) {
         return '<div class="esl-tile"><h3 class="esl-h3 crs-card-title">' + esc(g.title) + '</h3><p class="esl-small">' + md(g.text, true) + '</p></div>';
       }).join('') + '</div>';
       html += '</section>';
@@ -764,7 +763,11 @@ function viewTest(p, token) {
       var size = test.select.order === 'random' ? Math.min(test.select.count, CourseGrade.poolFor(test, questions).length) : CourseGrade.poolFor(test, questions).length;
       var head = back(href(cid, mid), 'Module ' + mod.number + ': ' + mod.title) +
         '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + ' · Test</span><h1 class="esl-h1">' + esc(test.title) + '</h1></header>';
-      var intro = (test.closedBook ? '<div class="esl-callout esl-callout--warn" role="note"><p class="esl-callout-title">Closed book</p>No notes, lessons or papers while you answer. Solutions appear only after you submit.</div>' : '') +
+      var pool = CourseGrade.poolFor(test, questions);
+      var hinted = pool.filter(function (q) { return CourseGrade.hintFor(test, q); }).length;
+      var hintLine = !hinted ? '' : (hinted === pool.length ? 'Each question has' : 'Some questions have') + ' a hint you can open; opening one does not change your score.';
+      var intro = (test.closedBook ? '<div class="esl-callout esl-callout--warn" role="note"><p class="esl-callout-title">Closed book</p>No notes, lessons or papers while you answer. Solutions appear only after you submit.' +
+          (hintLine ? ' ' + hintLine : '') + '</div>' : (hintLine ? '<p class="esl-small">' + hintLine + '</p>' : '')) +
         '<div class="crs-prose">' + md(test.intro) + '</div>' +
         '<p class="esl-small">' + plural(size, 'question') + (test.select.order === 'random' ? ', drawn at random from ' + CourseGrade.poolFor(test, questions).length : '') + '. <span class="crs-label">Pass</span> ' + esc(test.passText) + '</p>';
       if (draft) {
@@ -813,12 +816,18 @@ function unanswered(q, resp) {
   return false;
 }
 
+// A collapsed hint under the prompt, on a test with hints on (CourseGrade.hintFor).
+function hintHtml(test, q) {
+  var h = CourseGrade.hintFor(test, q);
+  return h ? '<details class="crs-notes crs-qhint"><summary>Hint</summary><div class="crs-prose">' + md(h) + '</div></details>' : '';
+}
+
 function takeTest(cid, mod, test, byId, draft, key, head) {
   var qs = draft.qids.map(function (id) { return byId[id]; });
   var html = head + (test.closedBook ? '<p class="esl-small crs-closed">Closed book. Solutions appear after you submit.</p>' : '') +
     '<form id="crs-test-form" novalidate><ol class="crs-questions">' + qs.map(function (q, i) {
       return '<li class="esl-card crs-question" id="crs-qq-' + i + '"><h2 class="esl-h3 crs-qnum">Question ' + (i + 1) + ' of ' + qs.length + (q.group ? ' <span class="esl-badge">Part ' + esc(q.group) + '</span>' : '') + '</h2>' +
-        '<div class="crs-prose">' + md(q.prompt) + '</div>' + questionInputHtml(q, i, draft.responses[q.id]) + '</li>';
+        '<div class="crs-prose">' + md(q.prompt) + '</div>' + hintHtml(test, q) + questionInputHtml(q, i, draft.responses[q.id]) + '</li>';
     }).join('') + '</ol><p class="crs-actions"><button class="esl-btn" type="submit" id="crs-submit">Submit answers</button> <span class="esl-small" id="crs-draft-st" aria-live="polite">Your answers are kept on this device until you submit.</span></p></form>';
   var token = ++C.token;
   paint(token, html, function () {

@@ -54,9 +54,10 @@ Papers). The fields are those of the build brief
 - a list directly inside a list is refused (Firestore cannot store it);
 - a lesson file over 900 KB is refused (Firestore's 1 MiB document limit);
 - an unknown widget id is allowed (it renders as "not available yet");
-- the course shows no time estimates (the owner's decision, 14 Dec 2026): a
-  `weeks` field (course module list, module.json) or a lesson's `minutes` is a
-  warning, the import does not write `minutes`, and no page shows either;
+- the course shows no time estimates or weekly plan (the owner's decision,
+  14 Dec 2026): a `weeks` field (course module list, module.json), a lesson's
+  `minutes` or the course's `weeklyRhythm` is a warning, the import does not
+  write `minutes`, and no page shows any of them;
 - a paper must be named after a reading of its module, in lower case, start
   with `%PDF-`, and be at most 40 MB; a PDF in a `papers/` folder outside a
   module is a warning and is ignored.
@@ -170,6 +171,14 @@ with them.
   reload mid-test loses nothing; a draft whose questions were removed by a
   re-import is dropped.
 - Closed-book tests show a notice; no solution appears before submit.
+- Hints (the owner's request, 14 Dec 2026): a test with `"hints": true`
+  shows each question's `hint` (markdown with LaTeX: the equation to use, the
+  quantity to find first) behind a "Hint" disclosure under the prompt, and its
+  start page says so. Opening a hint is not recorded and
+  does not change the score. A test without `hints` shows none, even for a
+  question that has one, so a question tagged for both tests can carry a hint
+  for the exit test without giving it away in the skip test. The validator
+  warns when hints are on and some or all of the pool's questions have none.
 - `numeric`: one box per part; plain numbers, thousands separators, a sign
   (also the Unicode minus) and surrounding spaces. Right when
   `|x - answer| <= abs` or `<= rel * |answer|` (a 1e-9 relative slack absorbs
@@ -192,7 +201,7 @@ with them.
 
 ## Rendering
 
-Lessons, prompts, options, solutions and rubric items are markdown with LaTeX
+Lessons, prompts, hints, options, solutions and rubric items are markdown with LaTeX
 (`$...$`, `$$...$$`, `\$` for a dollar). `courses/lib/course-math.js` pulls the
 maths out to private-use-character placeholders, runs marked, sanitizes with
 DOMPurify (no style, forms or inline styles), puts each formula back as an

@@ -25,7 +25,7 @@
   "tests": [
     { "id": "skip", "title": "Pretend skip test", "closedBook": true, "intro": "Closed book, pretend.", "select": { "tag": "skip", "order": "fixed" },
       "pass": { "rule": "groups", "groups": [ { "group": "A", "need": "all" }, { "group": "B", "need": 1 } ] }, "passText": "All of A and one of B." },
-    { "id": "exit", "title": "Pretend exit test", "closedBook": true, "intro": "Three drawn at random.", "select": { "tag": "exit", "count": 3, "order": "random" },
+    { "id": "exit", "title": "Pretend exit test", "closedBook": true, "hints": true, "intro": "Three drawn at random.", "select": { "tag": "exit", "count": 3, "order": "random" },
       "pass": { "rule": "count", "need": 2 }, "passText": "Two of three." }
   ],
   "sources": [

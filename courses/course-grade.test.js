@@ -121,5 +121,14 @@ eq('skip passed after exit passed stays passed', G.moduleStatusAfter('skip', tru
 eq('a failed test changes nothing', G.moduleStatusAfter('exit', false, 'skipped'), 'skipped');
 eq('another test id changes nothing', G.moduleStatusAfter('quiz', true, null), null);
 
+// ── Hints: only on a test with hints on, only a non-blank string ──
+var EXIT = MOD.tests.filter(function (t) { return t.id === 'exit'; })[0], SKIP = MOD.tests.filter(function (t) { return t.id === 'skip'; })[0];
+eq('hint: shown on the fixture exit test (hints on)', G.hintFor(EXIT, byId['q-num']), byId['q-num'].hint);
+eq('hint: never on the skip test, even for the same question', G.hintFor(SKIP, byId['q-num']), null);
+eq('hint: a question without one shows none', G.hintFor(EXIT, byId['q-der']), null);
+eq('hint: blank or not a string shows none', [G.hintFor(EXIT, { hint: '   ' }), G.hintFor(EXIT, { hint: 3 })], [null, null]);
+eq('hint: hints must be exactly true', G.hintFor({ hints: 'yes' }, byId['q-num']), null);
+eq('hint: grading ignores it', G.gradeQuestion(Object.assign({}, byId['q-mc'], { hint: 'x' }), { choice: byId['q-mc'].correct }).right, true);
+
 console.log(checks + ' checks, ' + failures + ' failures');
 process.exit(failures ? 1 : 0);

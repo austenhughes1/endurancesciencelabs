@@ -163,6 +163,16 @@ eq('time estimates: warnings, not errors', timed.errors.map(V.formatProblem), []
 eq('time estimates: one warning per field, by file and field', timed.warnings.map(function (w) { return w.file.replace(/^practice-course\//, '') + ' ' + w.field; }).sort(),
   ['course.json modules[0].weeks', 'module-00/module.json lessons[0].minutes', 'module-00/module.json weeks']);
 eq('time estimates: the message says to remove it', /no time estimates; remove it/.test(timed.warnings[0].message), true);
+var weekly = run(F.withJson(COURSE, 'course.json', function (d) { d.weeklyRhythm = ['Four paper sessions.']; }));
+eq('weekly plan: a warning on weeklyRhythm, not an error', [weekly.errors.length, weekly.warnings.map(function (w) { return w.field; })], [0, ['weeklyRhythm']]);
+// Hints: a string on a question, a boolean on a test; hints on with questions lacking one is a warning
+expect('hint must be a string', qs(function (d) { d.questions[0].hint = 3; }), 'module-00/questions.json', 'questions[0].hint', /string/);
+expect('hints must be true or false', mod(function (d) { d.tests[1].hints = 'yes'; }), 'module-00/module.json', 'tests[1].hints', /bool|true|false/);
+var halfHinted = run(qs(function (d) { delete d.questions[3].hint; }));
+eq('hints on, one exit question without a hint: a warning naming it', [halfHinted.errors.length, halfHinted.warnings.map(function (w) { return w.field + ': ' + w.message; })],
+  [0, ['tests[1].hints: hints are on but 1 of 3 questions have none: q-short']]);
+var unhinted = run(qs(function (d) { d.questions.forEach(function (q) { delete q.hint; }); }));
+eq('hints on, no question with a hint: one warning', unhinted.warnings.map(function (w) { return w.message; }), ['hints are on but no question tagged "exit" has a hint']);
 var docsTimed = I.docsFor(I.buildPackage(mod(function (d) { d.lessons[0].minutes = 35; })));
 eq('time estimates: a lesson doc never carries minutes', 'minutes' in docsTimed.modules[0].lessons.l01, false);
 

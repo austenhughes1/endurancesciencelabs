@@ -76,6 +76,13 @@ function questionOrder(a, b) {
   return ao - bo;
 }
 
+// The hint a test shows for a question: only on a test with hints: true, and only a non-blank
+// string. Opening one changes nothing about grading.
+function hintFor(test, q) {
+  if (!test || test.hints !== true || !q || typeof q.hint !== 'string' || !q.hint.trim()) return null;
+  return q.hint;
+}
+
 // The questions a test is drawn from, in file order.
 function poolFor(test, questions) {
   var tag = test && test.select ? test.select.tag : null;
@@ -129,7 +136,7 @@ function moduleStatusAfter(testId, passed, current) {
 }
 
 var api = { parseNumber: parseNumber, tolerance: tolerance, withinTolerance: withinTolerance, gradeQuestion: gradeQuestion,
-  poolFor: poolFor, selectQuestions: selectQuestions, evaluatePass: evaluatePass, moduleStatusAfter: moduleStatusAfter, SELF_MARKED: SELF_MARKED };
+  poolFor: poolFor, hintFor: hintFor, selectQuestions: selectQuestions, evaluatePass: evaluatePass, moduleStatusAfter: moduleStatusAfter, SELF_MARKED: SELF_MARKED };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseGrade = api;
 })(this);

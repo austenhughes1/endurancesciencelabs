@@ -86,7 +86,8 @@ function optional(c, file, obj, prefix, k, kind) {
   var f = {}; f[k] = kind;
   need(c, file, obj, prefix, f);
 }
-// The course shows no time estimates: a weeks or minutes field is a warning, so it gets taken out.
+// The course shows no time estimates or weekly plan: a weeks, minutes or weeklyRhythm field is a
+// warning, so it gets taken out.
 function noEstimate(c, file, obj, prefix, k) {
   if (!obj || obj[k] === undefined) return;
   c.warn(file, (prefix ? prefix + '.' : '') + k, 'not used: the course shows no time estimates; remove it');
@@ -141,7 +142,7 @@ function validateCourse(c, course) {
   need(c, f, d, '', { id: 'string', title: 'string', summary: 'string', contentVersion: 'string', modules: 'array' });
   checkId(c, f, 'id', d.id);
   optional(c, f, d, '', 'subtitle', 'string');
-  if (d.weeklyRhythm !== undefined) stringList(c, f, 'weeklyRhythm', d.weeklyRhythm, false);
+  noEstimate(c, f, d, '', 'weeklyRhythm');   // a weekly study plan: no longer shown
   if (d.paperTemplate !== undefined) {
     if (!Array.isArray(d.paperTemplate)) c.err(f, 'paperTemplate', 'must be a list');
     else {
@@ -290,6 +291,7 @@ function validateModule(c, mod, courseInfo) {
     var at = 'tests[' + i + ']';
     if (!isObj(t)) { c.err(f, at, 'must be an object'); return; }
     need(c, f, t, at, { title: 'string', closedBook: 'bool', intro: 'string', select: 'object', pass: 'object', passText: 'string' });
+    optional(c, f, t, at, 'hints', 'bool');
     if (isObj(t.select)) {
       need(c, f, t.select, at + '.select', { tag: 'string' });
       oneOf(c, f, at + '.select.order', t.select.order, ['fixed', 'random']);
@@ -333,6 +335,7 @@ function validateModule(c, mod, courseInfo) {
     if (!isObj(q)) { c.err(qf, at, 'must be an object'); return; }
     need(c, qf, q, at, { prompt: 'string', solution: 'string' });
     optional(c, qf, q, at, 'group', 'string');
+    optional(c, qf, q, at, 'hint', 'string');
     oneOf(c, qf, at + '.type', q.type, QUESTION_TYPES);
     if (!isStr(q.lesson)) c.err(qf, at + '.lesson', 'missing');
     else if (!lessons[q.lesson]) c.err(qf, at + '.lesson', 'lesson "' + q.lesson + '" is not in module.json lessons[]');
@@ -376,6 +379,11 @@ function validateModule(c, mod, courseInfo) {
     var size = t.select.order === 'random' ? (isInt(t.select.count) ? t.select.count : 0) : pool.length;
     if (!pool.length) c.err(f, at + '.select.tag', 'no question in questions.json is tagged "' + t.select.tag + '"');
     else if (t.select.order === 'random' && pool.length < size) c.err(f, at + '.select.count', 'draws ' + size + ' but only ' + pool.length + ' questions are tagged "' + t.select.tag + '"');
+    if (pool.length && t.hints === true) {
+      var noHint = pool.filter(function (q) { return !isStr(q.hint); }).map(function (q) { return q.id; });
+      if (noHint.length === pool.length) c.warn(f, at + '.hints', 'hints are on but no question tagged "' + t.select.tag + '" has a hint');
+      else if (noHint.length) c.warn(f, at + '.hints', 'hints are on but ' + noHint.length + ' of ' + pool.length + ' questions have none: ' + noHint.join(', '));
+    }
     if (isObj(t.pass) && t.pass.rule === 'count' && isInt(t.pass.need) && size && t.pass.need > size) c.err(f, at + '.pass.need', 'needs ' + t.pass.need + ' right but an attempt has only ' + size + ' questions');
     if (isObj(t.pass) && t.pass.rule === 'groups' && Array.isArray(t.pass.groups)) {
       if (t.select.order === 'random') c.warn(f, at + '.pass', 'a groups rule on a random draw can leave a group empty in some attempts');

@@ -77,6 +77,9 @@ eq('docs: lesson body from its file', /^Pretend build lesson\./.test(m0.lessons.
 eq('docs: module doc keeps lesson entries without bodies', [m0.data.lessons.length, 'bodyMd' in m0.data.lessons[0]], [2, false]);
 eq('docs: numericDefaults travel on the module doc', m0.data.numericDefaults, { tolerance: { rel: 0.02 } });
 eq('docs: questions keep answers and file order', [m0.questions['q-mc'].correct, m0.questions['q-num'].order, m0.questions['q-short'].order], [1, 0, 3]);
+eq('docs: hints travel (the switch on the test, the text on the question)',
+  [m0.data.tests.filter(function (t) { return t.id === 'exit'; })[0].hints, m0.questions['q-num'].hint],
+  [true, 'Pretend hint: use $DF = t_c/(2\\,T_{step})$.']);
 eq('docs: CRLF lesson bodies stored with LF', I.docsFor(I.buildPackage(edit(COURSE, '02-pretend-build.md', function (t) { return t.replace(/\n/g, '\r\n'); }))).modules[0].lessons.l02.bodyMd, m0.lessons.l02.bodyMd);
 
 // ── First import ──

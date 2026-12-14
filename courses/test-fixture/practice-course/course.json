@@ -5,7 +5,6 @@
   "subtitle": "Fixture for the test suites",
   "summary": "A pretend course with one pretend module. Nothing here is real.",
   "contentVersion": "fixture.1",
-  "weeklyRhythm": ["Pretend to read a pretend paper.", "Write a pretend memo."],
   "paperTemplate": [
     { "id": "question", "label": "Pretend question" },
     { "id": "design", "label": "Pretend design" }

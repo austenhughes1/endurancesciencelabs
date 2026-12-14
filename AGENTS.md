@@ -189,6 +189,8 @@ course-grade 92, course-validate 75, course-import 45.
 2026-12-14, Overlay video: admin/overlay/overlay-lib runs last, 45 checks; gait-metrics runs 263
 (drawPose's angles and note options).
 2026-12-14, no time estimates in Courses: course-validate runs 89.
+2026-12-14, exit-test hints and no weekly plan: course-grade runs 98, course-validate 94,
+course-import 69.
 
 ## Conventions
 

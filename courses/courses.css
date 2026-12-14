@@ -69,6 +69,9 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-notes { margin-top:10px }
 .crs-notes summary { cursor:pointer; font:600 13px/1.5 var(--ui); color:var(--accent-ink) }
 .crs-notes-body { margin-top:10px; display:grid; gap:10px }
+.crs-qhint { margin:4px 0 12px }
+.crs-qhint .crs-prose { margin-top:8px; padding:10px 14px; background:var(--panel2); border:1px solid var(--border); border-left:4px solid var(--cyan); border-radius:var(--r-md) }
+.crs-qhint .crs-prose > :last-child { margin-bottom:0 }
 .crs-media { list-style:none; margin:0; padding:0; display:grid; gap:12px }
 .crs-media li { padding:12px 16px; background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg) }
 .crs-media .esl-small { margin:6px 0 0 }
