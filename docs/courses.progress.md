@@ -171,7 +171,9 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
 - [x] page: course-page entry, sheet route, calculators, module and lesson links; styles.
   Also: the closed-book notice now names the equation sheet among what not to use;
   the parking lot's subtitle lost its "more than two sessions" (as the guard rail did)
-- [ ] docs/courses.md, AGENTS.md, npm test green
-- [ ] content: module-00/equations.json (private), validated; lesson numbers reproduced
+- [x] docs/courses.md ("Equation sheet"), AGENTS.md; npm test exit 0 (course-formula 84,
+  course-validate 119, course-import 77)
+- [x] content: module-00/equations.json (private), 26 equations, 0 errors and 0 warnings;
+  every card's starting numbers match the lesson's worked numbers
 - [ ] browser check (harness, fixture and the real module)
 - [ ] report; push waits on the owner

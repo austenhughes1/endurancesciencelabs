@@ -20,6 +20,7 @@ Module 4 in the app and two other people have completed Module 1.
 | `#/{course}/{module}/test/{test}` | Take a test. |
 | `#/{course}/{module}/attempt/{id}` | A submitted attempt: verdicts, solutions, self-marking. |
 | `#/{course}/{module}/paper/{reading}` | The admin's stored copy of a reading, in the page (see Papers). |
+| `#/{course}/equations[/{module}[/{lesson}]]` | The equation sheet: every open module's equations, each with a calculator; with a module or lesson it opens scrolled there (see Equation sheet). |
 | `/admin/courses/` | Course import. |
 
 Both pages gate with `requireAdmin` and read nothing until the admin is signed
@@ -29,14 +30,16 @@ in the account page's Admin tools list.
 
 A module the course lists as `planned` shows its title and done-when, locked.
 A listed module that has not been imported says so. Lesson ids `test`,
-`attempt` and `paper` are reserved by the routes; the validator refuses them.
+`attempt` and `paper` and the module id `equations` are reserved by the
+routes; the validator refuses them.
 
 ## Content package
 
 `courses-content/` at the repo root, in `.gitignore`. Its README describes the
 layout: `{course}/course.json`, `{course}/module-NN/module.json`,
-`questions.json`, `lessons/*.md`, and `module-NN/papers/{readingId}.pdf` (see
-Papers). The fields are those of the build brief
+`questions.json`, `lessons/*.md`, `module-NN/papers/{readingId}.pdf` (see
+Papers) and an optional `module-NN/equations.json` (see Equation sheet). The
+fields are those of the build brief
 (12 Dec 2026), checked by `courses/lib/course-validate.js`:
 
 - every error names the file and the field (`module-00/questions.json:
@@ -60,7 +63,11 @@ Papers). The fields are those of the build brief
   write `minutes`, and no page shows any of them;
 - a paper must be named after a reading of its module, in lower case, start
   with `%PDF-`, and be at most 40 MB; a PDF in a `papers/` folder outside a
-  module is a warning and is ignored.
+  module is a warning and is ignored;
+- `equations.json` is checked expression by expression, and every
+  rearrangement against the examples (see Equation sheet); `equations` or
+  `equationConstants` written in `module.json` is refused (they belong in
+  `equations.json`).
 
 ## Import
 
@@ -85,7 +92,8 @@ finishes it. Import never touches `users/*`. Modules dropped from
 ```
 courses/{course}                                 course.json + importedAt
 courses/{course}/modules/{module}                module.json (lesson entries without bodies)
-                                                 + numericDefaults from questions.json + importedAt
+                                                 + numericDefaults from questions.json
+                                                 + equations, equationConstants from equations.json + importedAt
 courses/{course}/modules/{module}/lessons/{id}   { title, order, sources, widget, bodyMd, importedAt }
 courses/{course}/modules/{module}/questions/{id} the question as authored + order + importedAt
 courses/{course}/modules/{module}/papers/{reading}             { readingId, fileName, contentType, size, sha256, chunks, importedAt }
@@ -170,7 +178,8 @@ with them.
 - The draw and the typed answers are kept in localStorage until submit, so a
   reload mid-test loses nothing; a draft whose questions were removed by a
   re-import is dropped.
-- Closed-book tests show a notice; no solution appears before submit.
+- Closed-book tests show a notice (no notes, lessons, papers or equation
+  sheet); no solution appears before submit.
 - Hints (the owner's request, 14 Dec 2026): a test with `"hints": true`
   shows each question's `hint` (markdown with LaTeX: the equation to use, the
   quantity to find first) behind a "Hint" disclosure under the prompt, and its
@@ -221,9 +230,95 @@ give step time, flight time, duty factor, half-sine peak force in body weights
 step time shows "No flight phase: the half-sine model does not apply." Any
 other id shows "not available yet".
 
+## Equation sheet
+
+The owner's request (14 Dec 2026): one place with every equation in the
+lessons, each with a calculator to try numbers in. The course page shows an
+"Equation sheet" card under Modules ("N equations from the lessons, each with
+a calculator") when any open module has equations; a module page, and a lesson
+page whose lesson has equations, link to their part of the sheet, which opens
+scrolled there. Modules the course lists as `planned` are left out. The sheet
+starts with a contents list (lesson by lesson; each title jumps to its card),
+then one section per module: its constants, then each lesson's equations.
+
+**Content.** A module's optional `equations.json`, beside `module.json`. The
+made-up course in `courses/test-fixture/` has one:
+
+```json
+{ "schema": 1, "moduleId": "module-00",
+  "constants": [ { "id": "g", "value": 9.81, "tex": "g", "name": "Pretend gravity", "unit": "m/s²" } ],
+  "equations": [ {
+    "id": "pretend-step-time", "title": "Pretend step time", "lesson": "l01",
+    "tex": "T_{step} = \\frac{60}{\\text{cadence}}",
+    "text": "Pretend: one step lasts 60 over the cadence.",
+    "vars": [
+      { "id": "cadence", "tex": "\\text{cadence}", "name": "Cadence", "unit": "steps/min", "example": 180 },
+      { "id": "T_step", "tex": "T_{step}", "name": "Step time", "unit": "s", "dp": 3 } ],
+    "solve": [ { "for": "T_step", "expr": "60 / cadence" }, { "for": "cadence", "expr": "60 / T_step" } ],
+    "also": [ { "name": "Pretend stride time", "unit": "s", "expr": "2 * T_step", "dp": 3 } ],
+    "notes": [ { "if": "cadence < 150", "text": "Pretend note: a slow cadence." } ]
+  } ] }
+```
+
+- `tex` is the equation as shown; `text` (markdown with LaTeX) says what it
+  means. `lesson` must be one of the module's lessons.
+- `vars`: at least two. `tex` is the symbol in the working, `name` the label
+  (a symbol that is only `\text{...}` is not repeated beside the name), `dp`
+  (0 to 6) fixes the decimal places shown; without it a number shows 4
+  significant figures, and below 0.0001 or from a billion in powers of ten.
+- `solve`: the calculator finds `solve[0]` first; each further entry adds a
+  choice under "Find". Every variable except the one `solve[0]` finds needs an
+  `example`: the calculator starts from those numbers.
+- `also`: other quantities from the same numbers, listed under the result.
+- `notes`: a callout shown while its condition holds; `"level": "warn"` shows
+  it as a warning.
+- Expressions are read by `courses/lib/course-formula.js`, never with eval:
+  numbers, the equation's variable ids and the module's constant ids, `+ - * /
+  ^` (`^` binds tighter than a leading minus), parentheses, `pi`, and `sqrt
+  abs sin cos tan asin acos atan atan2 exp ln log10 min max`; notes add `< <=
+  > >= == !=` and `&& || !`. No implicit multiplication (`2*pi`, not `2pi`);
+  at most 400 characters.
+
+**Checks** (the validator, so a mistake stops the import with its path; the
+fixture's step time with `"expr": "T_step / 60"` for cadence gives
+`module-00/equations.json: equations[0].solve[1].expr: gives 0.00555556 for
+cadence from the other examples (with T_step = 0.333333 from solve[0]), not
+its example 180: check the rearrangement`):
+
+- field types; unique equation, variable and constant ids; an id must be a
+  name the expressions can use, not a function or `pi`, and a variable may not
+  share a constant's id;
+- every expression parses and names only the equation's variables and the
+  module's constants, and a `solve` expression never uses the variable it
+  finds;
+- the round trip: `solve[0]` is computed from the examples, then every other
+  `solve` expression must give back its variable's example from the rest (to
+  one part in 10^9), so a wrong rearrangement cannot reach the page; each
+  `also` must give a number;
+- warnings: an empty `equations` list, a variable no expression uses, an
+  `example` on the variable `solve[0]` finds.
+
+**Stored** on the module doc: `equations` as written, `equationConstants`
+from `constants`. The import plan shows, in the module's row, the number of
+equations and those added, changed or removed (by id). Taking `equations.json`
+away removes both fields at the next import.
+
+**The calculator.** Each card has the title, the equation, its text, then
+"Find" buttons (when there are several forms), one box per input with its
+name, symbol and unit, and the working: the symbol, `=` the formula in
+symbols, `=` the same with the numbers in, `=` the result with its unit; then
+the `also` rows and any notes that apply. Boxes read numbers as the tests do
+(thousands separators, a sign, the Unicode minus). An empty or unreadable box
+the current form needs says "Enter a number for ..."; a division by zero or
+the square root of a negative number says there is no answer. Switching what
+to find puts the last result into its box, so the numbers stay consistent;
+Reset puts the examples back. The result is also announced to a screen reader.
+Nothing is saved. A closed-book test's notice names the sheet with the notes
+it rules out; the sheet itself is not hidden during a test.
+
 ## Suites
 
 `courses/stride-model.test.js`, `course-math.test.js`, `course-grade.test.js`,
-`course-validate.test.js`, `course-import.test.js`, against the made-up course
-in `courses/test-fixture/` (never real content). Papers in the tests are
+`course-validate.test.js`, `course-import.test.js`, `course-formula.test.js`,
+against the made-up course in `courses/test-fixture/` (never real content). Papers in the tests are
 made-up bytes (`load.js` `paper()`), never a real paper.

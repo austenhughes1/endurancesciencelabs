@@ -42,8 +42,11 @@ admin/overlay/      Overlay video (admin only): one clip posed on every frame wi
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
-                    model; pure, + .test.js beside it), test-fixture/ (a made-up
-                    course). Course content is private: courses-content/ at the
+                    model, course-formula: the equation sheet's expression reader;
+                    pure, + .test.js beside it), test-fixture/ (a made-up
+                    course). The equation sheet (#/{course}/equations) is each
+                    module's equations.json with a calculator per equation
+                    (docs/courses.md, "Equation sheet"). Course content is private: courses-content/ at the
                     repo root is in .gitignore and never committed; so are the
                     owner's paper PDFs in it (module-NN/papers/), stored for the
                     admin only (docs/courses.md, "Papers")
@@ -113,7 +116,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty-one suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -159,6 +162,7 @@ node courses/course-math.test.js
 node courses/course-grade.test.js
 node courses/course-validate.test.js
 node courses/course-import.test.js
+node courses/course-formula.test.js
 node admin/overlay/overlay-lib.test.js
 ```
 
@@ -191,6 +195,8 @@ course-grade 92, course-validate 75, course-import 45.
 2026-12-14, no time estimates in Courses: course-validate runs 89.
 2026-12-14, exit-test hints and no weekly plan: course-grade runs 98, course-validate 94,
 course-import 69.
+2026-12-14, equation sheet: course-formula (after course-import) runs 84; course-validate 119,
+course-import 77.
 
 ## Conventions
 
