@@ -778,8 +778,7 @@ function viewEquations(p, token) {
     setTitle('Equation sheet');
     var list = sheetModules(cid);
     var html = back(href(cid), course.title) +
-      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; ' + esc(course.title) + '</span><h1 class="esl-h1">Equation sheet</h1>' +
-      '<p class="esl-sub">Every equation in the lessons so far, each with a calculator. Each one starts from example numbers: change any of them, or choose which quantity to find, and the working follows.</p></header>';
+      '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; ' + esc(course.title) + '</span><h1 class="esl-h1">Equation sheet</h1></header>';
     if (!list.length) {
       return paint(token, html + '<div class="esl-card crs-empty"><p class="esl-empty">No module has equations yet.</p><p class="esl-small">A module\'s equations come from equations.json in its content folder.</p></div>');
     }

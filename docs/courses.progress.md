@@ -185,3 +185,7 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
   (52 writes, 0 deletes; course and both modules 2026-12-13.1 -> 2026-12-14.1; Module 0's
   26 equations added; papers unchanged). A second plan straight after had 0 ops.
   Left: the owner reads the lessons and the sheet on the live site
+- [x] 2026-12-15, owner: the line under the sheet's title ("Every equation in the lessons so far,
+  each with a calculator. ...") removed; app.js ?v=2026121501. npm test exit 0; harness 1280 dark and
+  390 light: the title goes straight to "On this sheet", 26 cards, no KaTeX or page errors.
+  Push waits on the owner's OK
