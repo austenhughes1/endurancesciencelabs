@@ -69,6 +69,9 @@ fields are those of the build brief
   `equationConstants` (or `equationMetrics`, `equationDerived`) written in
   `module.json` is refused (they belong in `equations.json`).
 
+The writing has its own standard, checked before an import and not by the
+validator: `docs/course-lesson-standard.md`.
+
 ## Import
 
 The admin chooses a course folder, or drags it onto the Package box (or one

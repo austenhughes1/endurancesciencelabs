@@ -210,6 +210,10 @@ course-import 79.
   must change, say so in the report; the other port has to change too.
 - **Athlete data is health data.** Never put real athlete data in a test,
   fixture, commit message or log. Use made-up values.
+- **Course lessons have a standard.** Before importing new or changed lessons,
+  or when a new module arrives, check each lesson against
+  `docs/course-lesson-standard.md`: the point first, plain language, a running
+  example, figures, how to use it. Drafts go to the owner before they are applied.
 - **Commit messages:** `type(scope): what the user now sees`, for example
   `fix(run-dynamics): load counts every run type`.
 
