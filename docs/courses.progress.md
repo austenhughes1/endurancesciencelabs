@@ -193,3 +193,28 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
   answer."; docs/courses.md and the code comment say "the steps". Harness 390 light and 1280 dark:
   card text as above, nothing overflows, no errors.
 - [x] owner OK, pushed 2026-12-15 (3f42319), Pages built, live courses/index.html and app.js match the commit
+
+## Runner metrics on the equation sheet (2026-12-15, branch feat/equation-metrics)
+
+Owner: an input a runner cannot know (step time) should take the metrics they do have (GCT,
+cadence, VO, body mass, pace) and convert, with the conversion shown ("60 / cadence").
+
+Design: equations.json gains `metrics` (what a runner types, in Training Analysis's units:
+cadence steps/min, GCT ms, VO cm, body weight lb, pace min/mi typed as m:ss) and `derived`
+(worked out from metrics only: step time, contact time, mass in kg, speed, VO in metres). A
+variable's `from` (an expression in those, the module's constants and the equation's other
+variables) lets its box give way to the metrics ("Use cadence instead"); the working then shows
+each conversion before the equation. Peak ground force, where it is an input, gets an estimate
+from body weight, cadence and GCT (Lesson 2's half-sine model), marked as an estimate (≈).
+Not offered where it would be circular (a box whose from uses what is found).
+
+- [x] course-formula: parsePace/paceText, compileRun, runNeeds; checkEquation's from checks
+  (names, one step at most, each metric once a card, within 2% of the starting value at the
+  metrics' examples); suite 106
+- [ ] validator (metrics, derived, from fields; ids; unused) + import (equationMetrics,
+  equationDerived) + fixture + suites
+- [ ] calculator: the swap, the conversion working, Find and Reset with swapped boxes; styles
+- [ ] docs/courses.md, AGENTS.md
+- [ ] content: module-00/equations.json metrics, derived and from (private)
+- [ ] browser check (harness: fixture and the real module)
+- [ ] report; push and import wait on the owner

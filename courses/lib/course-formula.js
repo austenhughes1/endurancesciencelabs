@@ -11,7 +11,10 @@
 //   evaluate(ast, values)     -> a number; NaN for a name with no value
 //   toTex(ast, opts)          -> KaTeX source: the symbols, or the numbers put in
 //   compileEquation(eq)       -> { forms, also, notes } as trees, or null
-//   checkEquation(eq, consts) -> [{ path, message, level }] for the validator
+//   compileRun(metrics, derived) -> the module's runner numbers as trees
+//   runNeeds(ast, run, vars)  -> the variables, derived quantities and metrics a "from" uses
+//   parsePace(text), paceText(seconds) -> a pace typed as minutes:seconds, and back
+//   checkEquation(eq, consts, run) -> [{ path, message, level }] for the validator
 //
 // The language: numbers (12, 0.5, 1e-3), names, + - * / ^ (^ is
 // right-associative and binds tighter than a leading minus: -x^2 is -(x^2)),
@@ -255,6 +258,53 @@ function toTex(ast, opts) {
   return p(ast);
 }
 
+// ── a runner's numbers ────────────────────────────────────────────
+// equations.json may list the module's metrics, the numbers a runner has from a
+// watch or Training Analysis (cadence, ground contact time, pace...), and
+// derived quantities worked out from them ("60 / cadence_spm"). A variable's
+// "from" then lets its box give way to those metrics. A pace metric is typed as
+// minutes:seconds and reaches the expressions in seconds.
+
+// A typed pace in seconds: "6:42" (minutes:seconds) or "6.7" (minutes); NaN when it does not read.
+function parsePace(text) {
+  var s = String(text == null ? '' : text).trim(), m = /^(\d{1,3}):([0-5]?\d(?:\.\d+)?)$/.exec(s);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s) ? Number(s) * 60 : NaN;
+}
+// Seconds as minutes:seconds, to a tenth of a second: 402 -> "6:42", 402.25 -> "6:42.3".
+function paceText(sec) {
+  if (typeof sec !== 'number' || !isFinite(sec) || sec < 0) return '';
+  var t = Math.round(sec * 10), m = Math.floor(t / 600), r = (t - m * 600) / 10;
+  return m + ':' + (r < 10 ? '0' : '') + String(r);
+}
+
+// { metrics: { id: metric }, derived: { id: { def, ast } } }. A derived quantity
+// whose expression does not read is left out (the validator reports it).
+function compileRun(metrics, derived) {
+  var out = { metrics: Object.create(null), derived: Object.create(null) };
+  (Array.isArray(metrics) ? metrics : []).forEach(function (m) { if (m && typeof m.id === 'string') out.metrics[m.id] = m; });
+  (Array.isArray(derived) ? derived : []).forEach(function (d) {
+    var r = d && typeof d.id === 'string' ? parse(d.expr) : null;
+    if (r && !r.error) out.derived[d.id] = { def: d, ast: r.ast };
+  });
+  return out;
+}
+
+// What a "from" expression uses, first use first: { vars (of the equation, given
+// as vars: { id: anything }), derived, metrics (with those its derived quantities use) }.
+function runNeeds(ast, run, vars) {
+  var out = { vars: [], derived: [], metrics: [] };
+  function add(list, id) { if (list.indexOf(id) === -1) list.push(id); }
+  names(ast).forEach(function (n) {
+    if (has(run.derived, n)) {
+      add(out.derived, n);
+      names(run.derived[n].ast).forEach(function (k) { if (has(run.metrics, k)) add(out.metrics, k); });
+    } else if (has(run.metrics, n)) add(out.metrics, n);
+    else if (has(vars, n)) add(out.vars, n);
+  });
+  return out;
+}
+
 // ── equations ─────────────────────────────────────────────────────
 // An equation's expressions as trees: { forms: [{ for, ast }], also: [ast], notes: [ast] },
 // or null when one does not read (the validator reports which).
@@ -289,7 +339,14 @@ function close(a, b) { return isFinite(a) && Math.abs(a - b) <= 1e-9 * Math.max(
 // The calculator starts with every variable but solve[0]'s at its example and
 // computes that one; every other form must then give back its variable's
 // example from the rest, so a wrong rearrangement cannot reach the page.
-function checkEquation(eq, constants) {
+//
+// run: compileRun() of the module's metrics and derived quantities, for the
+// variables' "from" (its expression may use those, the constants and the
+// equation's other variables). A from may use a variable whose own from uses
+// none; a calculator asks for each metric once; and at the metrics' examples
+// a from must come within 2% of its variable's starting value, so swapping a
+// box for the metrics keeps the answer (a wrong conversion is far further off).
+function checkEquation(eq, constants, run) {
   var out = [];
   function err(path, message) { out.push({ path: path, message: message, level: 'error' }); }
   function warn(path, message) { out.push({ path: path, message: message, level: 'warning' }); }
@@ -325,9 +382,35 @@ function checkEquation(eq, constants) {
   var also = (Array.isArray(eq.also) ? eq.also : []).map(function (a, i) { return a ? compile('also[' + i + '].expr', a.expr) : null; });
   var notes = (Array.isArray(eq.notes) ? eq.notes : []).map(function (n, i) { return n ? compile('notes[' + i + '].if', n.if) : null; });
 
+  var R = run || { metrics: {}, derived: {} }, froms = {}, owner = {};
+  Object.keys(vars).forEach(function (id) {
+    var f = vars[id].from;
+    if (!f || typeof f.expr !== 'string') return;
+    var at = varAt[id] + '.from.expr', r = parse(f.expr);
+    if (r.error) { err(at, r.error + (r.at || r.at === 0 ? ' (at character ' + (r.at + 1) + ')' : '') + ' in "' + f.expr + '"'); return; }
+    var unknown = names(r.ast).filter(function (n) { return !known(n) && !has(R.metrics, n) && !has(R.derived, n); });
+    if (unknown.length) { err(at, 'unknown name' + (unknown.length > 1 ? 's ' : ' ') + unknown.map(function (n) { return '"' + n + '"'; }).join(', ') + ': not a variable of this equation, or a constant, metric or derived quantity of the module'); return; }
+    var need = runNeeds(r.ast, R, vars);
+    if (need.vars.indexOf(id) !== -1) { err(at, 'uses ' + id + ', the variable it stands in for'); return; }
+    if (!need.metrics.length) { err(at, 'uses none of the module\'s metrics, so there is nothing to type in its place'); return; }
+    if ((eq.solve || []).length === 1 && eq.solve[0] && eq.solve[0].for === id) warn(varAt[id] + '.from', 'not used: ' + id + ' is the one variable the calculator finds, so it never has a box');
+    froms[id] = { ast: r.ast, need: need };
+  });
+  Object.keys(froms).forEach(function (id) {
+    var at = varAt[id] + '.from.expr';
+    froms[id].need.vars.forEach(function (v) {
+      if (froms[v] && froms[v].need.vars.length) err(at, 'uses ' + v + ', whose own from uses another variable: one step at most');
+    });
+    froms[id].need.metrics.forEach(function (m) {
+      if (has(owner, m)) err(at, 'asks for ' + m + ', as ' + varAt[owner[m]] + '.from does: a calculator asks for each metric once, so use ' + owner[m] + ' here instead');
+      else owner[m] = id;
+    });
+  });
+
   var used = {};
   (eq.solve || []).forEach(function (s) { if (s) used[s.for] = true; });
   forms.concat(also, notes).forEach(function (ast) { if (ast) names(ast).forEach(function (n) { used[n] = true; }); });
+  Object.keys(froms).forEach(function (id) { froms[id].need.vars.forEach(function (n) { used[n] = true; }); });
   Object.keys(vars).forEach(function (id) { if (!used[id]) warn(varAt[id], id + ' is not used by any expression'); });
 
   var first = eq.solve && eq.solve[0] && has(vars, eq.solve[0].for) ? eq.solve[0].for : null;
@@ -362,11 +445,25 @@ function checkEquation(eq, constants) {
     }
   });
   also.forEach(function (ast, i) { if (ast && !isFinite(evaluate(ast, values))) err('also[' + i + '].expr', 'gives no number from the examples'); });
+
+  if (out.some(function (p) { return p.level === 'error'; })) return out;
+  var withRun = {};
+  Object.keys(values).forEach(function (k) { withRun[k] = values[k]; });
+  Object.keys(R.metrics).forEach(function (m) { withRun[m] = R.metrics[m].example; });
+  Object.keys(R.derived).forEach(function (d) { withRun[d] = evaluate(R.derived[d].ast, withRun); });
+  Object.keys(froms).forEach(function (id) {
+    var at = varAt[id] + '.from.expr', got = evaluate(froms[id].ast, withRun), want = values[id];
+    if (!isFinite(got)) err(at, 'gives no number from the metrics\' examples');
+    else if (!(Math.abs(got - want) <= 0.02 * Math.abs(want))) {
+      err(at, 'gives ' + plainNumber(got) + ' for ' + id + ' from the metrics\' examples, more than 2% from its starting value ' + plainNumber(want) + ': check the expression, or the examples');
+    }
+  });
   return out;
 }
 
 var api = { parse: parse, names: names, evaluate: evaluate, toTex: toTex, texNumber: texNumber, plainNumber: plainNumber,
-  compileEquation: compileEquation, checkEquation: checkEquation, nameProblem: nameProblem, FUNCTIONS: Object.keys(FUNCTIONS), NAME_RE: NAME_RE };
+  compileEquation: compileEquation, compileRun: compileRun, runNeeds: runNeeds, parsePace: parsePace, paceText: paceText,
+  checkEquation: checkEquation, nameProblem: nameProblem, FUNCTIONS: Object.keys(FUNCTIONS), NAME_RE: NAME_RE };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseFormula = api;
 })(this);

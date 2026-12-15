@@ -114,7 +114,7 @@ function pe() {
   };
 }
 var G = [{ id: 'g', value: 9.81 }];
-function problems(e, consts) { return F.checkEquation(e, consts || []).map(function (p) { return p.level + ' ' + p.path + ': ' + p.message; }); }
+function problems(e, consts, run) { return F.checkEquation(e, consts || [], run).map(function (p) { return p.level + ' ' + p.path + ': ' + p.message; }); }
 function edit(make, fn) { var e = make(); fn(e); return e; }
 
 var compiled = F.compileEquation(stepTime());
@@ -170,6 +170,77 @@ eq('check: a square-root rearrangement passes', problems({
   solve: [{ for: 'dKE', expr: '0.5 * m * (v2^2 - v1^2)' }, { for: 'v2', expr: 'sqrt(v1^2 + 2 * dKE / m)' }, { for: 'v1', expr: 'sqrt(v2^2 - 2 * dKE / m)' }, { for: 'm', expr: '2 * dKE / (v2^2 - v1^2)' }]
 }), []);
 eq('name problems', [F.nameProblem('t_c'), F.nameProblem('_x') !== null, F.nameProblem('ln') !== null], [null, true, true]);
+
+// ── a runner's numbers ──
+eq('pace: minutes:seconds', [F.parsePace('6:42'), F.parsePace(' 06:07 '), F.parsePace('6:7'), F.parsePace('6:42.5'), F.parsePace('0:59')], [402, 367, 367, 402.5, 59]);
+eq('pace: plain minutes', [F.parsePace('6'), F.parsePace('6.5'), F.parsePace('.5')], [360, 390, 30]);
+eq('pace: what does not read', [F.parsePace('6:60'), F.parsePace('-6:42'), F.parsePace(''), F.parsePace('6:42 /mi'), F.parsePace('1:02:03'), F.parsePace(null)].map(isNaN),
+  [true, true, true, true, true, true]);
+eq('pace: as text', [F.paceText(402), F.paceText(402.25), F.paceText(367), F.paceText(59.96), F.paceText(5), F.paceText(3600), F.paceText(-1), F.paceText(NaN)],
+  ['6:42', '6:42.3', '6:07', '1:00', '0:05', '60:00', '', '']);
+
+var RUN = F.compileRun([
+  { id: 'cadence_spm', tex: '\\text{cadence}', name: 'Cadence', unit: 'steps/min', example: 180 },
+  { id: 'gct_ms', tex: '\\text{GCT}', name: 'Ground contact time', unit: 'ms', example: 240 },
+  { id: 'weight_lb', tex: '\\text{weight}', name: 'Body weight', unit: 'lb', example: 154.3 }
+], [
+  { id: 'step_s', tex: 'T_{step}', unit: 's', expr: '60 / cadence_spm' },
+  { id: 'contact_s', tex: 't_c', unit: 's', expr: 'gct_ms / 1000' },
+  { id: 'mass_kg', tex: 'm', unit: 'kg', expr: '0.4536 * weight_lb' },
+  { id: 'broken', tex: 'b', expr: '2 *' }
+]);
+eq('run: metrics and derived by id; one that does not read is left out', [Object.keys(RUN.metrics), Object.keys(RUN.derived)],
+  [['cadence_spm', 'gct_ms', 'weight_lb'], ['step_s', 'contact_s', 'mass_kg']]);
+function needs(src, vars) { return F.runNeeds(F.parse(src).ast, RUN, vars || {}); }
+eq('run: what a from uses, first use first (constants are none of them)', needs('pi / 2 * m * g * (step_s / contact_s)', { m: 1, F: 1 }),
+  { vars: ['m'], derived: ['step_s', 'contact_s'], metrics: ['cadence_spm', 'gct_ms'] });
+eq('run: a metric used directly', needs('gct_ms / 1000'), { vars: [], derived: [], metrics: ['gct_ms'] });
+
+function flight() {
+  return {
+    id: 'pretend-flight', title: 'Pretend flight time', lesson: 'l01', tex: 't_f = T - t_c',
+    vars: [{ id: 'T_step', tex: 'T', name: 'Step time', unit: 's', example: 0.3333, from: { expr: 'step_s' } },
+      { id: 't_c', tex: 't_c', name: 'Contact time', unit: 's', example: 0.24, from: { expr: 'contact_s' } },
+      { id: 't_f', tex: 't_f', name: 'Flight time', unit: 's' }],
+    solve: [{ for: 't_f', expr: 'T_step - t_c' }, { for: 't_c', expr: 'T_step - t_f' }, { for: 'T_step', expr: 't_f + t_c' }]
+  };
+}
+eq('from: good conversions', problems(flight(), [], RUN), []);
+eq('from: a box solve[0] finds starts from its computed value', problems(edit(stepTime, function (e) { e.vars[1].from = { expr: 'step_s' }; }), [], RUN), []);
+eq('from: ... and is held to it', problems(edit(stepTime, function (e) { e.vars[1].from = { expr: '2 * step_s' }; }), [], RUN),
+  ['error vars[1].from.expr: gives 0.666667 for T_step from the metrics\' examples, more than 2% from its starting value 0.333333: check the expression, or the examples']);
+eq('from: without the module\'s metrics, the names are unknown', problems(flight()), [
+  'error vars[0].from.expr: unknown name "step_s": not a variable of this equation, or a constant, metric or derived quantity of the module',
+  'error vars[1].from.expr: unknown name "contact_s": not a variable of this equation, or a constant, metric or derived quantity of the module']);
+eq('from: a wrong conversion is caught', problems(edit(flight, function (e) { e.vars[1].from.expr = 'gct_ms / 100'; }), [], RUN),
+  ['error vars[1].from.expr: gives 2.4 for t_c from the metrics\' examples, more than 2% from its starting value 0.24: check the expression, or the examples']);
+eq('from: within 2% passes (0.3333 against 60 / 180)', problems(edit(flight, function (e) { e.vars[0].example = 0.33; }), [], RUN), []);
+eq('from: a metric asked for twice', problems(edit(flight, function (e) { e.vars[2].from = { expr: 'step_s - t_c' }; }), [], RUN),
+  ['error vars[2].from.expr: asks for cadence_spm, as vars[0].from does: a calculator asks for each metric once, so use T_step here instead']);
+eq('from: using another box, one step only', problems({
+  id: 'pretend-chain', title: 'Chain', lesson: 'l01', tex: 'y',
+  vars: [{ id: 'tc', tex: 't_c', name: 'Contact', example: 0.24, from: { expr: 'contact_s' } },
+    { id: 'tf', tex: 't_f', name: 'Flight', example: 0.0933, from: { expr: 'step_s - tc' } },
+    { id: 'm', tex: 'm', name: 'Mass', example: 70, from: { expr: 'mass_kg + 0 * tf' } },
+    { id: 'y', tex: 'y', name: 'Sum' }],
+  solve: [{ for: 'y', expr: 'tc + tf + m' }, { for: 'm', expr: 'y - tc - tf' }]
+}, [], RUN), ['error vars[2].from.expr: uses tf, whose own from uses another variable: one step at most']);
+eq('from: not the variable itself', problems(edit(flight, function (e) { e.vars[0].from.expr = 'step_s + 0 * T_step'; }), [], RUN),
+  ['error vars[0].from.expr: uses T_step, the variable it stands in for']);
+eq('from: a name nobody has', problems(edit(flight, function (e) { e.vars[0].from.expr = 'stepp_s'; }), [], RUN),
+  ['error vars[0].from.expr: unknown name "stepp_s": not a variable of this equation, or a constant, metric or derived quantity of the module']);
+eq('from: something to type', problems(edit(flight, function (e) { e.vars[0].from.expr = '0.24 + t_c'; }), [], RUN),
+  ['error vars[0].from.expr: uses none of the module\'s metrics, so there is nothing to type in its place']);
+eq('from: an expression that does not read', problems(edit(flight, function (e) { e.vars[0].from.expr = '60 /'; }), [], RUN),
+  ['error vars[0].from.expr: expected a number, a name or "(" but found the end (at character 5) in "60 /"']);
+eq('from: on the one variable found is a warning', problems(edit(flight, function (e) { e.vars[2].from = { expr: 'step_s - t_c' }; e.vars[0].from = undefined; e.solve = e.solve.slice(0, 1); }), [], RUN),
+  ['warning vars[2].from: not used: t_f is the one variable the calculator finds, so it never has a box']);
+eq('from: a from may use the module\'s constants', problems({
+  id: 'pretend-work', title: 'Work', lesson: 'l01', tex: 'W = F d',
+  vars: [{ id: 'F', tex: 'F', name: 'Force', example: 686.7, from: { expr: 'mass_kg * g' } }, { id: 'd', tex: 'd', name: 'Distance', example: 0.08 }, { id: 'W', tex: 'W', name: 'Work' }],
+  solve: [{ for: 'W', expr: 'F * d' }, { for: 'F', expr: 'W / d' }]
+}, G, RUN), []);
+eq('from: body weight through a derived mass', problems(edit(pe, function (e) { e.vars[0].from = { expr: 'mass_kg' }; }), G, RUN), []);
 
 console.log(checks + ' checks, ' + failures + ' failures');
 process.exit(failures ? 1 : 0);
