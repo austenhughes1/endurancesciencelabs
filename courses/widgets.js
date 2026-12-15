@@ -2,10 +2,11 @@
 // courses/widgets.js
 //
 // Lesson widgets (docs/courses.md, "Widgets"). A lesson or a module's build
-// may name a widget id; CourseWidgets.render(id, host) draws a known one and
+// may name a widget id; CourseWidgets.render(id, host, ctx) draws a known one and
 // a neutral "not available yet" note for any other, so content naming a
 // future widget never breaks the page. Browser only; the arithmetic lives in
-// courses/lib/ (stride-model.js), which has its own suite.
+// courses/lib/ (stride-model.js, metric-table.js), which has its own suites.
+// ctx (from app.js) is what a widget that reads runs or saves needs.
 // ════════════════════════════════════════════════════════════════
 (function () {
 'use strict';
@@ -67,9 +68,12 @@ function strideCalculator(host) {
   update();
 }
 
-var WIDGETS = { 'stride-calculator': strideCalculator };
+var WIDGETS = {
+  'stride-calculator': strideCalculator,
+  'metric-table': function (host, ctx) { CourseMetricTableView.mount(host, ctx); }
+};
 
-function render(widgetId, host) {
+function render(widgetId, host, ctx) {
   if (!widgetId || !host) return false;
   var fn = WIDGETS[widgetId];
   if (!fn) {
@@ -77,7 +81,7 @@ function render(widgetId, host) {
       esc(widgetId) + '</span>) that is not available yet.</p></div>';
     return false;
   }
-  fn(host);
+  fn(host, ctx || {});
   return true;
 }
 

@@ -102,7 +102,7 @@ courses/{course}/modules/{module}/lessons/{id}   { title, order, sources, widget
 courses/{course}/modules/{module}/questions/{id} the question as authored + order + importedAt
 courses/{course}/modules/{module}/papers/{reading}             { readingId, fileName, contentType, size, sha256, chunks, importedAt }
 courses/{course}/modules/{module}/papers/{reading}/chunks/{id} { i, of, sha256, data: Bytes (at most 750,000), importedAt }
-users/{uid}/courseState/{course}                 { lessonsDone, readingsDone, memos, parkingLot, moduleStatus, updatedAt }
+users/{uid}/courseState/{course}                 { lessonsDone, readingsDone, memos, parkingLot, moduleStatus, builds, updatedAt }
 users/{uid}/coursePaperNotes/{course__module__reading}  { courseId, moduleId, readingId, fields: {templateId: text}, updatedAt }
 users/{uid}/courseAttempts/{auto}                one test attempt (below)
 ```
@@ -111,7 +111,8 @@ users/{uid}/courseAttempts/{auto}                one test attempt (below)
 timestamp; unticking deletes the key. `memos` maps a module id to `{ text,
 updatedAt }`. `parkingLot` is an array of `{ id, text, moduleId, createdAt
 (ms), done }`, written whole. `moduleStatus` maps a module id to `{ status:
-'passed' | 'skipped', at, attemptId, testId }`. Progress keyed to an id that no
+'passed' | 'skipped', at, attemptId, testId }`. `builds` maps
+`module/lesson` to what that lesson's widget saved (see Metric table). Progress keyed to an id that no
 longer exists is left in place and ignored.
 
 Rules (`firestore.rules.txt`): `courses/**` read and write for `isAdmin()`
@@ -231,8 +232,47 @@ from the module's build). Known: `stride-calculator` (arithmetic in
 `courses/lib/stride-model.js`): cadence, contact time (ms) and optional mass
 give step time, flight time, duty factor, half-sine peak force in body weights
 (and newtons with mass) and mean force over contact; contact time at or above
-step time shows "No flight phase: the half-sine model does not apply." Any
-other id shows "not available yet".
+step time shows "No flight phase: the half-sine model does not apply." Also
+`metric-table` (below). Any other id shows "not available yet".
+
+### Metric table
+
+The owner's request (15 Dec 2026): the build lesson's table of a wearable's
+metrics, filled from the runner's own synced runs. `courses/metric-table.js`
+is the view, `courses/lib/metric-table.js` the arithmetic.
+
+- **Whose runs.** The signed-in learner's; for the admin, whose own account has
+  no synced runs, the owner's test account (`ADMIN_RUNS_UID` in `app.js`).
+  Runs are only read. The table is saved on the learner's own account.
+- **What it reads.** The last year of `users/{uid}/garminActivities` (Garmin,
+  COROS, Strava and imported runs), with Training Analysis's Lever and
+  exclusion marks (`shared/run-dynamics-data.js`), and pod values from the
+  `listPodRuns` callable, which arrive after the table is drawn.
+- **Which runs are repeats.** At least 10 minutes long, with a pace and a
+  cadence, not excluded; the longest one of each local day; one surface
+  (treadmill, outdoor, or Lever, which is its own group because body-weight
+  support changes every metric); within a pace band. When five days have
+  contact time, runs without it are left out.
+- **The suggestion.** The most recent span that holds the number of days asked
+  for (5, 10 or 20; 10 to start, the lesson's least is 5), at the pace with the
+  most such days. A treadmill holds the speed, so it wins when it has as many
+  days within the last 120. Never Lever runs. The band starts at 10 s a mile
+  either way and widens (15, 20, 30) only when that finds no five days. The
+  runner can change the surface, pace, band and dates, and untick runs.
+- **The numbers.** Day-to-day variation is the sample SD (n - 1) of the days'
+  values; smallest change is 1.96 x sqrt(2) x SD. Each metric counts its own
+  days, and under five shows how many it has instead. A value is the
+  whole-run average, not the steady stretch the lesson asks for: 5-second
+  series are closed to clients and exist only for Garmin runs since they were
+  first kept. The widget says so.
+- **Warnings** when the runs come from more than one device, or only some have
+  contact-time balance (the strap was probably not worn on the others).
+- **The other three columns** are the learner's to write, from the papers. The
+  sensor box starts with the device's name when the runs name one.
+- **Saved** in `courseState.builds["module-01/l09"]`: `{ widget, cells, sel,
+  count, off, rows, devices, runs, savedAt }`. Any change saves after a moment;
+  opening the lesson saves nothing. `runs` keeps each run's values, so the table
+  a later module uses does not move when runs are synced or deleted.
 
 ## Equation sheet
 
@@ -373,5 +413,6 @@ it rules out; the sheet itself is not hidden during a test.
 
 `courses/stride-model.test.js`, `course-math.test.js`, `course-grade.test.js`,
 `course-validate.test.js`, `course-import.test.js`, `course-formula.test.js`,
+`metric-table.test.js` (made-up runs),
 against the made-up course in `courses/test-fixture/` (never real content). Papers in the tests are
 made-up bytes (`load.js` `paper()`), never a real paper.

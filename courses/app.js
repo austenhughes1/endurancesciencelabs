@@ -37,6 +37,9 @@ var C = {
   paperReader: null,      // the view-only reader a paywalled paper's view shows; destroyed on leaving
   pending: {}             // save key -> flush()
 };
+// The admin's own account has no synced runs: a widget that reads runs uses the
+// owner's test account, linked to Garmin. Anyone else's reads their own.
+var ADMIN_RUNS_UID = 'k2OVdq9s7eS9WuLUVyzfORPzV4y1';
 
 // ── helpers ───────────────────────────────────────────────────────
 function esc(s) { return esLabs.escapeHtml(s == null ? '' : String(s)); }
@@ -217,6 +220,29 @@ function moduleProgress(cid, mod) {
     lessons: lessons.length,
     coreDone: core.filter(function (r) { return readingsDone[mod.id + '/' + r.id]; }).length,
     core: core.length
+  };
+}
+// What a lesson's widget gets: whose runs to read, what it saved before
+// (courseState's builds, by module/lesson) and how to save. save() takes a
+// function that gives the data, read when the save goes out.
+function widgetCtx(cid, key) {
+  var admin = isAdmin();
+  return {
+    uid: admin ? ADMIN_RUNS_UID : C.uid,
+    testAccount: admin,
+    saved: stateMap(cid, 'builds')[key] || null,
+    save: function (make, statusEl, now) {
+      var k = 'build:' + cid + '/' + key;
+      saveLater(k, function () {
+        var patch = { builds: {} }, d = make();
+        patch.builds[key] = Object.assign({}, d, { savedAt: FV().serverTimestamp() });
+        return writeState(cid, patch, function (st) {
+          st.builds = st.builds || {};
+          st.builds[key] = Object.assign({}, st.builds[key], d);
+        });
+      }, statusEl);
+      if (now) C.pending[k].flush();
+    }
   };
 }
 function moduleStatusOf(cid, mid) {
@@ -727,7 +753,7 @@ function viewLesson(p, token) {
           (next ? '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid, next.id) + '">' + esc(next.title) + ' &rarr;</a>' : '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid) + '">Back to the module &rarr;</a>') +
         '</nav></div>';
       paint(token, html, function () {
-        if (widget) CourseWidgets.render(widget, document.getElementById('crs-widget-host'));
+        if (widget) CourseWidgets.render(widget, document.getElementById('crs-widget-host'), widgetCtx(cid, key));
         var btn = document.getElementById('crs-mark');
         btn.addEventListener('click', function () {
           var on = btn.getAttribute('aria-pressed') !== 'true';

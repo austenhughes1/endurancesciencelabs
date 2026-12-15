@@ -40,6 +40,8 @@ admin/overlay/      Overlay video (admin only): one clip posed on every frame wi
                     exported with MediaRecorder; nothing leaves the browser.
                     overlay-lib.js is the pure part (+ .test.js; docs/admin-overlay.md)
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
+                    metric-table.js (a lesson's table filled from the runner's synced
+                    runs; docs/courses.md, "Metric table"),
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
                     model, course-formula: the equation sheet's expression reader and
@@ -117,7 +119,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty-one suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty-two suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -164,6 +166,7 @@ node courses/course-grade.test.js
 node courses/course-validate.test.js
 node courses/course-import.test.js
 node courses/course-formula.test.js
+node courses/metric-table.test.js
 node admin/overlay/overlay-lib.test.js
 ```
 
@@ -200,6 +203,7 @@ course-import 69.
 course-import 77.
 2026-12-15, runner metrics on the equation sheet: course-formula runs 109, course-validate 138,
 course-import 79.
+2026-12-15, metric table from synced runs: courses/metric-table (after course-formula) runs 41.
 
 ## Conventions
 

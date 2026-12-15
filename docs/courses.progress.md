@@ -234,3 +234,16 @@ Not offered where it would be circular (a box whose from uses what is found).
   changed live files match the commit; then imported from Node with the page's own plan: 1 write
   (module-00: 16 equations changed, metrics and derived added), 0 deletes; a second plan had 0 ops.
   Left: the owner tries the swaps on the live sheet
+
+## Metric table from synced runs (2026-12-15, branch feat/course-metric-table)
+
+Owner: lesson 9's table should be built from the runner's synced Garmin or COROS runs, with a
+suggested span that holds as many runs as it needs; the admin account uses the test account's.
+
+- [x] courses/lib/metric-table.js + suite (41): repeats, span, suggestion, SD, MDC95, pods, warnings
+- [x] courses/metric-table.js, widgets.js, app.js (ctx, builds), courses.css, index.html; docs, AGENTS
+- [x] harness, real lesson text and made-up runs: suggestion, every control, unticking, a bad pace,
+  save, reload, save on leaving, no runs, pod callable failing; 1280 and 390, nothing overflows;
+  nothing written to the test account
+- [ ] owner OK to push, then import module-01 (one field: l09's widget). No rules or functions change
+- [ ] owner tries it on the live page: the first look at the test account's real numbers
