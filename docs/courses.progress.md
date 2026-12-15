@@ -215,7 +215,14 @@ Not offered where it would be circular (a box whose from uses what is found).
   unused ones warned) + import (equationMetrics, equationDerived, only when given) + fixture
   (pretend-energy: mass from pretend body weight, speed from a pretend pace); course-validate 138,
   course-import 79
-- [ ] calculator: the swap, the conversion working, Find and Reset with swapped boxes; styles
+- [x] calculator (courses/app.js mountCalc): a link under a box swaps it for its metrics ("Use
+  cadence instead" / "Use step time instead"); each conversion shown before the equation (a pace
+  as m:ss and in seconds, each derived quantity, then the variable; ≈ for an estimate); Find keeps
+  every number (a box coming back holds what its metrics gave); Reset undoes swaps. A missing
+  metric is asked for by name. Harness, fixture: swaps, a bad pace, Find both ways, undo and Reset
+  give the same answers, 0 errors; 1280 dark and 390 light, nothing overflows.
+- [x] on the way: a number an expression writes prints as written (1609.344, not 1609.34), and a
+  word in a product takes a times sign (0.4536 × weight); course-formula 109
 - [ ] docs/courses.md, AGENTS.md
 - [ ] content: module-00/equations.json metrics, derived and from (private)
 - [ ] browser check (harness: fixture and the real module)

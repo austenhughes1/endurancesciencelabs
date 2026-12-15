@@ -91,6 +91,11 @@ eq('powers of numbers', tex('v2^2 - v1^2', { tex: SYM, values: { v2: 3.8, v1: 4 
 eq('a tiny number', [tex('x * 2', { tex: SYM, values: { x: 1.5e-7 } }), tex('x^2', { tex: SYM, values: { x: 1.5e-7 } })],
   ['1.5 \\times 10^{-7} \\times 2', '\\left(1.5 \\times 10^{-7}\\right)^{2}']);
 eq('pi stays pi', tex('2 * pi * f', { tex: SYM, values: { f: 10 } }), '2\\pi \\times 10');
+eq('a word in a product takes a times sign', [tex('0.4536 * weight', { tex: { weight: '\\text{weight}' } }), tex('2 * cadence * t_c', { tex: SYM })],
+  ['0.4536 \\times \\text{weight}', '2 \\times \\text{cadence} \\times t_c']);
+eq('a number the expression writes prints as written', [tex('1609.344 / x', { tex: SYM }), tex('1609.344 / x', { tex: SYM, values: { x: 402 } }), tex('0.4536 * x', { tex: SYM })],
+  ['\\frac{1609.344}{x}', '\\frac{1609.344}{402}', '0.4536\\,x']);
+eq('... except in powers of ten, or without its 0', [tex('1e-7 * x', { tex: SYM }), tex('.5 * x', { tex: SYM })], ['1 \\times 10^{-7}\\,x', '0.5\\,x']);
 eq('only the named values go in', tex('m * g', { tex: SYM, values: { m: 70 } }), '70 \\times g');
 eq('plain numbers', [F.plainNumber(1 / 3), F.plainNumber(180), F.plainNumber(-0), F.plainNumber(1497.85), F.plainNumber(1e-7), F.plainNumber(NaN)],
   ['0.333333', '180', '0', '1497.85', '1e-7', '']);

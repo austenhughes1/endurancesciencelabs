@@ -789,7 +789,8 @@ function viewEquations(p, token) {
         var byId = {};
         x.mod.equations.forEach(function (e) { byId[e.id] = e; });
         el.querySelectorAll('[data-calc^="' + x.id + '/"]').forEach(function (host) {
-          mountCalc(host, byId[host.getAttribute('data-calc').slice(x.id.length + 1)], x.mod.equationConstants);
+          mountCalc(host, byId[host.getAttribute('data-calc').slice(x.id.length + 1)], x.mod.equationConstants,
+            { metrics: x.mod.equationMetrics, derived: x.mod.equationDerived });
         });
       });
       el.querySelectorAll('.crs-eq-jump').forEach(function (b) {
@@ -864,37 +865,95 @@ function kx(tex) {
 function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
 
 var calcSeq = 0;
-function mountCalc(host, eq, constants) {
+// A symbol that is only a word (\text{cadence}) says nothing the name does not.
+function calcSymbol(tex) { return /^\\text\{[^{}]*\}$/.test(tex) ? '' : ' <span class="crs-math">' + esc(tex) + '</span>'; }
+function calcUnit(u) { return u ? ' <span class="esl-unit">' + esc(u) + '</span>' : ''; }
+function lowerFirst(s) { return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
+function texText(s) { return String(s).replace(/[\\{}$&#^_%~]/g, ''); }
+function mergeValues(a, b) {
+  var o = Object.create(null);
+  Object.keys(a).forEach(function (k) { o[k] = a[k]; });
+  Object.keys(b).forEach(function (k) { o[k] = b[k]; });
+  return o;
+}
+
+// eq: one equation of equations.json; constants and run ({ metrics, derived }): the
+// module's equationConstants, equationMetrics and equationDerived. A variable with a
+// from can give its box up for the metrics it is worked out from ("Use cadence
+// instead"); the working then shows each conversion before the equation.
+function mountCalc(host, eq, constants, run) {
   var compiled = eq && window.CourseFormula ? CourseFormula.compileEquation(eq) : null;
   if (!compiled) { host.innerHTML = '<p class="esl-small">This calculator could not be read. Import the module again.</p>'; return; }
+  var R = CourseFormula.compileRun(run && run.metrics, run && run.derived);
   var uid = 'crs-calc-' + (++calcSeq);
   var vars = Object.create(null), order = [], values0 = Object.create(null), symbols = Object.create(null);
   (Array.isArray(constants) ? constants : []).forEach(function (k) { values0[k.id] = k.value; symbols[k.id] = k.tex; });
+  Object.keys(R.metrics).forEach(function (id) { symbols[id] = R.metrics[id].tex; });
+  Object.keys(R.derived).forEach(function (id) { symbols[id] = R.derived[id].def.tex; });
   (eq.vars || []).forEach(function (v) { vars[v.id] = v; order.push(v.id); symbols[v.id] = v.tex; });
+  var from = Object.create(null);
+  order.forEach(function (id) {
+    var f = vars[id].from, r = f && typeof f.expr === 'string' ? CourseFormula.parse(f.expr) : null;
+    if (!r || r.error) return;
+    var needs = CourseFormula.runNeeds(r.ast, R, vars);
+    if (needs.metrics.length && needs.vars.indexOf(id) === -1) from[id] = { def: f, ast: r.ast, needs: needs };
+  });
   function examples() {
     var t = {};
     order.forEach(function (id) { if (typeof vars[id].example === 'number') t[id] = CourseFormula.plainNumber(vars[id].example); });
     return t;
   }
+  function metricExamples() {
+    var t = {};
+    Object.keys(R.metrics).forEach(function (id) {
+      var m = R.metrics[id];
+      if (typeof m.example === 'number') t[id] = m.kind === 'pace' ? CourseFormula.paceText(m.example) : CourseFormula.plainNumber(m.example);
+    });
+    return t;
+  }
   var noteHtml = (eq.notes || []).map(function (n) { return md(n.text, true); });
-  var state = { target: compiled.forms[0].for, typed: examples(), last: null };
+  // use: the boxes given up for metrics; conv: what their metrics last gave.
+  var state = { target: compiled.forms[0].for, typed: examples(), metric: metricExamples(), use: {}, conv: {}, last: null };
   function current() { return compiled.forms.filter(function (f) { return f.for === state.target; })[0]; }
   function inputs() { return order.filter(function (id) { return id !== state.target; }); }
+  // A box can give way to metrics unless it is what is found, or its from uses that.
+  function canUse(id) { return !!from[id] && id !== state.target && from[id].needs.vars.indexOf(state.target) === -1; }
+  function using(id) { return !!state.use[id] && canUse(id); }
+  function useLabel(id) {
+    var f = from[id];
+    if (f.def.label) return f.def.label;
+    var what = andList(f.needs.metrics.map(function (m) { return lowerFirst(R.metrics[m].name); }));
+    return f.def.estimate ? 'Estimate from ' + what : 'Use ' + what + ' instead';
+  }
+
+  function varField(id) {
+    var v = vars[id], iid = uid + '-' + id;
+    return '<div class="esl-field"><label class="esl-label" for="' + esc(iid) + '">' + esc(v.name) + calcSymbol(v.tex) + calcUnit(v.unit) + '</label>' +
+      '<input class="esl-input" id="' + esc(iid) + '" data-var="' + esc(id) + '" autocomplete="off" spellcheck="false" value="' + esc(state.typed[id] == null ? '' : state.typed[id]) + '">' +
+      (canUse(id) ? '<button type="button" class="esl-link crs-calc-swap" data-use="' + esc(id) + '">' + esc(useLabel(id)) + '</button>' : '') + '</div>';
+  }
+  // shown: metrics already given a box in this calculator (each is asked for once).
+  function fromField(id, shown) {
+    var v = vars[id], f = from[id], tid = uid + '-' + id + '-from';
+    return '<div class="crs-calc-from" role="group" aria-labelledby="' + esc(tid) + '" data-from="' + esc(id) + '">' +
+      '<p class="crs-calc-from-t" id="' + esc(tid) + '">' + esc(v.name) + calcSymbol(v.tex) + (f.def.estimate ? ', estimated from' : ', from') + '</p>' +
+      f.needs.metrics.filter(function (m) { if (shown[m]) return false; shown[m] = true; return true; }).map(function (mid) {
+        var m = R.metrics[mid], iid = uid + '-m-' + mid;
+        return '<div class="esl-field"><label class="esl-label" for="' + esc(iid) + '">' + esc(m.name) + calcUnit(m.unit) + '</label>' +
+          '<input class="esl-input" id="' + esc(iid) + '" data-metric="' + esc(mid) + '" autocomplete="off" spellcheck="false"' + (m.kind === 'pace' ? ' placeholder="m:ss"' : '') +
+          ' value="' + esc(state.metric[mid] == null ? '' : state.metric[mid]) + '"></div>';
+      }).join('') +
+      '<button type="button" class="esl-link crs-calc-swap" data-unuse="' + esc(id) + '">Use ' + esc(lowerFirst(v.name)) + ' instead</button></div>';
+  }
 
   function render() {
+    var shown = Object.create(null);
     host.innerHTML =
       (compiled.forms.length > 1 ? '<div class="crs-calc-find"><span class="crs-label" id="' + uid + '-fl">Find</span><div class="esl-seg" role="group" aria-labelledby="' + uid + '-fl">' +
         compiled.forms.map(function (f) {
           return '<button type="button" data-find="' + esc(f.for) + '" aria-pressed="' + (f.for === state.target ? 'true' : 'false') + '">' + esc(vars[f.for].name) + '</button>';
         }).join('') + '</div></div>' : '') +
-      '<div class="crs-calc-inputs">' + inputs().map(function (id) {
-        var v = vars[id], iid = uid + '-' + id;
-        // A symbol that is only a word (\text{cadence}) says nothing the name does not.
-        var symbol = /^\\text\{[^{}]*\}$/.test(v.tex) ? '' : ' <span class="crs-math">' + esc(v.tex) + '</span>';
-        return '<div class="esl-field"><label class="esl-label" for="' + esc(iid) + '">' + esc(v.name) + symbol +
-          (v.unit ? ' <span class="esl-unit">' + esc(v.unit) + '</span>' : '') + '</label>' +
-          '<input class="esl-input" id="' + esc(iid) + '" data-var="' + esc(id) + '" autocomplete="off" spellcheck="false" value="' + esc(state.typed[id] == null ? '' : state.typed[id]) + '"></div>';
-      }).join('') + '</div>' +
+      '<div class="crs-calc-inputs">' + inputs().map(function (id) { return using(id) ? fromField(id, shown) : varField(id); }).join('') + '</div>' +
       '<div class="crs-calc-out" id="' + uid + '-o"></div>' +
       '<p class="crs-calc-foot"><button type="button" class="esl-btn esl-btn--ghost esl-btn--sm" data-reset>Reset</button>' +
       '<span class="esl-sr-only" aria-live="polite" id="' + uid + '-live"></span></p>';
@@ -902,25 +961,92 @@ function mountCalc(host, eq, constants) {
     update();
   }
 
+  function mark(field, text, x) {
+    if (!field) return;
+    if (text.trim() && !isFinite(x)) field.setAttribute('aria-invalid', 'true'); else field.removeAttribute('aria-invalid');
+  }
+  // One line of working: lhs = the expression = with the numbers in = the result.
+  function workHtml(lhs, ast, vals, x, dp, unit, approx, final) {
+    var sym = CourseFormula.toTex(ast, { tex: symbols }), nums = CourseFormula.toTex(ast, { tex: symbols, values: vals });
+    var r = eqNum(x, dp), u = unit ? ' <span class="crs-calc-unit">' + esc(unit) + '</span>' : '';
+    return '<div class="crs-calc-work"><span class="crs-calc-lhs">' + kx(lhs) + '</span><span>' + kx((approx ? '\\approx ' : '= ') + sym) + '</span>' +
+      (nums !== sym ? '<span></span><span>' + kx('= ' + nums) + '</span>' : '') +
+      '<span></span><span' + (final ? ' class="crs-calc-res"' : '') + '>' + kx('= ' + r.tex) + u + '</span></div>';
+  }
+  // The conversions of the boxes given up for metrics: a pace in seconds, each
+  // derived quantity once, then the variable itself.
+  function convHtml(ids, all) {
+    var drawn = Object.create(null), out = [];
+    ids.forEach(function (id) {
+      var fx = from[id], v = vars[id];
+      if (!isFinite(state.conv[id])) return;
+      fx.needs.metrics.forEach(function (mid) {
+        var m = R.metrics[mid], u = m.unit || '';
+        if (m.kind !== 'pace' || drawn[mid]) return;
+        drawn[mid] = true;
+        out.push('<div class="crs-calc-work"><span class="crs-calc-lhs">' + kx(m.tex) + '</span><span>' +
+          kx('= ' + CourseFormula.paceText(all[mid]).replace(':', '{:}') + (u ? '~\\text{' + texText(u) + '}' : '') + ' = ' + CourseFormula.texNumber(all[mid]) + '~\\text{' + texText(u.replace(/^min/, 's') || 's') + '}') + '</span></div>');
+      });
+      var single = fx.ast.t === 'name' && R.derived[fx.ast.id] ? R.derived[fx.ast.id] : null;
+      if (!single) fx.needs.derived.forEach(function (d) {
+        if (drawn[d]) return;
+        drawn[d] = true;
+        var q = R.derived[d].def;
+        out.push(workHtml(q.tex, R.derived[d].ast, all, all[d], q.dp, q.unit, false, false));
+      });
+      out.push(workHtml(v.tex, single ? single.ast : fx.ast, all, state.conv[id], v.dp != null ? v.dp : single ? single.def.dp : null, v.unit, !!fx.def.estimate, false));
+    });
+    return out.length ? '<div class="crs-calc-convs">' + out.join('') + '</div>' : '';
+  }
+
   function update() {
     var out = document.getElementById(uid + '-o'), live = document.getElementById(uid + '-live');
     if (!out) return;
-    var f = current(), tv = vars[state.target], values = Object.create(null);
+    var f = current(), tv = vars[state.target], values = Object.create(null), rv = Object.create(null), bad = Object.create(null);
     Object.keys(values0).forEach(function (k) { values[k] = values0[k]; });
     inputs().forEach(function (id) {
+      if (using(id)) return;
       var text = state.typed[id] == null ? '' : String(state.typed[id]), x = CourseGrade.parseNumber(text);
-      var field = document.getElementById(uid + '-' + id);
-      if (field) { if (text.trim() && !isFinite(x)) field.setAttribute('aria-invalid', 'true'); else field.removeAttribute('aria-invalid'); }
+      mark(document.getElementById(uid + '-' + id), text, x);
+      if (isFinite(x)) values[id] = x;
+    });
+    // The boxes given up for metrics; one whose from uses another box comes after it.
+    var swapped = inputs().filter(using).sort(function (a, b) { return from[a].needs.vars.length - from[b].needs.vars.length; });
+    swapped.forEach(function (id) {
+      var fx = from[id];
+      fx.needs.metrics.forEach(function (mid) {
+        if (mid in rv || mid in bad) return;
+        var m = R.metrics[mid], text = state.metric[mid] == null ? '' : String(state.metric[mid]);
+        var x = m.kind === 'pace' ? CourseFormula.parsePace(text) : CourseGrade.parseNumber(text);
+        mark(document.getElementById(uid + '-m-' + mid), text, x);
+        if (isFinite(x)) rv[mid] = x; else bad[mid] = true;
+      });
+      state.conv[id] = NaN;
+      if (fx.needs.metrics.some(function (m) { return bad[m]; }) || fx.needs.vars.some(function (v) { return !(v in values); })) return;
+      var all = mergeValues(values, rv);
+      fx.needs.derived.forEach(function (d) { if (!(d in rv)) all[d] = rv[d] = CourseFormula.evaluate(R.derived[d].ast, all); });
+      var x = CourseFormula.evaluate(fx.ast, all);
+      state.conv[id] = x;
       if (isFinite(x)) values[id] = x;
     });
     state.last = null;
-    var need = CourseFormula.names(f.ast).filter(function (n) { return vars[n] && !(n in values); });
+    // What is missing: a box, or the metrics of a box given up for them.
+    var need = [], noAnswer = false;
+    function ask(name) { if (need.indexOf(name) === -1) need.push(name); }
+    function askFor(n) {
+      if (!using(n)) { ask(vars[n].name); return true; }
+      var before = need.length;
+      from[n].needs.metrics.forEach(function (m) { if (bad[m]) ask(R.metrics[m].name + (R.metrics[m].kind === 'pace' ? ' (minutes:seconds, like 6:42)' : '')); });
+      from[n].needs.vars.forEach(function (v) { if (!(v in values)) askFor(v); });
+      return need.length > before;
+    }
+    CourseFormula.names(f.ast).forEach(function (n) { if (vars[n] && !(n in values) && !askFor(n)) noAnswer = true; });
     if (need.length) {
-      out.innerHTML = '<p class="esl-small crs-calc-msg">Enter a number for ' + esc(andList(need.map(function (n) { return vars[n].name; }))) + '.</p>';
+      out.innerHTML = '<p class="esl-small crs-calc-msg">Enter a number for ' + esc(andList(need)) + '.</p>';
       live.textContent = '';
       return;
     }
-    var result = CourseFormula.evaluate(f.ast, values);
+    var result = noAnswer ? NaN : CourseFormula.evaluate(f.ast, values);
     if (!isFinite(result)) {
       out.innerHTML = '<p class="esl-small crs-calc-msg">No answer for these numbers: look for a division by zero, or a square root of a negative number.</p>';
       live.textContent = '';
@@ -931,12 +1057,12 @@ function mountCalc(host, eq, constants) {
     var res = eqNum(result, tv.dp), unit = tv.unit ? ' <span class="crs-calc-unit">' + esc(tv.unit) + '</span>' : '';
     var html;
     if (window.katex) {
-      var sym = CourseFormula.toTex(f.ast, { tex: symbols }), nums = CourseFormula.toTex(f.ast, { tex: symbols, values: values });
-      html = '<div class="crs-calc-work"><span class="crs-calc-lhs">' + kx(tv.tex) + '</span><span>' + kx('= ' + sym) + '</span>' +
-        (nums !== sym ? '<span></span><span>' + kx('= ' + nums) + '</span>' : '') +
-        '<span></span><span class="crs-calc-res">' + kx('= ' + res.tex) + unit + '</span></div>';
+      html = convHtml(swapped, mergeValues(values, rv)) + workHtml(tv.tex, f.ast, values, result, tv.dp, tv.unit, false, true);
     } else {
-      html = '<p class="crs-calc-res">' + esc(tv.name) + ' = ' + esc(res.text) + unit + '</p>';
+      html = swapped.filter(function (id) { return isFinite(state.conv[id]); }).map(function (id) {
+        var v = vars[id];
+        return '<p class="esl-small">' + esc(v.name) + ' = ' + esc(eqNum(state.conv[id], v.dp).text) + (v.unit ? ' ' + esc(v.unit) : '') + '</p>';
+      }).join('') + '<p class="crs-calc-res">' + esc(tv.name) + ' = ' + esc(res.text) + unit + '</p>';
     }
     if (compiled.also.length) {
       html += '<dl class="crs-calc-also">' + compiled.also.map(function (ast, i) {
@@ -952,20 +1078,48 @@ function mountCalc(host, eq, constants) {
     live.textContent = tv.name + ': ' + res.text + (tv.unit ? ' ' + tv.unit : '');
   }
 
+  // A box given up for metrics keeps their number, for when it comes back.
+  function keepSwapped() {
+    Object.keys(state.use).forEach(function (id) { if (using(id) && isFinite(state.conv[id])) state.typed[id] = CourseFormula.plainNumber(state.conv[id]); });
+  }
   host.addEventListener('click', function (e) {
     var b = e.target.closest('[data-find]');
     if (b) {
       var to = b.getAttribute('data-find');
       if (to === state.target) return;
       if (state.last !== null) state.typed[state.target] = CourseFormula.plainNumber(state.last);
+      keepSwapped();
+      delete state.use[to];
       state.target = to;
       render();
       var again = host.querySelector('[data-find="' + to + '"]');
       if (again) again.focus();
       return;
     }
+    var u = e.target.closest('[data-use]');
+    if (u) {
+      var id = u.getAttribute('data-use');
+      state.use[id] = true;
+      render();
+      var group = host.querySelector('[data-from="' + id + '"]'), first = group && (group.querySelector('input') || group.querySelector('[data-unuse]'));
+      if (first) first.focus();
+      return;
+    }
+    var n = e.target.closest('[data-unuse]');
+    if (n) {
+      var back = n.getAttribute('data-unuse');
+      if (isFinite(state.conv[back])) state.typed[back] = CourseFormula.plainNumber(state.conv[back]);
+      delete state.use[back];
+      render();
+      var box = document.getElementById(uid + '-' + back);
+      if (box) box.focus();
+      return;
+    }
     if (e.target.closest('[data-reset]')) {
       state.typed = examples();
+      state.metric = metricExamples();
+      state.use = {};
+      state.conv = {};
       state.target = compiled.forms[0].for;
       render();
       var r = host.querySelector('[data-reset]');
@@ -973,9 +1127,10 @@ function mountCalc(host, eq, constants) {
     }
   });
   host.addEventListener('input', function (e) {
-    var id = e.target && e.target.getAttribute ? e.target.getAttribute('data-var') : null;
-    if (!id) return;
-    state.typed[id] = e.target.value;
+    var t = e.target, id = t && t.getAttribute ? t.getAttribute('data-var') : null, mid = t && t.getAttribute ? t.getAttribute('data-metric') : null;
+    if (id) state.typed[id] = t.value;
+    else if (mid) state.metric[mid] = t.value;
+    else return;
     update();
   });
   render();

@@ -193,6 +193,13 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-calc-find .esl-seg { flex-wrap:wrap }
 .crs-calc-inputs { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px }
 .crs-calc-inputs .esl-label .katex { font-size:1.05em; color:var(--text) }
+/* A box that can give way to a runner's metrics ("Use cadence instead"), and the metrics in its place. */
+.crs-calc-swap { align-self:flex-start; padding:4px 0; font-size:12px; text-align:left }
+.crs-calc-from { display:flex; flex-direction:column; gap:8px; min-width:0 }
+.crs-calc-from-t { margin:0; font:600 12px/1.3 var(--ui); color:var(--text) }
+.crs-calc-from-t .katex { font-size:1.05em }
+.crs-calc-from > .esl-field { padding-left:10px; border-left:2px solid var(--border2) }
+.crs-calc-convs { display:flex; flex-direction:column; gap:10px; margin:0 0 10px; padding:0 0 10px; border-bottom:1px dashed var(--border2) }
 .crs-calc-out { margin-top:14px; padding:10px 14px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-md) }
 .crs-calc-work { display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:6px 6px; overflow-x:auto; overflow-y:hidden; padding:2px 0 }
 .crs-calc-work .katex { font-size:1.1em }

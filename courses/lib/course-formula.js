@@ -96,7 +96,7 @@ function parse(src) {
   }
   function atom() {
     var tok = t[i];
-    if (tok.k === 'num') { i++; return { t: 'num', v: tok.v }; }
+    if (tok.k === 'num') { i++; return { t: 'num', v: tok.v, s: tok.s }; }
     if (tok.k === 'name') {
       i++;
       if (isOp('(')) {
@@ -192,7 +192,8 @@ function texNumber(x) {
 }
 
 // opts: { tex: { name: TeX symbol }, values: { name: number } to put the
-// numbers in (pi stays pi), number: x -> TeX (default texNumber) }.
+// numbers in (pi stays pi), number: x -> TeX (default texNumber) }. A number the
+// expression writes prints as written (1609.344, not rounded to 1609.34).
 // Parentheses come from how tightly each part binds, so "(a+b)*c" prints with
 // them and "a*b+c" without; a / b prints as a fraction.
 function toTex(ast, opts) {
@@ -225,12 +226,13 @@ function toTex(ast, opts) {
   function times(left, right) {
     var digitsLeft = /\d$/.test(left), digitsRight = /^[\d.]/.test(right);
     if (digitsLeft && /^\\pi/.test(right)) return '';
+    if (/\\text\{[^{}]*\}$/.test(left) || /^\\text\{/.test(right)) return ' \\times ';   // words need the sign: 0.4536 × weight
     if (vals !== null || digitsRight) return ' \\times ';
     return '\\,';
   }
   function p(n) {
     switch (n.t) {
-      case 'num': return num(n.v);
+      case 'num': return !o.number && typeof n.s === 'string' && /^\d+(?:\.\d+)?$/.test(n.s) ? n.s : num(n.v);
       case 'name':
         if (has(CONSTANTS, n.id)) return '\\pi';
         if (put(n)) return num(vals[n.id]);
