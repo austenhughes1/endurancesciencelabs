@@ -230,4 +230,7 @@ Not offered where it would be circular (a box whose from uses what is found).
 - [x] browser check (harness, real module): every swap, undo and Reset, and every Find choice
   with every swap on, give results with the conversion shown; 0 KaTeX or page errors; nothing
   overflows at 390 or 360 (the working text is a little smaller under 400 px)
-- [ ] report; push and import wait on the owner
+- [x] owner OK ("yes push it and import"): pushed 2026-12-15 (23d7404), Pages built, the seven
+  changed live files match the commit; then imported from Node with the page's own plan: 1 write
+  (module-00: 16 equations changed, metrics and derived added), 0 deletes; a second plan had 0 ops.
+  Left: the owner tries the swaps on the live sheet
