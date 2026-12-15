@@ -39,6 +39,7 @@ var RESERVED_LESSON_IDS = ['test', 'attempt', 'paper'];
 // Module ids share theirs with the equation sheet's (#/{course}/equations).
 var RESERVED_MODULE_IDS = ['equations'];
 var NOTE_LEVELS = ['info', 'warn'];
+var METRIC_KINDS = ['pace'];
 // A paper is stored in chunks, so the cap is about what the page can assemble and show.
 var MAX_PAPER_BYTES = 40 * 1024 * 1024;
 // Firestore's limit is 1 MiB a document; leave room for the other fields.
@@ -194,7 +195,8 @@ function validateModule(c, mod, courseInfo) {
   if (RESERVED_MODULE_IDS.indexOf(d.id) !== -1) c.err(f, 'id', '"' + d.id + '" is the equation sheet\'s address; choose another id');
   oneOf(c, f, 'status', d.status, MODULE_STATUS);
   noEstimate(c, f, d, '', 'weeks');
-  if (d.equations !== undefined || d.equationConstants !== undefined) c.err(f, d.equations !== undefined ? 'equations' : 'equationConstants', 'belongs in equations.json, beside module.json');
+  var eqField = ['equations', 'equationConstants', 'equationMetrics', 'equationDerived'].filter(function (k) { return d[k] !== undefined; })[0];
+  if (eqField) c.err(f, eqField, 'belongs in equations.json, beside module.json');
   optional(c, f, d, '', 'authorNote', 'string');
   optional(c, f, d, '', 'memoPrompt', 'string');
 
@@ -419,7 +421,8 @@ function validateEquations(c, mod) {
   var lessons = {};
   arr(d.lessons).forEach(function (l) { if (isObj(l) && isStr(l.id)) lessons[l.id] = true; });
 
-  var consts = [];
+  var consts = [], taken = {}, varIds = {};
+  arr(ed.equations).forEach(function (e) { arr(isObj(e) ? e.vars : null).forEach(function (v) { if (isObj(v) && isStr(v.id)) varIds[v.id] = true; }); });
   if (ed.constants !== undefined) {
     if (!Array.isArray(ed.constants)) c.err(ef, 'constants', 'must be a list');
     else {
@@ -433,10 +436,57 @@ function validateEquations(c, mod) {
         if (why) { c.err(ef, at + '.id', why); return; }
         if (seenConst[k.id]) { c.err(ef, at + '.id', 'duplicate id "' + k.id + '"'); return; }
         seenConst[k.id] = true;
+        taken[k.id] = 'a constant';
         consts.push({ id: k.id, value: k.value });
       });
     }
   }
+
+  // The runner's numbers: metrics (typed) and derived quantities (worked out from metrics).
+  function runId(at, id, what) {
+    var why = CF.nameProblem(id);
+    if (why) { c.err(ef, at + '.id', why); return false; }
+    if (taken[id]) { c.err(ef, at + '.id', '"' + id + '" is already ' + taken[id]); return false; }
+    if (varIds[id]) { c.err(ef, at + '.id', '"' + id + '" is also a variable of an equation; a ' + what + ' needs a name of its own (with its unit, like cadence_spm)'); return false; }
+    taken[id] = 'a ' + what;
+    return true;
+  }
+  var metrics = [], derived = [], runValues = {};
+  consts.forEach(function (k) { runValues[k.id] = k.value; });
+  if (ed.metrics !== undefined) {
+    if (!Array.isArray(ed.metrics)) c.err(ef, 'metrics', 'must be a list');
+    else ed.metrics.forEach(function (m, i) {
+      var at = 'metrics[' + i + ']';
+      if (!isObj(m)) { c.err(ef, at, 'must be an object'); return; }
+      if (!need(c, ef, m, at, { id: 'string', tex: 'string', name: 'string', example: 'number' })) return;
+      optional(c, ef, m, at, 'unit', 'string');
+      if (m.kind !== undefined) oneOf(c, ef, at + '.kind', m.kind, METRIC_KINDS);
+      if (m.kind === 'pace' && !(isStr(m.unit) && /^min\/\S/.test(m.unit))) c.err(ef, at + '.unit', 'a pace\'s unit is "min/" and the distance, like "min/mi"');
+      if (m.kind === 'pace' && !(m.example > 0)) c.err(ef, at + '.example', 'a pace is in seconds, more than 0 (402 is 6:42)');
+      if (!runId(at, m.id, 'metric')) return;
+      metrics.push(m);
+      runValues[m.id] = m.example;
+    });
+  }
+  if (ed.derived !== undefined) {
+    if (!Array.isArray(ed.derived)) c.err(ef, 'derived', 'must be a list');
+    else ed.derived.forEach(function (q, i) {
+      var at = 'derived[' + i + ']';
+      if (!isObj(q)) { c.err(ef, at, 'must be an object'); return; }
+      if (!need(c, ef, q, at, { id: 'string', tex: 'string', expr: 'string' })) return;
+      optional(c, ef, q, at, 'unit', 'string');
+      dpField(c, ef, at, q);
+      if (!runId(at, q.id, 'derived quantity')) return;
+      var r = CF.parse(q.expr);
+      if (r.error) { c.err(ef, at + '.expr', r.error + (r.at || r.at === 0 ? ' (at character ' + (r.at + 1) + ')' : '') + ' in "' + q.expr + '"'); return; }
+      var other = CF.names(r.ast).filter(function (n) { return !metrics.some(function (m) { return m.id === n; }) && !consts.some(function (k) { return k.id === n; }); });
+      if (other.length) { c.err(ef, at + '.expr', 'uses ' + other.map(function (n) { return '"' + n + '"'; }).join(', ') + ': a derived quantity is worked out from the metrics and constants only'); return; }
+      if (!isFinite(CF.evaluate(r.ast, runValues))) { c.err(ef, at + '.expr', 'gives no number from the metrics\' examples'); return; }
+      derived.push(q);
+    });
+  }
+  var run = CF.compileRun(metrics, derived), runUsed = {};
+  derived.forEach(function (q) { CF.names(CF.parse(q.expr).ast).forEach(function (n) { runUsed[n] = true; }); });
 
   if (!Array.isArray(ed.equations)) { c.err(ef, 'equations', ed.equations === undefined ? 'missing' : 'must be a list'); return; }
   if (!ed.equations.length) c.warn(ef, 'equations', 'empty: the equation sheet shows nothing for this module');
@@ -454,6 +504,16 @@ function validateEquations(c, mod) {
       if (!need(c, ef, v, vat, { id: 'string', tex: 'string', name: 'string' })) { ok = false; return; }
       optional(c, ef, v, vat, 'unit', 'string');
       dpField(c, ef, vat, v);
+      if (v.from !== undefined) {
+        if (!isObj(v.from)) { c.err(ef, vat + '.from', 'must be an object'); ok = false; }
+        else {
+          if (!need(c, ef, v.from, vat + '.from', { expr: 'string' })) ok = false;
+          optional(c, ef, v.from, vat + '.from', 'label', 'string');
+          optional(c, ef, v.from, vat + '.from', 'estimate', 'bool');
+          var fr = isStr(v.from.expr) ? CF.parse(v.from.expr) : null;
+          if (fr && !fr.error) CF.names(fr.ast).forEach(function (n) { runUsed[n] = true; });
+        }
+      }
       if (seenVar[v.id]) { c.err(ef, vat + '.id', 'duplicate id "' + v.id + '"'); ok = false; }
       seenVar[v.id] = true;
     });
@@ -484,10 +544,16 @@ function validateEquations(c, mod) {
       });
     }
     if (!ok) return;
-    CF.checkEquation(e, consts).forEach(function (p) {
+    CF.checkEquation(e, consts, run).forEach(function (p) {
       if (p.level === 'warning') c.warn(ef, at + '.' + p.path, p.message);
       else c.err(ef, at + '.' + p.path, p.message);
     });
+  });
+  metrics.forEach(function (m) {
+    if (!runUsed[m.id]) c.warn(ef, 'metrics[' + ed.metrics.indexOf(m) + ']', m.id + ' is not used by any derived quantity or from');
+  });
+  derived.forEach(function (q) {
+    if (!runUsed[q.id]) c.warn(ef, 'derived[' + ed.derived.indexOf(q) + ']', q.id + ' is not used by any from');
   });
   noNestedArrays(c, ef, ed, '', false);
 }

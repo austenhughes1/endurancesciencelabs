@@ -204,11 +204,36 @@ expect('equations: none in module.json', mod(function (d) { d.equations = []; })
 var spare = run(eqs(function (d) { d.equations[0].vars.push({ id: 'spare', tex: 's', name: 'Spare', example: 1 }); }));
 eq('equations: an unused variable is a warning with its path', [spare.errors.length, spare.warnings.map(V.formatProblem)],
   [0, ['practice-course/module-00/equations.json: equations[0].vars[2]: spare is not used by any expression']]);
-var emptySheet = run(eqs(function (d) { d.equations = []; }));
+var emptySheet = run(eqs(function (d) { d.equations = []; delete d.metrics; delete d.derived; }));
 eq('equations: an empty list is a warning', [emptySheet.errors.length, emptySheet.warnings.map(function (w) { return w.field; })], [0, ['equations']]);
 eq('equations: none at all is fine', run(COURSE.filter(function (f) { return !/equations\.json$/.test(f.path); })).errors.length, 0);
 
 // ── Messages name the file and field ──
+// ── equations.json: the runner's numbers ──
+expect('metrics: a list', eqs(function (d) { d.metrics = {}; }), E, 'metrics', /must be a list/);
+expect('metrics: an example to start from', eqs(function (d) { delete d.metrics[0].example; }), E, 'metrics[0].example', /missing/);
+expect('metrics: known kinds', eqs(function (d) { d.metrics[1].kind = 'tempo'; }), E, 'metrics[1].kind', /must be one of pace/);
+expect('metrics: a pace\'s unit', eqs(function (d) { d.metrics[1].unit = '/mi'; }), E, 'metrics[1].unit', /"min\/" and the distance/);
+expect('metrics: a pace in seconds', eqs(function (d) { d.metrics[1].example = 0; }), E, 'metrics[1].example', /more than 0/);
+expect('metrics: not a constant\'s name', eqs(function (d) { d.metrics[0].id = 'g'; }), E, 'metrics[0].id', /already a constant/);
+expect('metrics: not a variable\'s name', eqs(function (d) { d.metrics[1].id = 'v'; }), E, 'metrics[1].id', /also a variable of an equation/);
+expect('metrics: ids unique across metrics and derived', eqs(function (d) { d.derived[0].id = 'weight_lb'; }), E, 'derived[0].id', /already a metric/);
+expect('derived: from metrics and constants only', eqs(function (d) { d.derived[0].expr = '0.4536 * m'; }), E, 'derived[0].expr', /uses "m": a derived quantity is worked out from the metrics and constants only/);
+expect('derived: an expression that reads', eqs(function (d) { d.derived[0].expr = '0.4536 *'; }), E, 'derived[0].expr', /expected a number/);
+expect('derived: a number at the examples', eqs(function (d) { d.derived[0].expr = 'sqrt(0 - weight_lb)'; }), E, 'derived[0].expr', /gives no number/);
+expect('derived: decimal places 0 to 6', eqs(function (d) { d.derived[0].dp = 7; }), E, 'derived[0].dp', /0 to 6/);
+expect('from: an object', eqs(function (d) { d.equations[2].vars[0].from = 'mass_kg'; }), E, 'equations[2].vars[0].from', /must be an object/);
+expect('from: an expression', eqs(function (d) { d.equations[2].vars[0].from = {}; }), E, 'equations[2].vars[0].from.expr', /missing/);
+expect('from: estimate is true or false', eqs(function (d) { d.equations[2].vars[0].from.estimate = 'yes'; }), E, 'equations[2].vars[0].from.estimate', /true or false/);
+expect('from: a wrong conversion, with the full path', eqs(function (d) { d.equations[2].vars[1].from.expr = '1000 / pace_mi'; }), E, 'equations[2].vars[1].from.expr',
+  /gives 2\.48756 for v from the metrics' examples, more than 2% from its starting value 4/);
+expect('from: names the module has', eqs(function (d) { d.equations[2].vars[0].from.expr = 'mass_lb'; }), E, 'equations[2].vars[0].from.expr', /unknown name "mass_lb"/);
+expect('from: none in module.json', mod(function (d) { d.equationMetrics = []; }), 'module-00/module.json', 'equationMetrics', /belongs in equations.json/);
+var unusedRun = run(eqs(function (d) { delete d.equations[2].vars[1].from; d.equations[2].vars[0].from = { expr: '0.4536 * weight_lb' }; }));
+eq('runner numbers nothing uses are warnings', [unusedRun.errors.length, unusedRun.warnings.map(V.formatProblem)], [0, [
+  'practice-course/module-00/equations.json: metrics[1]: pace_mi is not used by any derived quantity or from',
+  'practice-course/module-00/equations.json: derived[0]: mass_kg is not used by any from']]);
+
 var one = run(qs(function (d) { d.questions[1].correct = 9; })).errors[0];
 eq('formatted problem: file, field and message', V.formatProblem(one), 'practice-course/module-00/questions.json: questions[1].correct: must be an option index from 0 to 2, not 9');
 

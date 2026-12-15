@@ -12,7 +12,8 @@
 //
 // An import replaces each module in the package whole: lessons and questions no
 // longer in it are deleted. A module's equations.json (the equation sheet) goes
-// on the module document, as equations and equationConstants. A document whose content is unchanged is not written,
+// on the module document, as equations and equationConstants (and, when it has
+// them, equationMetrics and equationDerived). A document whose content is unchanged is not written,
 // so importing the same package twice writes nothing, and an edited lesson
 // rewrites only that lesson. Papers (module-NN/papers/{readingId}.pdf) are
 // stored in chunks and compared by SHA-256: a module whose folder brings no
@@ -114,6 +115,9 @@ function docsFor(pkg) {
     if (ed && Array.isArray(ed.equations)) {
       data.equations = clone(ed.equations);
       data.equationConstants = clone(Array.isArray(ed.constants) ? ed.constants : []);
+      // Only when given, so a module without them keeps the document it had.
+      if (Array.isArray(ed.metrics)) data.equationMetrics = clone(ed.metrics);
+      if (Array.isArray(ed.derived)) data.equationDerived = clone(ed.derived);
     }
     var lessons = {};
     (md.lessons || []).forEach(function (l, i) {

@@ -4,6 +4,13 @@
   "constants": [
     { "id": "g", "value": 9.81, "tex": "g", "name": "Pretend gravity", "unit": "m/s²" }
   ],
+  "metrics": [
+    { "id": "weight_lb", "tex": "\\text{weight}", "name": "Pretend body weight", "unit": "lb", "example": 154.3 },
+    { "id": "pace_mi", "tex": "\\text{pace}", "name": "Pretend pace", "unit": "min/mi", "kind": "pace", "example": 402 }
+  ],
+  "derived": [
+    { "id": "mass_kg", "tex": "m", "unit": "kg", "dp": 1, "expr": "0.4536 * weight_lb" }
+  ],
   "equations": [
     {
       "id": "pretend-step-time", "title": "Pretend step time", "lesson": "l01",
@@ -32,6 +39,20 @@
         { "for": "m", "expr": "W / g" }
       ],
       "notes": [ { "if": "m <= 0", "text": "Pretend warning: no mass.", "level": "warn" } ]
+    },
+    {
+      "id": "pretend-energy", "title": "Pretend kinetic energy", "lesson": "l02",
+      "tex": "KE = \\tfrac{1}{2}\\,m\\,v^2",
+      "vars": [
+        { "id": "m", "tex": "m", "name": "Mass", "unit": "kg", "example": 70, "from": { "expr": "mass_kg" } },
+        { "id": "v", "tex": "v", "name": "Speed", "unit": "m/s", "example": 4, "from": { "expr": "1609.344 / pace_mi", "label": "Use pretend pace instead" } },
+        { "id": "KE", "tex": "KE", "name": "Kinetic energy", "unit": "J", "dp": 1 }
+      ],
+      "solve": [
+        { "for": "KE", "expr": "m * v^2 / 2" },
+        { "for": "v", "expr": "sqrt(2 * KE / m)" },
+        { "for": "m", "expr": "2 * KE / v^2" }
+      ]
     }
   ]
 }

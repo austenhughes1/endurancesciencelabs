@@ -211,8 +211,10 @@ Not offered where it would be circular (a box whose from uses what is found).
 - [x] course-formula: parsePace/paceText, compileRun, runNeeds; checkEquation's from checks
   (names, one step at most, each metric once a card, within 2% of the starting value at the
   metrics' examples); suite 106
-- [ ] validator (metrics, derived, from fields; ids; unused) + import (equationMetrics,
-  equationDerived) + fixture + suites
+- [x] validator (metrics, derived, from fields; ids apart from constants and every variable;
+  unused ones warned) + import (equationMetrics, equationDerived, only when given) + fixture
+  (pretend-energy: mass from pretend body weight, speed from a pretend pace); course-validate 138,
+  course-import 79
 - [ ] calculator: the swap, the conversion working, Find and Reset with swapped boxes; styles
 - [ ] docs/courses.md, AGENTS.md
 - [ ] content: module-00/equations.json metrics, derived and from (private)

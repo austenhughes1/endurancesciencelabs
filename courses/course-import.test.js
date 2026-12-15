@@ -59,7 +59,7 @@ var pkg = I.buildPackage(COURSE);
 eq('package: course.json found', pkg.course && pkg.course.file, 'practice-course/course.json');
 eq('package: one module, by folder', pkg.modules.map(function (m) { return m.dir; }), ['practice-course/module-00']);
 eq('package: module files keyed inside the module folder', Object.keys(pkg.modules[0].files).sort(), ['equations.json', 'lessons/01-pretend-maths.md', 'lessons/02-pretend-build.md', 'module.json', 'questions.json']);
-eq('package: equations.json read', [pkg.modules[0].equations.file, pkg.modules[0].equations.data.equations.length], ['practice-course/module-00/equations.json', 2]);
+eq('package: equations.json read', [pkg.modules[0].equations.file, pkg.modules[0].equations.data.equations.length], ['practice-course/module-00/equations.json', 3]);
 eq('package: equations.json that is not JSON', I.buildPackage(edit(COURSE, 'equations.json', function () { return '{ nope'; })).errors.map(function (e) { return e.file + ' ' + e.field; }),
   ['practice-course/module-00/equations.json (json)']);
 eq('package: no errors', pkg.errors, []);
@@ -79,8 +79,12 @@ eq('docs: lesson order and widget', [m0.lessons.l01.order, m0.lessons.l02.order,
 eq('docs: lesson body from its file', /^Pretend build lesson\./.test(m0.lessons.l02.bodyMd), true);
 eq('docs: module doc keeps lesson entries without bodies', [m0.data.lessons.length, 'bodyMd' in m0.data.lessons[0]], [2, false]);
 eq('docs: numericDefaults travel on the module doc', m0.data.numericDefaults, { tolerance: { rel: 0.02 } });
-eq('docs: equations travel on the module doc', [m0.data.equations.map(function (e) { return e.id; }), m0.data.equationConstants], [['pretend-step-time', 'pretend-weight'],
+eq('docs: equations travel on the module doc', [m0.data.equations.map(function (e) { return e.id; }), m0.data.equationConstants], [['pretend-step-time', 'pretend-weight', 'pretend-energy'],
   [{ id: 'g', value: 9.81, tex: 'g', name: 'Pretend gravity', unit: 'm/s²' }]]);
+eq('docs: the runner\'s numbers travel too', [m0.data.equationMetrics.map(function (k) { return k.id; }), m0.data.equationDerived.map(function (k) { return k.id; }),
+  m0.data.equations[2].vars[1].from], [['weight_lb', 'pace_mi'], ['mass_kg'], { expr: '1609.344 / pace_mi', label: 'Use pretend pace instead' }]);
+var noRun = I.docsFor(I.buildPackage(F.withJson(COURSE, 'module-00/equations.json', function (d) { delete d.metrics; delete d.derived; }))).modules[0].data;
+eq('docs: no metrics or derived in equations.json, no fields for them', ['equationMetrics' in noRun, 'equationDerived' in noRun, 'equationConstants' in noRun], [false, false, true]);
 var noEq = I.docsFor(I.buildPackage(COURSE.filter(function (f) { return !/equations\.json$/.test(f.path); }))).modules[0].data;
 eq('docs: no equations.json, no equation fields', ['equations' in noEq, 'equationConstants' in noEq], [false, false]);
 eq('docs: questions keep answers and file order', [m0.questions['q-mc'].correct, m0.questions['q-num'].order, m0.questions['q-short'].order], [1, 0, 3]);
@@ -97,8 +101,8 @@ eq('first import: course new', p1.course.status, 'new');
 eq('first import: module new', [p1.modules[0].status, p1.modules[0].versionFrom, p1.modules[0].versionTo], ['new', null, 'fixture.1']);
 eq('first import: 1 course + 1 module + 2 lessons + 4 questions', p1.ops.length, 8);
 eq('first import: lessons added', p1.modules[0].lessons.added, ['l01', 'l02']);
-eq('first import: counts', [p1.modules[0].lessonCount, p1.modules[0].questionCount, p1.modules[0].equationCount], [2, 4, 2]);
-eq('first import: equations added', p1.modules[0].equations.added, ['pretend-step-time', 'pretend-weight']);
+eq('first import: counts', [p1.modules[0].lessonCount, p1.modules[0].questionCount, p1.modules[0].equationCount], [2, 4, 3]);
+eq('first import: equations added', p1.modules[0].equations.added, ['pretend-step-time', 'pretend-weight', 'pretend-energy']);
 eq('every write is under courses/, never users/', p1.ops.every(function (o) { return o.path.indexOf('courses/practice-course') === 0; }), true);
 apply(store, p1.ops);
 store['users/someone/courseState/practice-course'] = { lessonsDone: { 'module-00/l01': 1 } };
@@ -108,12 +112,12 @@ var p2 = plan(COURSE, store);
 eq('second import: no ops', p2.ops.length, 0);
 eq('second import: all unchanged', [p2.course.status, p2.modules[0].status], ['unchanged', 'unchanged']);
 eq('second import: lessons unchanged', p2.modules[0].lessons.unchanged, ['l01', 'l02']);
-eq('second import: equations unchanged', p2.modules[0].equations.unchanged, ['pretend-step-time', 'pretend-weight']);
+eq('second import: equations unchanged', p2.modules[0].equations.unchanged, ['pretend-step-time', 'pretend-weight', 'pretend-energy']);
 var eqEdited = F.withJson(COURSE, 'module-00/equations.json', function (d) { d.equations[1].title = 'Pretend weight, renamed'; d.equations.shift(); });
 var pe = plan(eqEdited, store);
 eq('edited equations: the module doc only', pe.ops.map(function (o) { return o.type + ' ' + o.path; }), ['set courses/practice-course/modules/module-00']);
 eq('edited equations: named in the plan', [pe.modules[0].status, pe.modules[0].equations.changed, pe.modules[0].equations.removed, pe.modules[0].equationCount],
-  ['changed', ['pretend-weight'], ['pretend-step-time'], 1]);
+  ['changed', ['pretend-weight'], ['pretend-step-time'], 2]);
 
 // ── An edited lesson rewrites only that lesson ──
 var edited = edit(COURSE, '02-pretend-build.md', function (t) { return t + '\nOne more pretend line.\n'; });
