@@ -223,7 +223,11 @@ Not offered where it would be circular (a box whose from uses what is found).
   give the same answers, 0 errors; 1280 dark and 390 light, nothing overflows.
 - [x] on the way: a number an expression writes prints as written (1609.344, not 1609.34), and a
   word in a product takes a times sign (0.4536 × weight); course-formula 109
-- [ ] docs/courses.md, AGENTS.md
-- [ ] content: module-00/equations.json metrics, derived and from (private)
-- [ ] browser check (harness: fixture and the real module)
+- [x] docs/courses.md ("A runner's numbers", checks, stored fields, the calculator), AGENTS.md
+  (layout, counts); npm test exit 0, nothing SKIPPED
+- [x] content (private): 28 inputs on 16 cards take metrics; validator 0 errors / 0 warnings;
+  every swap starts within 0.14% of its card's number
+- [x] browser check (harness, real module): every swap, undo and Reset, and every Find choice
+  with every swap on, give results with the conversion shown; 0 KaTeX or page errors; nothing
+  overflows at 390 or 360 (the working text is a little smaller under 400 px)
 - [ ] report; push and import wait on the owner

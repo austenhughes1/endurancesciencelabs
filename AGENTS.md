@@ -42,7 +42,8 @@ admin/overlay/      Overlay video (admin only): one clip posed on every frame wi
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
-                    model, course-formula: the equation sheet's expression reader;
+                    model, course-formula: the equation sheet's expression reader and
+                    its conversions from a runner's metrics;
                     pure, + .test.js beside it), test-fixture/ (a made-up
                     course). The equation sheet (#/{course}/equations) is each
                     module's equations.json with a calculator per equation
@@ -197,6 +198,8 @@ course-grade 92, course-validate 75, course-import 45.
 course-import 69.
 2026-12-14, equation sheet: course-formula (after course-import) runs 84; course-validate 119,
 course-import 77.
+2026-12-15, runner metrics on the equation sheet: course-formula runs 109, course-validate 138,
+course-import 79.
 
 ## Conventions
 

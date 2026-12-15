@@ -66,8 +66,8 @@ fields are those of the build brief
   module is a warning and is ignored;
 - `equations.json` is checked expression by expression, and every
   rearrangement against the examples (see Equation sheet); `equations` or
-  `equationConstants` written in `module.json` is refused (they belong in
-  `equations.json`).
+  `equationConstants` (or `equationMetrics`, `equationDerived`) written in
+  `module.json` is refused (they belong in `equations.json`).
 
 ## Import
 
@@ -93,7 +93,8 @@ finishes it. Import never touches `users/*`. Modules dropped from
 courses/{course}                                 course.json + importedAt
 courses/{course}/modules/{module}                module.json (lesson entries without bodies)
                                                  + numericDefaults from questions.json
-                                                 + equations, equationConstants from equations.json + importedAt
+                                                 + equations, equationConstants from equations.json (and equationMetrics,
+                                                 equationDerived when it has them) + importedAt
 courses/{course}/modules/{module}/lessons/{id}   { title, order, sources, widget, bodyMd, importedAt }
 courses/{course}/modules/{module}/questions/{id} the question as authored + order + importedAt
 courses/{course}/modules/{module}/papers/{reading}             { readingId, fileName, contentType, size, sha256, chunks, importedAt }
@@ -272,12 +273,41 @@ made-up course in `courses/test-fixture/` has one:
 - `also`: other quantities from the same numbers, listed under the result.
 - `notes`: a callout shown while its condition holds; `"level": "warn"` shows
   it as a warning.
+- `metrics`, `derived` and a variable's `from`: see "A runner's numbers".
 - Expressions are read by `courses/lib/course-formula.js`, never with eval:
   numbers, the equation's variable ids and the module's constant ids, `+ - * /
   ^` (`^` binds tighter than a leading minus), parentheses, `pi`, and `sqrt
   abs sin cos tan asin acos atan atan2 exp ln log10 min max`; notes add `< <=
   > >= == !=` and `&& || !`. No implicit multiplication (`2*pi`, not `2pi`);
   at most 400 characters.
+
+**A runner's numbers** (owner, 15 Dec 2026). An input a runner cannot read
+off a watch (step time, contact time in seconds, body mass in kg, speed in
+m/s) can take what they do have, in Training Analysis's units: cadence, ground
+contact time in ms, vertical oscillation in cm, body weight in lb, pace per
+mile. The steps then show the conversion. In the fixture:
+
+```json
+"metrics": [
+  { "id": "weight_lb", "tex": "\\text{weight}", "name": "Pretend body weight", "unit": "lb", "example": 154.3 },
+  { "id": "pace_mi", "tex": "\\text{pace}", "name": "Pretend pace", "unit": "min/mi", "kind": "pace", "example": 402 } ],
+"derived": [ { "id": "mass_kg", "tex": "m", "unit": "kg", "dp": 1, "expr": "0.4536 * weight_lb" } ],
+...
+{ "id": "m", "tex": "m", "name": "Mass", "unit": "kg", "example": 70, "from": { "expr": "mass_kg" } },
+{ "id": "v", "tex": "v", "name": "Speed", "unit": "m/s", "example": 4, "from": { "expr": "1609.344 / pace_mi", "label": "Use pretend pace instead" } }
+```
+
+- `metrics`: what a runner types, each with its unit and an example (the
+  lessons' runner). Give ids their unit (`gct_ms`), so they never clash with a
+  variable's. `"kind": "pace"` is typed as minutes:seconds (6:42) or minutes
+  (6.7), and its value is seconds; its unit is `min/` and the distance.
+- `derived`: a quantity worked out from metrics and constants only, shown as a
+  step of its own when a `from` uses it.
+- `from`: how a variable's value follows from them. `expr` may use metrics,
+  derived quantities, constants and the equation's other variables
+  (`step_s - t_c`). `label` is the link's text: by default "Use cadence
+  instead", or with `"estimate": true` "Estimate from cadence and ...", which
+  also marks the first step ≈.
 
 **Checks** (the validator, so a mistake stops the import with its path; the
 fixture's step time with `"expr": "T_step / 60"` for cadence gives
@@ -295,13 +325,24 @@ its example 180: check the rearrangement`):
   `solve` expression must give back its variable's example from the rest (to
   one part in 10^9), so a wrong rearrangement cannot reach the page; each
   `also` must give a number;
+- metrics and derived quantities: ids apart from each other, the constants and
+  every variable of the module; a derived quantity uses metrics and constants
+  only and gives a number at the examples;
+- a `from` uses known names, at least one metric, and not its own variable; a
+  variable it uses may not have a `from` that uses another; an equation asks
+  for each metric once (a second `from` uses that variable instead); and at the
+  metrics' examples it must come within 2% of its variable's starting value, so
+  a wrong conversion (a factor of 2 or 10) stops the import and a rounded one
+  does not;
 - warnings: an empty `equations` list, a variable no expression uses, an
-  `example` on the variable `solve[0]` finds.
+  `example` on the variable `solve[0]` finds, a metric or derived quantity
+  nothing uses, a `from` on a variable the calculator only ever finds.
 
 **Stored** on the module doc: `equations` as written, `equationConstants`
-from `constants`. The import plan shows, in the module's row, the number of
+from `constants`, and `equationMetrics` and `equationDerived` when
+`equations.json` has `metrics` and `derived`. The import plan shows, in the module's row, the number of
 equations and those added, changed or removed (by id). Taking `equations.json`
-away removes both fields at the next import.
+away removes these fields at the next import.
 
 **The calculator.** Each card has the title, the equation, its text, then
 "Find" buttons (when there are several forms), one box per input with its
@@ -313,6 +354,15 @@ the current form needs says "Enter a number for ..."; a division by zero or
 the square root of a negative number says there is no answer. Switching what
 to find puts the last result into its box, so the numbers stay consistent;
 Reset puts the examples back. The result is also announced to a screen reader.
+
+A variable with a `from` has a link under its box ("Use cadence instead") that
+swaps the box for its metrics', under the variable's name; "Use step time
+instead" swaps back and keeps the number. The steps then start with each
+conversion, above a dashed line: a pace as typed and in seconds, each derived
+quantity, then the variable. A `from` that uses the variable being found is not
+offered. Switching what to find keeps every number (a box that comes back holds
+what its metrics gave), and Reset also undoes the swaps. A missing metric is
+asked for by name.
 Nothing is saved. A closed-book test's notice names the sheet with the notes
 it rules out; the sheet itself is not hidden during a test.
 

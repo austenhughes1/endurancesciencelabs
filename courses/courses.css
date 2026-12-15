@@ -203,6 +203,7 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-calc-out { margin-top:14px; padding:10px 14px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-md) }
 .crs-calc-work { display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:6px 6px; overflow-x:auto; overflow-y:hidden; padding:2px 0 }
 .crs-calc-work .katex { font-size:1.1em }
+@media (max-width:400px) { .crs-calc-work .katex { font-size:1em } }
 .crs-calc-lhs { text-align:right }
 .crs-calc-res { color:var(--accent-ink) }
 .crs-calc-unit { margin-left:4px; font:600 14px/1 var(--ui) }
