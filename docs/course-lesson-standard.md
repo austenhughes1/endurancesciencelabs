@@ -6,8 +6,12 @@ is new, rewritten or arriving with a new module. The owner asked for it on
 on the rewrite"). That lesson is the model:
 `courses-content/running-mechanics/module-01/lessons/08-curves-not-peaks.md`.
 
-The reader is a runner, coach or clinician who is bright and motivated but has
-no background in statistics or engineering.
+Each lesson has two readers. One is a runner, coach or clinician who is bright
+and motivated but has no background in statistics or engineering. The other is
+comfortable with the maths and wants to follow it. The plain explanation comes
+first and stands on its own; the maths comes right after it, in full. The owner,
+15 Dec 2026: the aim was never to remove the statistics, only to add enough
+simple explanation around it.
 
 ## What a lesson must do
 
@@ -15,8 +19,8 @@ no background in statistics or engineering.
    understand or do differently, in plain words. Not the study, the method or
    its history.
 2. **Say why before how.** The problem comes first, then the method that solves
-   it. A method is explained as a few plain steps, and only as deep as reading a
-   paper or using the number needs.
+   it. A method is explained as a few plain steps,
+   then its maths (point 9).
 3. **Use running.** The example that carries the lesson is people running.
    Walking, another sport or a single subject does not carry a lesson. If nothing
    better exists, the lesson says so and says what does and does not transfer.
@@ -31,6 +35,11 @@ no background in statistics or engineering.
    not "no link".
 8. **End with use.** What to ask of the next paper, or what it means for the
    reader's own watch, training or athletes. Then "What you should be able to do".
+
+9. **Keep the maths.** A rewrite adds plain words around the statistics; it does
+   not replace them. Equations, named methods (Bonferroni, Butterworth), settings
+   and assumptions stay, each explained in plain words where it appears. If
+   something technical really should go, list it for the owner with the reason.
 
 Length follows from this. Adding context is fine; padding is not. A lesson that
 already does these things is left alone, and the headings need not match lesson 8's.
@@ -65,12 +74,14 @@ already does these things is left alone, and the headings need not match lesson 
 
 1. Read the whole module first: its lessons, `module.json`, and the questions tied
    to each lesson.
-2. Judge each lesson against the eight points. Give the owner one table: lesson,
+2. Judge each lesson against the nine points. Give the owner one table: lesson,
    verdict (leave, touch up, rewrite) and the main reason. Most good lessons need
    little.
 3. Draft the changes outside the import folder
    (`courses-content/module-NN-lesson-NN-draft.md`), so an import cannot publish
-   them early. Give the owner the drafts to read.
+   them early. Compare each draft with the lesson it
+   replaces and list anything technical that was dropped. Give the owner the
+   drafts to read.
 4. Once the owner agrees, apply them and number them in
    `courses-content/EDITS-pending.md`.
 5. Check: the import's validator (0 errors), then each changed lesson in the local
