@@ -181,4 +181,7 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
   deep links stopped under the sticky nav; "this lesson's 1 equation, each with"; a value wrapping
   from its unit. Content: two wide display equations stacked for phones
 - [x] reported; owner OK, pushed 2026-12-14 (3c7a251), Pages built, live files match the commit.
-  Left: the owner imports running-mechanics at /admin/courses/ (Module 0's row should list 26 equations added)
+- [x] imported 2026-12-14 at the owner's instruction, from Node with the page's own plan
+  (52 writes, 0 deletes; course and both modules 2026-12-13.1 -> 2026-12-14.1; Module 0's
+  26 equations added; papers unchanged). A second plan straight after had 0 ops.
+  Left: the owner reads the lessons and the sheet on the live site
