@@ -192,4 +192,4 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
   "Use your own numbers or pick what to solve for, and see every step from the formula to the
   answer."; docs/courses.md and the code comment say "the steps". Harness 390 light and 1280 dark:
   card text as above, nothing overflows, no errors.
-  Push waits on the owner's OK
+- [x] owner OK, pushed 2026-12-15 (3f42319), Pages built, live courses/index.html and app.js match the commit
