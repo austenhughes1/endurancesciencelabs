@@ -332,7 +332,7 @@ function viewCourse(p, token) {
     if (nEq) {
       html += '<section class="esl-sec" aria-labelledby="crs-eqs-t"><div class="esl-sec-hd"><div class="esl-sec-hd-txt"><h2 class="esl-sec-title" id="crs-eqs-t">Equation sheet</h2></div></div>' +
         '<a class="esl-card crs-card-link crs-eq-entry" href="' + href(cid, 'equations') + '"><span class="crs-eq-entry-t">' + (nEq === 1 ? 'An equation from the lessons, with a calculator' : nEq + ' equations from the lessons, each with a calculator') + '</span>' +
-        '<span class="esl-small">Put in your own numbers, or choose which quantity to find, and see the working. Open the sheet &rarr;</span></a></section>';
+        '<span class="esl-small">Use your own numbers or pick what to solve for, and see every step from the formula to the answer. Open the sheet &rarr;</span></a></section>';
     }
 
     if ((course.guardRails || []).length) {
@@ -750,8 +750,8 @@ function viewLesson(p, token) {
 // ── equation sheet ────────────────────────────────────────────────
 // Every open module's equations (its equations.json, on the module doc as
 // equations and equationConstants), each with a calculator: choose what to
-// find, change the numbers, see the working. The arithmetic and the TeX of
-// the working are CourseFormula's (courses/lib/course-formula.js); the
+// find, change the numbers, see each step. The arithmetic and the TeX of
+// the steps are CourseFormula's (courses/lib/course-formula.js); the
 // validator has already checked every expression against its examples.
 function sheetModules(cid) {
   var course = C.course[cid] || {}, mods = C.modules[cid] || {};

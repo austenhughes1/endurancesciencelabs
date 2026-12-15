@@ -188,4 +188,8 @@ numbers, see the working). Expressions are read by courses/lib/course-formula.js
 - [x] 2026-12-15, owner: the line under the sheet's title ("Every equation in the lessons so far,
   each with a calculator. ...") removed; app.js ?v=2026121501. npm test exit 0; harness 1280 dark and
   390 light: the title goes straight to "On this sheet", 26 cards, no KaTeX or page errors.
+  Then, owner ("see the working sounds terrible"): the course page card's second line now reads
+  "Use your own numbers or pick what to solve for, and see every step from the formula to the
+  answer."; docs/courses.md and the code comment say "the steps". Harness 390 light and 1280 dark:
+  card text as above, nothing overflows, no errors.
   Push waits on the owner's OK

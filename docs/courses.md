@@ -262,7 +262,7 @@ made-up course in `courses/test-fixture/` has one:
 
 - `tex` is the equation as shown; `text` (markdown with LaTeX) says what it
   means. `lesson` must be one of the module's lessons.
-- `vars`: at least two. `tex` is the symbol in the working, `name` the label
+- `vars`: at least two. `tex` is the symbol in the steps, `name` the label
   (a symbol that is only `\text{...}` is not repeated beside the name), `dp`
   (0 to 6) fixes the decimal places shown; without it a number shows 4
   significant figures, and below 0.0001 or from a billion in powers of ten.
@@ -305,7 +305,7 @@ away removes both fields at the next import.
 
 **The calculator.** Each card has the title, the equation, its text, then
 "Find" buttons (when there are several forms), one box per input with its
-name, symbol and unit, and the working: the symbol, `=` the formula in
+name, symbol and unit, and the steps: the symbol, `=` the formula in
 symbols, `=` the same with the numbers in, `=` the result with its unit; then
 the `also` rows and any notes that apply. Boxes read numbers as the tests do
 (thousands separators, a sign, the Unicode minus). An empty or unreadable box
