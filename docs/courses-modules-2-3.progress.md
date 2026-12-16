@@ -27,7 +27,13 @@ Drafts to read: `courses-content/module-0[23]-lesson-NN-draft.md`. Figures:
 - [x] (e) questions: hints, answer order, self-contained prompts, `signed`
       (86 written; `tools/build_questions.py` assembles them and
       `tools/verify_answers.py` recomputes all 105 keyed numbers)
-- [ ] (f) equation sheet for both modules
-- [ ] (g) package built, validator 0 errors and 0 warnings
-- [ ] (h) render harness: 390 and 1280 px, light and dark
+- [x] (f) equation sheet for both modules (21 and 33 equations; every form
+      round-trips in `tools/validate.js --equations`)
+- [x] (g) package built by `tools/build.py`, validator 0 errors and 0 warnings,
+      alone and laid over a copy of the import folder
+- [x] (h) render harness: 84 lesson views (390 and 1280 px, light and dark), module
+      pages, equation sheet, the whole question pool taken and marked. Found and
+      fixed on this branch in `courses/courses.css`: three things too wide for a
+      phone. `npm test` exits 0
+- [ ] (h2) one fresh lay reader per module, then their findings
 - [ ] (i) owner reads the drafts; then copied into the import folder and imported
