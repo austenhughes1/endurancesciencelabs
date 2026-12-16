@@ -245,5 +245,7 @@ suggested span that holds as many runs as it needs; the admin account uses the t
 - [x] harness, real lesson text and made-up runs: suggestion, every control, unticking, a bad pace,
   save, reload, save on leaving, no runs, pod callable failing; 1280 and 390, nothing overflows;
   nothing written to the test account
-- [ ] owner OK to push, then import module-01 (one field: l09's widget). No rules or functions change
+- [x] owner OK ("yes push it and import"): pushed 2026-12-15 (79569fd), Pages built, the six changed
+  live files match the commit; then imported from Node with the page's own plan: 2 writes (l09 and
+  the module doc, only the widget field), 0 deletes, a second plan 0 ops. No rules or functions changed
 - [ ] owner tries it on the live page: the first look at the test account's real numbers
