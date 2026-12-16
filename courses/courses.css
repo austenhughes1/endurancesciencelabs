@@ -132,11 +132,20 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-mt-table .esl-textarea { height:auto; min-height:74px; padding:7px 9px; font-size:13px; resize:vertical }
 .crs-mt-sub { display:block; margin:2px 0 0 }
 .crs-mt-note { margin:10px 0 0 }
+.crs-mt-credit { margin:0 0 14px }
+.crs-garmin { display:flex; align-items:flex-start; gap:18px; padding:18px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-lg) }
+.crs-garmin img { flex:none; width:88px; height:88px }
+.crs-garmin p { margin:0 0 12px; font:400 14px/1.6 var(--ui) }
+.crs-garmin .crs-garmin-title { margin:0 0 4px; font-weight:700 }
+.crs-garmin .esl-small { margin:12px 0 0; font-size:12px }
+[data-mt="controls"] .crs-garmin { margin-bottom:16px }
+[data-mt="garmin"] .crs-garmin { margin-top:18px }
 .crs-mt-runs { margin-top:14px }
 .crs-mt-runs summary { cursor:pointer; font:600 13px/1.5 var(--ui); color:var(--accent-ink) }
 .crs-mt-date { white-space:nowrap }
 @media (max-width:700px) {
   .crs-mt { padding:16px 14px }
+  .crs-garmin { flex-direction:column; gap:12px; padding:16px 14px }
   .crs-mt-dates .esl-input { width:auto; flex:1 1 0; padding:0 8px }
   .crs-mt-controls > .esl-field { max-width:100% }
   .crs-mt-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }

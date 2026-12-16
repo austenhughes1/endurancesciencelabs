@@ -1095,7 +1095,7 @@ select.modal-field{appearance:auto;cursor:pointer}
 <script src="/shared/run-load-model.js?v=29"></script>
 <script src="/shared/injury-patterns.js?v=8"></script>
 <script src="/shared/device-matrix.js?v=2"></script>
-<script src="/shared/run-dynamics-data.js?v=5"></script>
+<script src="/shared/run-dynamics-data.js?v=6"></script>
 <script src="/shared/run-dynamics.js?v=56"></script>
 
 <script>
@@ -4066,6 +4066,7 @@ async function connectGarmin() {
     esLabs.toast('Garmin Connect can only be linked by the athlete, from their own account.', { err: true });
     return;
   }
+  takeGarminBack(); // a lesson's unfinished connect must not claim this one
   try {
     const res = await firebase.functions().httpsCallable('createGarminAuthUrl')({});
     window.location.href = res.data.url;
@@ -4127,10 +4128,35 @@ function readGarminReturn() {
 }
 let GARMIN_RETURN = readGarminReturn();
 
-function garminResultToast(result, reason) {
-  if (result === 'connected') return esLabs.toast('Garmin Connect linked. Runs you record from now on will appear in Training Analysis.');
-  if (result === 'denied') return esLabs.toast('Garmin Connect wasn’t linked: access was declined on Garmin.', { err: true });
-  if (result === 'scope') return esLabs.toast('Garmin Connect wasn’t linked: activity sharing has to be allowed.', { err: true });
+// A connect started in a course lesson (courses/garmin-link.js) leaves the
+// lesson's address here, for this tab only: Garmin always answers to this page,
+// which finishes the link and goes back there with the result. Reading it
+// clears it. Only a course address less than an hour old counts.
+function takeGarminBack() {
+  try {
+    const b = JSON.parse(sessionStorage.getItem('eslGarminBack') || 'null');
+    sessionStorage.removeItem('eslGarminBack');
+    return b && typeof b.to === 'string' && b.to.startsWith('/courses/') && Date.now() - b.at < 3600000 ? b.to : null;
+  } catch (e) { return null; }
+}
+
+// Says how the link went: here, or on the page it was started from.
+function garminResult(result, reason, back) {
+  const m = garminResultMessage(result, reason);
+  if (back) {
+    try {
+      sessionStorage.setItem('eslGarminResult', JSON.stringify(m));
+      window.location.replace(back);
+      return;
+    } catch (e) { /* no storage: say it here */ }
+  }
+  esLabs.toast(m.msg, m.err ? { err: true } : undefined);
+}
+
+function garminResultMessage(result, reason) {
+  if (result === 'connected') return { msg: 'Garmin Connect linked. Runs you record from now on will appear in Training Analysis.', err: false };
+  if (result === 'denied') return { msg: 'Garmin Connect wasn’t linked: access was declined on Garmin.', err: true };
+  if (result === 'scope') return { msg: 'Garmin Connect wasn’t linked: activity sharing has to be allowed.', err: true };
   const msgs = {
     inuse: 'That Garmin account is already linked to another Endurance Science Labs account.',
     account: 'This Garmin Connect link was started from a different Endurance Science Labs account. Sign in to that account, or connect again from this one.',
@@ -4139,7 +4165,7 @@ function garminResultToast(result, reason) {
   };
   // reason comes from the address bar: only our own keys count.
   const known = result === 'error' && Object.prototype.hasOwnProperty.call(msgs, reason);
-  esLabs.toast(known ? msgs[reason] : 'Garmin Connect couldn’t be linked. Try again.', { err: true });
+  return { msg: known ? msgs[reason] : 'Garmin Connect couldn’t be linked. Try again.', err: true };
 }
 
 // Called from the auth handler once signed in (athletes and coaches alike).
@@ -4149,13 +4175,15 @@ async function handleGarminReturn() {
   const ret = GARMIN_RETURN;
   GARMIN_RETURN = null;
   if (!ret) return;
-  if (ret.v !== 'finish') return garminResultToast(ret.v, ret.reason);
+  const back = takeGarminBack();
+  if (ret.v !== 'finish') return garminResult(ret.v, ret.reason, back);
   // Callables run as the real signed-in account, never the act-as one; a link
   // is only finished by the athlete themselves.
   if (esLabs.isActingAs && esLabs.isActingAs()) {
     esLabs.toast('Garmin Connect can only be linked by the athlete, from their own account. Stop acting as them and connect again.', { err: true });
     return;
   }
+  if (back) esLabs.toast('Finishing your Garmin Connect link. You’ll go back to your lesson in a moment.');
   try {
     const res = await firebase.functions().httpsCallable('finishGarminLink')({ state: ret.state, key: ret.key });
     const d = (res && res.data) || {};
@@ -4163,10 +4191,10 @@ async function handleGarminReturn() {
       userDoc.garminConnected = true; userDoc.garminSharing = true;
       rerenderGarminViews();
     }
-    garminResultToast(d.result, d.reason);
+    garminResult(d.result, d.reason, back);
   } catch (e) {
     console.warn('finishGarminLink:', e && e.message);
-    garminResultToast('error', '');
+    garminResult('error', '', back);
   }
 }
 

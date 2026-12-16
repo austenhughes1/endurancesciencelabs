@@ -30,7 +30,7 @@ function lift(name) {
   throw new Error(name + ': unbalanced braces');
 }
 
-var NAMES = ['readGarminReturn', 'garminPreviewUser', 'garminCardShown', 'garminCardHtml', 'garminHistoryHtml', 'garminOwnCardHtml', 'garminResultToast',
+var NAMES = ['readGarminReturn', 'garminPreviewUser', 'garminCardShown', 'garminCardHtml', 'garminHistoryHtml', 'garminOwnCardHtml', 'takeGarminBack', 'garminResult', 'garminResultMessage',
   'handleGarminReturn', 'connectGarmin', 'disconnectGarmin', 'renderGarminKeep', 'garminKeepSlotHtml',
   'garminLinkSig', 'syncAthleteGarminCard'];
 var code = 'var GARMIN_RETURN = null; var userDoc = null; var currentUser = null; var isCoach = false;\n' +
@@ -43,6 +43,7 @@ function page(opts) {
   var rec = { toasts: [], calls: [], replaced: [], renders: 0, confirms: 0, warns: 0, rd: [], dash: [] };
   // #athlete-dashboard: showing with a drawn card unless opts.dash says otherwise.
   var dashEl = opts.dash === null ? null : Object.assign({ style: { display: 'block' }, innerHTML: '<div class="dash-card"></div>' }, opts.dash || {});
+  var store = rec.store = opts.store || {};
   var ctx = {
     URLSearchParams: URLSearchParams, Promise: Promise, JSON: JSON, Object: Object, String: String,
     console: { warn: function () { rec.warns++; }, log: function () {}, error: function () {} },
@@ -51,7 +52,13 @@ function page(opts) {
       state: null,
       replaceState: function (s, t, url) { if (opts.replaceThrows) throw new Error('blocked'); rec.replaced.push(url); },
     },
-    window: { location: { href: '/coaching/' } },
+    window: { location: { href: '/coaching/', replace: function (u) { rec.went = u; } } },
+    sessionStorage: {
+      getItem: function (k) { return k in store ? store[k] : null; },
+      setItem: function (k, v) { if (opts.storeFull) throw new Error('full'); store[k] = v; },
+      removeItem: function (k) { delete store[k]; },
+    },
+    Date: Date,
     document: {
       querySelectorAll: function (sel) { return sel === '[data-garmin-keep]' ? (opts.slots || []) : []; },
       getElementById: function (id) { return id === 'athlete-dashboard' ? dashEl : null; },
@@ -289,10 +296,10 @@ var MSG = {
     });
   });
 
-  await section('garminResultToast: one message per outcome', function () {
+  await section('garminResult: one message per outcome', function () {
     function toast(result, reason) {
       var p = page();
-      p.ctx.garminResultToast(result, reason);
+      p.ctx.garminResult(result, reason, null);
       return p.rec.toasts;
     }
     eq('connected', toast('connected'), [{ msg: MSG.connected, err: false }]);
@@ -305,6 +312,40 @@ var MSG = {
       eq('error ' + (r || 'without reason') + ' reads generic', toast('error', r), [{ msg: MSG.generic, err: true }]);
     });
     eq('unknown result reads generic', toast('surprise'), [{ msg: MSG.generic, err: true }]);
+  });
+
+  await section('a connect started in a lesson goes back there with the result', async function () {
+    var lesson = '/courses/#/made-up/module-01/l01';
+    function back(to, age) { return { eslGarminBack: JSON.stringify({ to: to, at: Date.now() - (age || 0) }) }; }
+    function take(store) { var p = page({ store: store }); return [p.ctx.takeGarminBack(), 'eslGarminBack' in p.rec.store]; }
+    eq('the lesson, read once', take(back(lesson)), [lesson, false]);
+    eq('none', take({}), [null, false]);
+    eq('over an hour old', take(back(lesson, 3600001)), [null, false]);
+    ['https://example.com/', '//example.com/courses/', '/account/', 'javascript:alert(1)'].forEach(function (to) {
+      eq('not a course address: ' + to, take(back(to)), [null, false]);
+    });
+    eq('junk', take({ eslGarminBack: '{' })[0], null);
+
+    async function ret(r, o) {
+      var p = page(Object.assign({ store: back(lesson) }, o || {}));
+      p.ctx.GARMIN_RETURN = Object.assign({ v: 'finish', reason: '', state: 's', key: 'k' }, r);
+      await p.ctx.handleGarminReturn();
+      return p;
+    }
+    var p = await ret({}, { callable: function () { return { data: { result: 'connected' } }; } });
+    eq('linked: finished here first', p.rec.calls, [{ name: 'finishGarminLink', data: { state: 's', key: 'k' } }]);
+    eq('linked: back to the lesson', p.rec.went, lesson);
+    eq('linked: the result goes with it', JSON.parse(p.rec.store.eslGarminResult), { msg: MSG.connected, err: false });
+    p = await ret({ v: 'denied' });
+    eq('declined: back, with the reason', [p.rec.went, JSON.parse(p.rec.store.eslGarminResult), p.rec.toasts], [lesson, { msg: MSG.denied, err: true }, []]);
+    p = await ret({}, { callable: function () { return new Error('down'); } });
+    eq('call fails: back, with the reason', [p.rec.went, JSON.parse(p.rec.store.eslGarminResult)], [lesson, { msg: MSG.generic, err: true }]);
+    p = await ret({ v: 'denied' }, { storeFull: true });
+    eq('no room for the result: said here instead', [p.rec.went, p.rec.toasts], [undefined, [{ msg: MSG.denied, err: true }]]);
+
+    p = page({ store: back(lesson), callable: function () { return { data: { url: 'https://garmin.example/approve' } }; } });
+    await p.ctx.connectGarmin();
+    eq('Connect pressed on this page: the old lesson is forgotten', 'eslGarminBack' in p.rec.store, false);
   });
 
   await section('handleGarminReturn: finishes the link once, as the signed-in account', async function () {

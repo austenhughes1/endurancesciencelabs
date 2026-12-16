@@ -41,7 +41,9 @@ admin/overlay/      Overlay video (admin only): one clip posed on every frame wi
                     overlay-lib.js is the pure part (+ .test.js; docs/admin-overlay.md)
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
                     metric-table.js (a lesson's table filled from the runner's synced
-                    runs; docs/courses.md, "Metric table"),
+                    runs; docs/courses.md, "Metric table"), garmin-link.js (its
+                    Connect Garmin Connect card; the coaching page finishes the link
+                    and returns to the lesson; + .test.js),
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
                     model, course-formula: the equation sheet's expression reader and
@@ -119,7 +121,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty-two suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty-three suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -167,6 +169,7 @@ node courses/course-validate.test.js
 node courses/course-import.test.js
 node courses/course-formula.test.js
 node courses/metric-table.test.js
+node courses/garmin-link.test.js
 node admin/overlay/overlay-lib.test.js
 ```
 
@@ -204,6 +207,8 @@ course-import 77.
 2026-12-15, runner metrics on the equation sheet: course-formula runs 109, course-validate 138,
 course-import 79.
 2026-12-15, metric table from synced runs: courses/metric-table (after course-formula) runs 41.
+2026-12-15, Connect Garmin Connect in a lesson: courses/garmin-link (after metric-table) runs 11;
+metric-table 42, coaching/garmin-connect 155.
 
 ## Conventions
 

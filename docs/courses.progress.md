@@ -249,3 +249,14 @@ suggested span that holds as many runs as it needs; the admin account uses the t
   live files match the commit; then imported from Node with the page's own plan: 2 writes (l09 and
   the module doc, only the widget field), 0 deletes, a second plan 0 ops. No rules or functions changed
 - [ ] owner tries it on the live page: the first look at the test account's real numbers
+
+## Connect Garmin Connect from the lesson (2026-12-15, branch feat/lesson-connect-garmin)
+
+Owner: offer the connect UI in lesson 9's table when the runner has not connected Garmin.
+
+- [x] courses/garmin-link.js + suite (11); the card in metric-table.js; coaching page returns to the lesson
+- [x] the Garmin credit line under the table's title, missing from the first version
+- [x] harness (made-up runs, the widget mounted as a learner): not linked with and without runs, linked,
+  paused, COROS linked, and the trip to Garmin, /coaching/ and back; 1280 dark and 390 light
+- [ ] owner OK to push (site only: no import, rules or functions)
+- [ ] a real link from the lesson: not possible while courses are admin-only, since the admin never gets the card

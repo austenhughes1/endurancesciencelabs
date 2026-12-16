@@ -231,6 +231,7 @@ function widgetCtx(cid, key) {
     uid: admin ? ADMIN_RUNS_UID : C.uid,
     testAccount: admin,
     saved: stateMap(cid, 'builds')[key] || null,
+    flush: flushAll,
     save: function (make, statusEl, now) {
       var k = 'build:' + cid + '/' + key;
       saveLater(k, function () {

@@ -106,5 +106,9 @@ eq('two recorders', M.mixed([run(1, { deviceName: 'Watch B' }), run(2, { source:
 eq('a strap on only some', M.mixed(five).noBalance, 2);
 eq('never a strap is not a mix', M.mixed(many(1, 5, 1, { gctBalL: null })).noBalance, 0);
 
+// ── the Garmin credit ──
+eq('each Garmin model once; other sources none', M.garminNames([run(1, { source: 'garmin', deviceName: 'Garmin Watch A' }), run(2, { source: 'garmin', deviceName: 'Watch A' }),
+  run(3, { source: 'garmin', deviceName: 'unknown' }), run(4, { source: 'coros', deviceName: 'Watch C' })]), ['Garmin', 'Garmin Watch A']);
+
 console.log(checks + ' checks, ' + failures + ' failures');
 process.exit(failures ? 1 : 0);

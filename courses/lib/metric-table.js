@@ -167,9 +167,22 @@ function mixed(runs) {
   return { devices: Object.keys(dev).sort(), noBalance: bal && bal < runs.length ? runs.length - bal : 0 };
 }
 
+// The Garmin devices behind these runs, for the credit line their numbers
+// carry: "Garmin <model>", or plain "Garmin" when the model is unknown.
+function garminNames(runs) {
+  var out = [];
+  runs.forEach(function (r) {
+    if (r.source !== 'garmin') return;
+    var d = String(r.deviceName || '').trim().replace(/^garmin(\s+|$)/i, '');
+    var n = d && d.toLowerCase() !== 'unknown' ? 'Garmin ' + d : 'Garmin';
+    if (out.indexOf(n) < 0) out.push(n);
+  });
+  return out.sort();
+}
+
 var api = { MIN_DAYS: MIN_DAYS, COUNTS: COUNTS, MIN_SEC: MIN_SEC, METRICS: METRICS, POD_METRICS: POD_METRICS,
   ymd: ymd, surfaceOf: surfaceOf, usable: usable, oneADay: oneADay, matching: matching, spanFor: spanFor,
-  bestOn: bestOn, suggest: suggest, stats: stats, rows: rows, joinPods: joinPods, mixed: mixed };
+  bestOn: bestOn, suggest: suggest, stats: stats, rows: rows, joinPods: joinPods, mixed: mixed, garminNames: garminNames };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseMetricTable = api;
 })(this);

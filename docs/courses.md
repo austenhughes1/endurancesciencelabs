@@ -269,8 +269,22 @@ is the view, `courses/lib/metric-table.js` the arithmetic.
   contact-time balance (the strap was probably not worn on the others).
 - **The other three columns** are the learner's to write, from the papers. The
   sensor box starts with the device's name when the runs name one.
+- **Connect Garmin Connect.** A runner with neither Garmin Connect nor COROS
+  linked gets the connect card (`courses/garmin-link.js`): in place of the
+  controls when there are no five repeat runs, under the run list when imported
+  or Strava runs already fill the table. Garmin sends only runs recorded after
+  the link, so the card also points to the import. Never for the admin: the
+  link belongs to the signed-in account, and the admin is shown the test
+  account's runs. Garmin always answers to `/coaching/`, which finishes the
+  link; the press leaves the lesson's address in this tab's sessionStorage
+  (`eslGarminBack`), and the coaching page goes back there with the result
+  (`eslGarminResult`). When the approval ends in another tab, the runner stays
+  on the coaching page. The link status comes from the user doc, through
+  `RunData.S.profile`.
+- **Garmin credit.** Under the title whenever the listed runs include one from
+  Garmin, worded as in Training Analysis (`garminNames`).
 - **Saved** in `courseState.builds["module-01/l09"]`: `{ widget, cells, sel,
-  count, off, rows, devices, runs, savedAt }`. Any change saves after a moment;
+  count, off, rows, devices, garmin, runs, savedAt }`. Any change saves after a moment;
   opening the lesson saves nothing. `runs` keeps each run's values, so the table
   a later module uses does not move when runs are synced or deleted.
 

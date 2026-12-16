@@ -13,7 +13,10 @@
 // marks (shared/run-dynamics-data.js), and pod values from the listPodRuns
 // callable. The arithmetic is courses/lib/metric-table.js.
 //
-// ctx: { uid, testAccount, saved, save(data, statusEl, now) } from app.js.
+// A runner whose Garmin Connect is not linked is offered the link here
+// (courses/garmin-link.js); the admin, shown the test account's runs, is not.
+//
+// ctx: { uid, testAccount, saved, save(data, statusEl, now), flush() } from app.js.
 // ════════════════════════════════════════════════════════════════
 (function () {
 'use strict';
@@ -21,7 +24,7 @@
 var M = window.CourseMetricTable, DAY = 864e5, MONTHS_BACK = 365;
 var SURFACES = { treadmill: 'Treadmill', outdoor: 'Outdoor', lever: 'Lever' };
 var BANDS = [5, 10, 15, 20, 30];
-var cache = null;          // { uid, at, runs, podNote }: the last account's runs, for the next visit to the page
+var cache = null;          // { uid, at, runs, link, pods }: the last account's runs, for the next visit to the page
 var seq = 0;
 
 function esc(s) { return esLabs.escapeHtml(s == null ? '' : String(s)); }
@@ -44,7 +47,9 @@ function loadRuns(uid, onPods) {
     RunData.annotateLever(runs);
     RunData.annotateExcluded(runs);
     runs.forEach(function (x) { if (RunData.runFlag(x)) x._excl = true; });
-    var c = cache = { uid: uid, at: Date.now(), runs: runs, pods: 'loading' };
+    var p = RunData.S.profile;
+    var link = { garmin: !!p.garminConnected, paused: !!p.garminPaused, coros: !!p.corosConnected };
+    var c = cache = { uid: uid, at: Date.now(), runs: runs, link: link, pods: 'loading' };
     esLabs.firebase.functions().httpsCallable('listPodRuns', { timeout: 60000 })({ uid: uid, from: since, to: Date.now() + DAY }).then(function (p) {
       M.joinPods(runs, (p.data && p.data.rows) || []);
       c.pods = 'ready';
@@ -63,7 +68,8 @@ function mount(host, ctx) {
     '<section class="crs-widget crs-mt" aria-labelledby="' + id + '-t">' +
       '<h2 class="crs-widget-title" id="' + id + '-t">Your metric table</h2>' +
       '<p class="crs-widget-sub">The last two columns come from ' + whose + ' synced runs: repeat runs on separate days, at one pace, on one kind of surface. The other columns are yours to fill in from the papers.</p>' +
-      '<div data-mt="controls"></div><div data-mt="table"></div><div data-mt="runs"></div>' +
+      '<p class="esl-small crs-mt-credit" data-mt="credit" hidden></p>' +
+      '<div data-mt="controls"></div><div data-mt="table"></div><div data-mt="runs"></div><div data-mt="garmin"></div>' +
       '<div class="crs-actions"><button type="button" class="esl-btn" data-mt="save">Save table</button>' +
         '<span class="esl-small" data-mt="status" role="status">' + (saved ? 'Saved' : 'Not saved yet') + '</span></div>' +
     '</section>';
@@ -91,6 +97,34 @@ function mount(host, ctx) {
   function field(name, label, control) {
     return '<div class="esl-field"><span class="esl-label" id="' + id + '-' + name + '">' + label + '</span>' + control + '</div>';
   }
+  // ── Garmin Connect ──
+  var IMPORT = '<a class="esl-link" href="/training-analysis/">Training Analysis</a>';
+  // Not for the admin, whose press would link the admin's own account, nor for
+  // a runner whose COROS watch already sends its runs.
+  function offerGarmin() { return !!data && !ctx.testAccount && !data.link.garmin && !data.link.coros; }
+  // In place of the controls, when no five repeat runs are there.
+  function noTable() {
+    var need = 'The last two columns need runs on at least ' + M.MIN_DAYS + ' separate days, each 10 minutes or longer, within 30 seconds a mile of one pace, on one kind of surface.';
+    if (offerGarmin()) {
+      return CourseGarminLink.card('Fill this in from your own runs', need + ' Link Garmin Connect and every run you record from now on comes here by itself. To use runs you already have from a Garmin or COROS watch, import your watch’s files in ' + IMPORT + '.');
+    }
+    var l = data.link, name = l.garmin ? 'Garmin Connect' : 'COROS';
+    var now = ctx.testAccount && !l.garmin ? ' The test account is not linked to Garmin Connect. Link it from that account’s coaching page.'
+      : l.garmin && l.paused ? ' <strong>Sharing is turned off in Garmin Connect</strong>, so new runs are paused until you turn it on there.'
+        : ' ' + name + ' is linked, so your new runs come here after your watch syncs.';
+    return '<div class="esl-callout" role="note"><p class="esl-callout-title">Not enough repeat runs yet</p>' + need + now + ' To use older runs, import your watch’s files in ' + IMPORT + '.</div>';
+  }
+  // Under the table, when imported or Strava runs already fill it.
+  function drawGarmin() {
+    part('garmin').innerHTML = sel && offerGarmin()
+      ? CourseGarminLink.card('Keep this table up to date', 'Link Garmin Connect and every run you record from now on is here to use, with the form metrics your watch records.') : '';
+  }
+  function drawCredit() {
+    var names = loadError ? (saved && saved.rows && saved.garmin) || [] : M.garminNames(listed()), el = part('credit');
+    el.hidden = !names.length;
+    el.textContent = names.length ? 'Insights derived in part from Garmin device-sourced data · ' + names.join(', ') : '';
+  }
+
   function drawControls() {
     var el = part('controls');
     if (loadError) {
@@ -99,8 +133,7 @@ function mount(host, ctx) {
       return;
     }
     if (!sel) {
-      el.innerHTML = '<div class="esl-callout" role="note"><p class="esl-callout-title">Not enough repeat runs yet</p>The last two columns need runs on at least ' + M.MIN_DAYS +
-        ' separate days, each 10 minutes or longer, within 30 seconds a mile of one pace, on one kind of surface. Link Garmin or COROS on the <a class="esl-link" href="/coaching/">coaching page</a>, or import your watch’s files in <a class="esl-link" href="/training-analysis/">Training Analysis</a>.</div>';
+      el.innerHTML = noTable();
       return;
     }
     var have = Object.keys(SURFACES).filter(function (s) { return s === sel.surface || pool.some(function (r) { return M.surfaceOf(r) === s; }); });
@@ -188,6 +221,7 @@ function mount(host, ctx) {
     out.off = listed().filter(function (r) { return off[r.id]; }).map(function (r) { return r.id; });
     out.rows = rows;
     out.devices = M.mixed(use).devices;
+    out.garmin = M.garminNames(use);
     out.runs = use.map(function (r) {
       var v = {};
       M.METRICS.concat(M.POD_METRICS).forEach(function (m) { var x = m.get(r); if (x !== null) v[m.id] = x; });
@@ -197,7 +231,7 @@ function mount(host, ctx) {
   }
   function changed() { ctx.save(snapshot, part('status'), false); }
 
-  function redraw(controls) { if (controls) drawControls(); drawFound(); drawTable(); drawRuns(); }
+  function redraw(controls) { if (controls) drawControls(); drawFound(); drawCredit(); drawTable(); drawRuns(); drawGarmin(); }
   // The dates follow the surface, pace and number of days, until the runner sets them.
   function respan() {
     off = {};
@@ -210,6 +244,7 @@ function mount(host, ctx) {
   host.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
+    if (b.hasAttribute('data-garmin-connect')) { CourseGarminLink.connect(b, ctx.flush); return; }
     var again = null;
     if (b.hasAttribute('data-count')) { count = Number(b.getAttribute('data-count')); again = '[data-count="' + count + '"]'; respan(); }
     else if (b.hasAttribute('data-surface')) {
@@ -245,6 +280,7 @@ function mount(host, ctx) {
     changed();
   });
 
+  CourseGarminLink.showResult();
   part('controls').innerHTML = '<div class="esl-loading" role="status"><span class="esl-spin" aria-hidden="true"></span>Reading ' + esc(whose) + ' runs…</div>';
   loadRuns(ctx.uid, function () {
     // Pods arrive after the table: redraw without taking the box being typed in.
@@ -267,7 +303,7 @@ function mount(host, ctx) {
     console.error('metric table', e);
     if (!alive()) return;
     loadError = e; sel = null;
-    drawControls(); drawTable();
+    drawControls(); drawCredit(); drawTable();
   });
 }
 
