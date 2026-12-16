@@ -22,8 +22,9 @@ Drafts to read: `courses-content/module-0[23]-lesson-NN-draft.md`. Figures:
 - [ ] (c) every claim checked against its paper, page images for tables
       (seven of eight reports in; Module 3 lessons 8, 9 and 11 still out)
 - [ ] (d) lesson pass: verdicts, drafts, figures
-      (all 21 drafted; Module 2's ten corrected from the reports, Module 3's
-      7 and 10 too; Module 3's 1 to 6, 8, 9 and 11 still to correct)
+      (all 21 drafted and compared with the originals for anything technical
+      lost; Module 2's ten and Module 3's 1 to 7 and 10 corrected from the
+      reports; Module 3's 8, 9 and 11 wait for the last report)
 - [ ] (e) questions: hints, answer order, self-contained prompts, `signed`
 - [ ] (f) equation sheet for both modules
 - [ ] (g) package built, validator 0 errors and 0 warnings
