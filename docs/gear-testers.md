@@ -48,7 +48,8 @@ Both the function and the site need to go out for a changed list.
      austen@endurancesciencelabs.com. It also lists what testers get (below);
    - Other: the watch doesn't qualify, and the code `COATHLETE20` for shockwave.
 
-   Both link to `/account/?setup=1&email=…`, which opens the setup panel. An
+   Both have the logo on top (`images/email-logo.png`, loaded from the live site, so
+   push it before deploying a change to it). Both link to `/account/?setup=1&email=…`, which opens the setup panel. An
    account that already has a sign-in gets a plain sign-in link instead.
 
 It returns `emailed`: `sent`, `failed` or `not_configured`. The signup is kept in

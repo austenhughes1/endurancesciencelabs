@@ -103,8 +103,14 @@ function formatPaidAt(v) {
 
 // Plain-text paragraphs -> a small, inline-styled HTML email. Each
 // paragraph is an array of parts: strings (escaped) or {b: text},
-// {a: href, text}, or {ol: [items]} on its own.
-function renderHtml(blocks) {
+// {a: href, text}, or {ol: [items]} on its own. opts.logo puts the logo on
+// top, loaded from the live site: images/email-logo.png, on white so it still
+// reads in a dark inbox.
+const LOGO_HTML = "<p style=\"margin:0 0 24px\"><a href=\"https://endurancesciencelabs.com\">" +
+  "<img src=\"https://endurancesciencelabs.com/images/email-logo.png\" width=\"220\" height=\"68\" alt=\"Endurance Science Labs\"" +
+  " style=\"display:block;border:0;width:220px;height:68px\"></a></p>\n";
+
+function renderHtml(blocks, opts) {
   const part = (p) => {
     if (typeof p === "string") return esc(p);
     if (p && p.b != null) return "<strong>" + esc(p.b) + "</strong>";
@@ -123,7 +129,7 @@ function renderHtml(blocks) {
   }).join("\n");
   return "<!DOCTYPE html><html><body style=\"margin:0;padding:24px 16px;background:#ffffff\">" +
     "<div style=\"max-width:560px;margin:0 auto;font:15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1a1d24\">\n" +
-    body + "\n</div></body></html>";
+    (opts && opts.logo ? LOGO_HTML : "") + body + "\n</div></body></html>";
 }
 
 function renderText(blocks) {

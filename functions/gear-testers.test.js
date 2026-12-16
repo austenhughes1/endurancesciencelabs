@@ -140,12 +140,15 @@ async function main() {
   has('tester: contact', t.text, 'reach out to us at austen@endurancesciencelabs.com.');
   has('tester: activate', t.text, 'Activate your account (' + LINK + ')');
   has('tester: activate (html)', t.html, 'href="' + LINK.replace('&', '&amp;') + '"');
+  has('tester: the logo on top', t.html, '<img src="https://endurancesciencelabs.com/images/email-logo.png"');
+  ok('the logo file is in the site', require('fs').existsSync(require('path').join(__dirname, '../images/email-logo.png')));
   lacks('tester: no coupon', t.text, gt.COUPON);
   var o = gt.couponEmail({ email: 'jamie+run@example.test', pending: true });
   eq('the code', gt.COUPON, 'COATHLETE20');
   has('other: doesn’t qualify', o.text, "your watch model doesn't qualify");
   has('other: the code', o.text, 'Enter the code COATHLETE20 at checkout for 20% off a Shockwave + EMTT session');
   has('other: where', o.text, 'https://endurancesciencelabs.com/shockwave/');
+  has('other: the logo on top', o.html, 'images/email-logo.png');
   has('other: activate', o.text, 'Activate your account (' + LINK + ')');
   lacks('other: not asked to test', o.text, '10 runs');
   lacks('other: no tester perks', o.text, 'What you get as a tester');

@@ -80,7 +80,7 @@ const SIGN_OFF = [
 ];
 
 function render(subject, blocks) {
-  return { subject, text: formSession.renderText(blocks), html: formSession.renderHtml(blocks) };
+  return { subject, text: formSession.renderText(blocks), html: formSession.renderHtml(blocks, { logo: true }) };
 }
 
 // Their watch qualifies. opts: { email, watchName, pending }
