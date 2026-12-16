@@ -271,4 +271,5 @@ Owner: right answers were marked wrong for too few figures, or for a sign nothin
 - [x] npm test exit 0, nothing SKIPPED; harness, real questions: take and review at 1280 dark and 390 light
 - [x] content (private): edit 27, validator 0 errors / 0 warnings, import plan 5 writes, 0 deletes
 - [x] the owner's own attempt re-marked with the new grader at the owner's request
-- [ ] owner OK to push; then import edit 27
+- [x] owner OK ("yes push it and import"): pushed 2026-12-15 (e2870b4), the five changed live pages
+  and scripts match the commit; then imported from Node: 5 writes, 0 deletes, a second plan 0 ops
