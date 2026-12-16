@@ -11,11 +11,8 @@ one of two emails, both with the link to activate the account.
 - [x] site.js setup panel: "There's an account waiting for ..." (it said "Your
       running form analysis is saved", wrong for a tester)
 - [x] tests, docs, render-harness check (1280 dark, 390 light)
-- [ ] deployed and pushed (needs the owner's OK)
-
-## To go live (functions first, then the site)
-
-    firebase deploy --only functions:submitGearTester,functions:adminListGearTesters,functions:sendEventReport,functions:adminDeleteUser
-    git push origin main   (after merging this branch)
+- [x] 2026-12-16 (owner's OK): functions submitGearTester, adminListGearTesters,
+      sendEventReport and adminDeleteUser deployed; submitGearTester again with the
+      acceptance email's setup-meeting line; merged and pushed to main
 
 No rules change. Not seen yet: a real email, a real account set up from its link.
