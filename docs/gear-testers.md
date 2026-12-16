@@ -45,7 +45,7 @@ Both the function and the site need to go out for a changed list.
    - the watch qualifies: 10 runs with the pods over the next 2 to 3 weeks,
      preferably 2 or more as workouts; we'll reach out to coordinate a meeting
      to set up their watch and pods, and they can write to
-     austen@endurancesciencelabs.com;
+     austen@endurancesciencelabs.com. It also lists what testers get (below);
    - Other: the watch doesn't qualify, and the code `COATHLETE20` for shockwave.
 
    Both link to `/account/?setup=1&email=…`, which opens the setup panel. An
@@ -57,6 +57,13 @@ every case.
 `adminListGearTesters()` returns the list. `adminDeleteUser` deletes a signup with
 its account. `gearTesters` has no rule: the rules deny clients whatever they don't
 name.
+
+## What testers get
+
+Listed on the signup and in the acceptance email; change both together:
+a free shockwave session, $100 off an in-person Running Form Analysis Session
+($50 instead of $150), 1 month of esFormLab, and the first month of coaching free.
+Nothing applies these by itself: the tester emails first, and the admin sets it up.
 
 ## The coupon
 

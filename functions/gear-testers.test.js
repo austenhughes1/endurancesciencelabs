@@ -131,6 +131,11 @@ async function main() {
   has('tester: wanted', t.text, 'gear tester');
   has('tester: 10 runs', t.text, '10 runs with the pods over the next 2 to 3 weeks');
   has('tester: workouts', t.text, 'Preferably 2 or more of those runs as workouts');
+  has('tester: free shockwave', t.text, 'A free shockwave therapy session');
+  has('tester: form session', t.text, '$100 off an in-person Running Form Analysis Session: $50 instead of $150');
+  has('tester: free esFormLab month', t.text, '1 month free of esFormLab');
+  has('tester: free coaching month', t.text, 'first month free when you sign up for coaching');
+  has('tester: how to use them', t.text, 'To use any of these, email us at austen@endurancesciencelabs.com before you book or pay');
   has('tester: the setup meeting', t.text, "We'll reach out to coordinate a meeting to set up your watch and pods.");
   has('tester: contact', t.text, 'reach out to us at austen@endurancesciencelabs.com.');
   has('tester: activate', t.text, 'Activate your account (' + LINK + ')');
@@ -143,6 +148,7 @@ async function main() {
   has('other: where', o.text, 'https://endurancesciencelabs.com/shockwave/');
   has('other: activate', o.text, 'Activate your account (' + LINK + ')');
   lacks('other: not asked to test', o.text, '10 runs');
+  lacks('other: no tester perks', o.text, 'What you get as a tester');
   lacks('other: no setup meeting', o.text, 'coordinate a meeting');
   [gt.testerEmail, gt.couponEmail].forEach(function (f) {
     var m = f({ email: 'jamie@example.test', watchName: 'X', pending: false });
