@@ -43,7 +43,9 @@ Both the function and the site need to go out for a changed list.
 2. saves the answers in `gearTesters/{uid}`. Signing up again replaces them;
 3. sends one email from the site mailbox (`SMTP_*`):
    - the watch qualifies: 10 runs with the pods over the next 2 to 3 weeks,
-     preferably 2 or more as workouts;
+     preferably 2 or more as workouts; we'll reach out to coordinate a meeting
+     to set up their watch and pods, and they can write to
+     austen@endurancesciencelabs.com;
    - Other: the watch doesn't qualify, and the code `COATHLETE20` for shockwave.
 
    Both link to `/account/?setup=1&email=…`, which opens the setup panel. An

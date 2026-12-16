@@ -131,6 +131,8 @@ async function main() {
   has('tester: wanted', t.text, 'gear tester');
   has('tester: 10 runs', t.text, '10 runs with the pods over the next 2 to 3 weeks');
   has('tester: workouts', t.text, 'Preferably 2 or more of those runs as workouts');
+  has('tester: the setup meeting', t.text, "We'll reach out to coordinate a meeting to set up your watch and pods.");
+  has('tester: contact', t.text, 'reach out to us at austen@endurancesciencelabs.com.');
   has('tester: activate', t.text, 'Activate your account (' + LINK + ')');
   has('tester: activate (html)', t.html, 'href="' + LINK.replace('&', '&amp;') + '"');
   lacks('tester: no coupon', t.text, gt.COUPON);
@@ -141,6 +143,7 @@ async function main() {
   has('other: where', o.text, 'https://endurancesciencelabs.com/shockwave/');
   has('other: activate', o.text, 'Activate your account (' + LINK + ')');
   lacks('other: not asked to test', o.text, '10 runs');
+  lacks('other: no setup meeting', o.text, 'coordinate a meeting');
   [gt.testerEmail, gt.couponEmail].forEach(function (f) {
     var m = f({ email: 'jamie@example.test', watchName: 'X', pending: false });
     lacks('already set up: no setup link', m.text, 'setup=1');

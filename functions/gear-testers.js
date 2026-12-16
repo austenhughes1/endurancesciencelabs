@@ -26,6 +26,7 @@ const db = admin.firestore();
 
 const SITE_URL = "https://endurancesciencelabs.com";
 const FROM_NAME = "Endurance Science Labs";
+const CONTACT_EMAIL = "austen@endurancesciencelabs.com";
 // A Stripe promotion code: 20% off once, only for the Shockwave + EMTT
 // session. Changing or ending it happens in Stripe; change this text to match.
 const COUPON = "COATHLETE20";
@@ -92,8 +93,8 @@ function testerEmail(opts) {
       "• 10 runs with the pods over the next 2 to 3 weeks",
       "• Preferably 2 or more of those runs as workouts, such as intervals or a tempo run",
     ] },
+    [{ b: "What happens next:" }, " We'll reach out to coordinate a meeting to set up your watch and pods. You can also reach out to us at " + CONTACT_EMAIL + "."],
     ...accountBlocks(opts),
-    "Questions, or can't take part after all? Reply to this email.",
     ...SIGN_OFF,
   ]);
 }
