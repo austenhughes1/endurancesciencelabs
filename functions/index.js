@@ -23,6 +23,10 @@ const podFits = require("./pod-fits");
 // adminDeleteUser deletes an account's credits.
 const accessCodes = require("./access-codes");
 const newAccounts = require("./new-accounts");
+// The account behind an email someone typed on the admin's device: event reports
+// and gear testers (functions/gear-testers.js).
+const { ensureRunnerAccount } = require("./runner-account");
+const gearTesters = require("./gear-testers");
 
 const STRAVA_TOKEN_URL = "https://www.strava.com/oauth/token";
 const STRAVA_DEAUTHORIZE_URL = "https://www.strava.com/oauth/deauthorize";
@@ -1637,51 +1641,14 @@ exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds:
   }
   const filename = eventReport.pdfFilename(name, date);
 
-  // 2. The Auth account: the existing one, else a new one nobody can sign in
-  //    to until they set it up (Google or a password).
-  let rec = null;
-  let newAccount = false;
-  try {
-    rec = await admin.auth().getUserByEmail(email);
-  } catch (e) {
-    if (!e || e.code !== "auth/user-not-found") {
-      console.error("sendEventReport: account lookup failed:", e && e.message);
-      throw new HttpsError("internal", "Could not look up the runner's account. Please try again.");
-    }
-  }
-  if (!rec) {
-    try {
-      rec = await admin.auth().createUser(Object.assign({ email, emailVerified: false }, name ? { displayName: name } : {}));
-      newAccount = true;
-    } catch (e) {
-      if (e && e.code === "auth/email-already-exists") {
-        rec = await admin.auth().getUserByEmail(email); // made meanwhile
-      } else {
-        console.error("sendEventReport: account create failed:", e && e.message);
-        throw new HttpsError("internal", "Could not set up the runner's account. Please try again.");
-      }
-    }
-  }
-  if (rec.uid === ADMIN_UID) {
-    throw new HttpsError("invalid-argument", "That is your own account's email. Enter the runner's email.");
-  }
-  if (rec.disabled) {
-    throw new HttpsError("failed-precondition", "That email's account is disabled.");
-  }
-  const pending = eventReport.isPendingAccount(rec);
+  // 2. The account: the existing one, else a new one nobody can sign in to
+  //    until they set it up (Google or a password); its users doc if missing.
+  const { rec, newAccount, pending } = await ensureRunnerAccount({
+    email, name, userDoc: eventReport.newUserDoc(email, name, event, now), label: "sendEventReport",
+  });
   const userRef = db.collection("users").doc(rec.uid);
 
-  // 3. The users doc, if there is none. An existing doc is left as it is.
-  try {
-    await userRef.create(eventReport.newUserDoc(email, name, event, now));
-  } catch (e) {
-    if (!e || e.code !== 6) {
-      console.error("sendEventReport: users doc create failed:", e && e.message);
-      throw new HttpsError("internal", "Could not set up the runner's account. Please try again.");
-    }
-  }
-
-  // 4. The session, in the account's My Sessions.
+  // 3. The session, in the account's My Sessions.
   let analysisId = null;
   try {
     const ref = await userRef.collection("analyses").add(eventReport.analysisDoc({
@@ -1694,7 +1661,7 @@ exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds:
     throw new HttpsError("internal", "Could not save the analysis to the runner's account. Please try again.");
   }
 
-  // 5. The email, with the setup link while the account has no sign-in.
+  // 4. The email, with the setup link while the account has no sign-in.
   const cfg = formSession.smtpConfig(process.env);
   let emailed;
   if (!cfg) {
@@ -2138,6 +2105,8 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
     // access-code credits they redeemed, and their failed tries
     ...await queryRefs(db.collection("accessCredits").where("uid", "==", uid)),
     db.collection("accessCodeAttempts").doc(uid),
+    // their gear tester signup
+    db.collection("gearTesters").doc(uid),
     ...requestNotifRefs,
     ...requestRefs,
   ].forEach((ref) => byPath.set(ref.path, ref));
@@ -2187,3 +2156,8 @@ exports.adminSetAccessCodeActive = accessCodes.adminSetAccessCodeActive;
 // optionally an email with the sign-in details (functions/new-accounts.js).
 newAccounts.setTransport(smtpTransport);
 exports.adminCreateUser = newAccounts.adminCreateUser;
+// Gear tester signup (/admin/testers/): the survey on the admin's device, its
+// emails and the list (functions/gear-testers.js).
+gearTesters.setTransport(smtpTransport);
+exports.submitGearTester = gearTesters.submitGearTester;
+exports.adminListGearTesters = gearTesters.adminListGearTesters;

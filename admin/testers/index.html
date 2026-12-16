@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>try{if(localStorage.getItem('esl-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gear Testers &mdash; Endurance Science Labs</title>
+<meta name="description" content="Admin tool: sign up gear testers for the TBR foot pods.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/site.css?v=20261204">
+<style>
+  body { min-height:100vh; margin:0 }
+  #gt-app, #gt-signup { display:none }
+  body.gt-list #gt-app, body.gt-kiosk #gt-signup { display:block }
+  body.gt-kiosk .eslabs-nav { display:none }
+
+  /* ── The admin's list ── */
+  .gt-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px 24px }
+  .gt-count { margin:0 0 10px }
+  .gt-table td { vertical-align:middle }
+  .gt-email { overflow-wrap:anywhere; font-weight:600 }
+  .gt-build { font:400 12px/1.45 var(--mono); color:var(--muted2) }
+  .gt-nowrap { white-space:nowrap }
+  .gt-mail { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+
+  /* ── The signup, filling the screen ── */
+  #gt-signup { box-sizing:border-box; min-height:100vh; min-height:100dvh; padding:20px 24px 40px;
+    background:radial-gradient(900px 520px at 12% -8%, var(--accent-wash-2), transparent 70%), var(--bg) }
+  .gt-bar { display:flex; align-items:center; justify-content:space-between; max-width:1080px; margin:0 auto }
+  .gt-brand { font:700 14px/1.3 var(--ui); color:var(--text) }
+  .gt-exit { min-height:44px; padding:0 4px; font-size:13px }
+  .gt-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,460px); align-items:center; gap:56px; max-width:1080px; min-height:calc(100dvh - 130px); margin:0 auto }
+  .gt-h1 { margin:0; font:600 clamp(36px, 5.4vw, 60px)/1.04 var(--display); letter-spacing:-1.2px; color:var(--text) }
+  .gt-lead { max-width:470px; margin:18px 0 0; font:400 17px/1.6 var(--ui); color:var(--muted2) }
+  .gt-asks { display:grid; grid-template-columns:repeat(3, auto); justify-content:start; gap:0 32px; margin:32px 0 0; padding:0; list-style:none }
+  .gt-asks li { padding-left:14px; border-left:2px solid var(--cyan); font:400 13px/1.45 var(--ui); color:var(--muted2) }
+  .gt-asks b { display:block; font:700 26px/1.2 var(--mono); color:var(--text); white-space:nowrap }
+  .gt-card { padding:28px; background:var(--panel); border:1px solid var(--border2); border-radius:var(--r-xl); box-shadow:var(--shadow-modal) }
+  .gt-card h2 { margin:0 0 20px; font:700 20px/1.3 var(--ui); letter-spacing:-.2px; color:var(--text) }
+  .gt-fields { display:grid; gap:18px; margin:0; padding:0; border:0; min-width:0 }
+  .gt-card .esl-label { font-size:13px; color:var(--text) }
+  .gt-card :is(.esl-input, .esl-select) { height:48px; font-size:16px }
+  .gt-sizes { margin:0; padding:0; border:0; min-width:0 }
+  .gt-sizes legend { margin-bottom:8px; padding:0 }
+  .gt-chips { display:flex; flex-wrap:wrap; gap:8px }
+  .gt-chip { position:relative; display:inline-flex }
+  .gt-chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
+  .gt-chip span { display:inline-flex; align-items:center; min-height:44px; box-sizing:border-box; padding:0 14px; font:600 14px/1.2 var(--ui); color:var(--muted2); background:var(--panel2); border:1px solid var(--border2); border-radius:var(--r-pill) }
+  .gt-chip input:hover + span { color:var(--text) }
+  .gt-chip input:checked + span { color:var(--accent-ink); background:var(--accent-wash); border-color:var(--accent-ink) }
+  .gt-chip input:focus-visible + span { box-shadow:var(--focus-ring); border-color:var(--accent-ink) }
+  .gt-weekly { display:flex; gap:8px }
+  .gt-weekly .esl-input { flex:1 }
+  .gt-weekly .esl-seg { flex:none }
+  .gt-weekly .esl-seg > button { min-width:52px; min-height:42px; font-size:14px }
+  #gt-error:empty { display:none }
+  #gt-error { font-size:14px }
+  .gt-fine { margin:14px 0 0; font:400 12px/1.5 var(--ui); color:var(--muted2) }
+  .gt-done { text-align:center }
+  .gt-tick { display:flex; align-items:center; justify-content:center; width:56px; height:56px; margin:4px auto 18px; border-radius:50%; color:var(--accent-ink); background:var(--accent-wash-2) }
+  .gt-done.is-warn .gt-tick { color:var(--warn-ink); background:var(--warn-wash) }
+  .gt-done h2 { margin-bottom:10px; font-size:22px }
+  .gt-done p { margin:0 0 10px; font:400 15px/1.6 var(--ui); color:var(--muted2); overflow-wrap:anywhere }
+  .gt-done .esl-btn { margin-top:14px }
+  @media (max-width:860px) {
+    #gt-signup { padding:12px 16px 32px }
+    .gt-cols { grid-template-columns:minmax(0,1fr); gap:28px; min-height:0; padding-top:16px }
+    .gt-lead { margin-top:12px; font-size:15px }
+    .gt-asks { grid-template-columns:repeat(3, minmax(0,1fr)); gap:0 12px; margin-top:20px }
+    .gt-asks li { padding-left:10px; font-size:12px }
+    .gt-asks b { font-size:20px }
+    .gt-card { padding:20px }
+  }
+</style>
+</head>
+<body>
+
+<nav class="eslabs-nav" id="gt-nav"></nav>
+<div id="gt-gate"></div>
+
+<!-- The admin's list of signups -->
+<div id="gt-app">
+  <main id="main" class="esl-wrap">
+    <header class="esl-page-head gt-head">
+      <div>
+        <span class="esl-eyebrow">&#9673; Admin</span>
+        <h1 class="esl-h1">Gear testers</h1>
+        <p class="esl-sub">Sign up runners to test the TBR foot pods and Garmin app. Open the signup, then hand over your device. Each runner gets an account and an email: what we need from them if their watch qualifies, or a shockwave coupon if it doesn&rsquo;t.</p>
+      </div>
+      <a class="esl-btn esl-btn--lg" href="#signup">Open the signup</a>
+    </header>
+    <p class="esl-small gt-count" id="gt-count" aria-live="polite"></p>
+    <div class="esl-table-wrap">
+      <table class="esl-table gt-table" id="gt-table" aria-busy="true">
+        <thead>
+          <tr><th scope="col">Email</th><th scope="col">Watch</th><th scope="col">Qualifies</th><th scope="col">Weekly running</th><th scope="col">Signed up</th><th scope="col">Their email</th></tr>
+        </thead>
+        <tbody id="gt-body">
+          <tr><td colspan="6"><div class="esl-loading" role="status"><span class="esl-spin" aria-hidden="true"></span>Loading signups&hellip;</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+  <footer class="esl-app-footer">
+    <div class="esl-app-footer-meta"><a href="/privacy/">Privacy</a> &middot; <a href="/terms/">Terms</a> &middot; &copy; 2026 Endurance Science Labs</div>
+  </footer>
+</div>
+
+<!-- The signup, for the runner holding the admin's device -->
+<div id="gt-signup">
+  <div class="gt-bar">
+    <span class="gt-brand">Endurance Science Labs</span>
+    <a class="esl-linkbtn gt-exit" href="#" style="display:inline-flex;align-items:center">Exit</a>
+  </div>
+  <div class="gt-cols">
+    <div>
+      <span class="esl-eyebrow">Gear testers wanted</span>
+      <h1 class="gt-h1">Test our running pods.</h1>
+      <p class="gt-lead">The Balanced Runner foot pods measure how long each foot spends on the ground, and our Garmin app shows how your form is holding up while you run. We need runners to try them in real training.</p>
+      <ul class="gt-asks" aria-label="What we ask of testers">
+        <li><b>10</b>runs with the pods</li>
+        <li><b>2&ndash;3</b>weeks to do them</li>
+        <li><b>2+</b>of them workouts, if you can</li>
+      </ul>
+    </div>
+
+    <div class="gt-card">
+      <form id="gt-form" novalidate autocomplete="off">
+        <h2>Sign up</h2>
+        <fieldset class="gt-fields" id="gt-fields">
+          <div class="esl-field">
+            <label class="esl-label" for="gt-email">Email</label>
+            <input class="esl-input" id="gt-email" type="email" inputmode="email" maxlength="254" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="gt-error">
+          </div>
+          <div class="esl-field">
+            <label class="esl-label" for="gt-email2">Email again</label>
+            <input class="esl-input" id="gt-email2" type="email" inputmode="email" maxlength="254" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="gt-error">
+          </div>
+          <div class="esl-field">
+            <label class="esl-label" for="gt-watch">Watch</label>
+            <select class="esl-select" id="gt-watch" aria-describedby="gt-watch-hint gt-error"></select>
+            <p class="esl-hint" id="gt-watch-hint">Don&rsquo;t see yours? Choose Other, at the end of the list.</p>
+          </div>
+          <fieldset class="gt-sizes" id="gt-sizes" hidden>
+            <legend class="esl-label">Which one?</legend>
+            <div class="gt-chips" id="gt-chips"></div>
+          </fieldset>
+          <div class="esl-field">
+            <label class="esl-label" for="gt-weekly">Average weekly running</label>
+            <div class="gt-weekly">
+              <input class="esl-input" id="gt-weekly" type="text" inputmode="decimal" maxlength="6" autocomplete="off" aria-describedby="gt-error">
+              <div class="esl-seg" role="group" aria-label="Unit">
+                <button type="button" data-gt-unit="mi" aria-pressed="true">mi</button>
+                <button type="button" data-gt-unit="km" aria-pressed="false">km</button>
+              </div>
+            </div>
+          </div>
+          <p class="esl-field-error" id="gt-error" role="alert"></p>
+          <button type="submit" class="esl-btn esl-btn--lg esl-btn--block" id="gt-submit">Sign me up</button>
+        </fieldset>
+        <p class="gt-fine">We&rsquo;ll set up an Endurance Science Labs account for this email and send you the next steps. <a class="esl-link" href="/privacy/" target="_blank" rel="noopener">Privacy</a></p>
+      </form>
+      <div class="gt-done" id="gt-done" role="status" tabindex="-1" hidden></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
+<script src="/shared/site.js?v=20261216"></script>
+<script src="/functions/gear-tester-watches.js?v=20261216"></script>
+<script src="./app.js?v=20261216"></script>
+
+</body>
+</html>

@@ -1745,12 +1745,13 @@ function emailAuthFailed(host, e, emailEl, pwEl, submit, origLabel) {
 }
 
 // ── Accounts waiting to be set up ────────────────────────────────
-// At events the admin sends a runner their esFormLab report by email
-// (functions/index.js sendEventReport), which makes an account for that
-// email with no password and no Google link. accountSetup (a callable,
-// called with fetch so pages without the Functions SDK can use it) says
-// whether an email's account is one of those, and emails a password
-// link for it. The report email links here with ?setup=1&email=.
+// When a runner gives the admin their email in person, for an esFormLab
+// report (functions/index.js sendEventReport) or as a gear tester
+// (functions/gear-testers.js), the server makes an account for that email
+// with no password and no Google link. accountSetup (a callable, called
+// with fetch so pages without the Functions SDK can use it) says whether
+// an email's account is one of those, and emails a password link for it.
+// Their emails link here with ?setup=1&email=.
 var ACCOUNT_SETUP_URL = 'https://us-central1-' + FIREBASE_CONFIG.projectId + '.cloudfunctions.net/accountSetup';
 // -> Promise<{ setup, sent? }>; { setup: false } on any failure, so a
 // sign-in error falls back to the usual message.
@@ -1789,7 +1790,7 @@ function showSetupPanel(host, email) {
   if (!p) return;
   clearGateError(host);
   p.innerHTML = '<p class="eslabs-gate-setup-title">Finish setting up your account</p>'
-    + '<p>Your running form analysis is saved to an account for <strong>' + escapeHtml(email) + '</strong>. '
+    + '<p>There’s an Endurance Science Labs account waiting for <strong>' + escapeHtml(email) + '</strong>. '
     + 'It has no password yet. Choose how you’ll sign in:</p>'
     + (host._eslNoGoogle ? '' : '<button type="button" class="eslabs-gate-google-btn" data-eslabs-setup-google>' + GOOGLE_G_SVG + ' Continue with Google</button>'
       + '<p class="eslabs-gate-setup-hint">Choose the Google account for ' + escapeHtml(email) + '.</p>')

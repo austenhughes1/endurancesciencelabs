@@ -2742,8 +2742,8 @@ account gets no pass: on the site the report is behind the paywall like any
 account's.
 
 **Setting up the account** happens on the shared sign-in screen (`shared/site.js`,
-so on every page with a gate). Its setup panel says the analysis is saved to an
-account for that email with no password yet, and offers Continue with Google (with
+so on every page with a gate; gear testers use it too, docs/gear-testers.md). Its setup
+panel says an account is waiting for that email with no password yet, and offers Continue with Google (with
 the email as Google's login hint) or "Email me a link to set a password". It opens:
 
 - from the report email's link: the gate reads `setup` and `email` from the URL,

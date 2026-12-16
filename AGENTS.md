@@ -39,6 +39,9 @@ admin/overlay/      Overlay video (admin only): one clip posed on every frame wi
                     esFormLab's v2 tracker + Thunder, replayed with drawPose's overlay,
                     exported with MediaRecorder; nothing leaves the browser.
                     overlay-lib.js is the pure part (+ .test.js; docs/admin-overlay.md)
+admin/testers/      Gear testers (admin only): the list of signups, and at #signup a
+                    full-screen form handed to a runner: email, watch, weekly running
+                    (+ testers.test.js; docs/gear-testers.md)
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
                     metric-table.js (a lesson's table filled from the runner's synced
                     runs; docs/courses.md, "Metric table"), garmin-link.js (its
@@ -107,7 +110,12 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     docs/esformlab.md 12.5),
                     new-accounts.js (adminCreateUser: Manage Users' Add user, an
                     account with a temporary password and the welcome email;
-                    docs/admin-add-user.md)
+                    docs/admin-add-user.md),
+                    gear-testers.js (gear tester signup and its two emails;
+                    docs/gear-testers.md), gear-tester-watches.js (the watches that
+                    qualify, the TBR Garmin app's builds; /admin/testers/ loads this
+                    file too), runner-account.js (the no-password account behind an
+                    event report or a gear tester signup)
 firestore.rules.txt the Firestore rules, kept as text
 storage.rules.txt   the Cloud Storage rules (deny every client), kept as text
 scripts/            register-coros-client.js (the owner runs it once),
@@ -121,7 +129,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty-three suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty-five suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -150,6 +158,8 @@ node functions/event-report.test.js
 node functions/access-codes.test.js
 node functions/new-accounts.test.js
 node admin/users/add-user.test.js
+node functions/gear-testers.test.js
+node admin/testers/testers.test.js
 node esformlab/v2/build-page.js --check   # v2 script tags in esformlab/index.html current; page still fits v2
 node esformlab/v2/pose-v2.test.js
 node esformlab/v2/gait-events.test.js
@@ -210,6 +220,8 @@ course-import 79.
 2026-12-15, Connect Garmin Connect in a lesson: courses/garmin-link (after metric-table) runs 11;
 metric-table 42, coaching/garmin-connect 155.
 2026-12-15, rounding and signs in course tests: course-grade runs 135, course-validate 141.
+2026-12-16, gear testers: functions/gear-testers (after admin/users/add-user) runs 74;
+admin/testers/testers (after it) 39.
 
 ## Conventions
 

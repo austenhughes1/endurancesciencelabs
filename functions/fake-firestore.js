@@ -46,6 +46,13 @@ DocRef.prototype._update = function (data) {
 };
 DocRef.prototype._delete = function () { store.delete(this.path); };
 DocRef.prototype.set = function (data, opts) { var r = this; return unlocked(r.path, function () { r._set(data, opts); }); };
+DocRef.prototype.create = function (data) {
+  var r = this;
+  return unlocked(r.path, function () {
+    if (store.has(r.path)) { var e = new Error('ALREADY_EXISTS: ' + r.path); e.code = 6; throw e; }
+    r._set(data);
+  });
+};
 DocRef.prototype.update = function (data) { var r = this; return unlocked(r.path, function () { r._update(data); }); };
 DocRef.prototype.delete = function () { var r = this; return unlocked(r.path, function () { r._delete(); }); };
 
