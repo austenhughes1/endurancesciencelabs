@@ -20,7 +20,10 @@ Drafts to read: `courses-content/module-0[23]-lesson-NN-draft.md`. Figures:
 - [x] (a) both modules read in full: 21 lessons, 86 questions, module.json
 - [x] (b) papers collected; Crossref checked for corrections (none registered)
 - [ ] (c) every claim checked against its paper, page images for tables
+      (seven of eight reports in; Module 3 lessons 8, 9 and 11 still out)
 - [ ] (d) lesson pass: verdicts, drafts, figures
+      (all 21 drafted; Module 2's ten corrected from the reports, Module 3's
+      7 and 10 too; Module 3's 1 to 6, 8, 9 and 11 still to correct)
 - [ ] (e) questions: hints, answer order, self-contained prompts, `signed`
 - [ ] (f) equation sheet for both modules
 - [ ] (g) package built, validator 0 errors and 0 warnings
