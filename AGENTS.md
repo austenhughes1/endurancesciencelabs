@@ -209,6 +209,7 @@ course-import 79.
 2026-12-15, metric table from synced runs: courses/metric-table (after course-formula) runs 41.
 2026-12-15, Connect Garmin Connect in a lesson: courses/garmin-link (after metric-table) runs 11;
 metric-table 42, coaching/garmin-connect 155.
+2026-12-15, rounding and signs in course tests: course-grade runs 135, course-validate 141.
 
 ## Conventions
 

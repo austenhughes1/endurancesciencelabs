@@ -261,3 +261,14 @@ Owner: offer the connect UI in lesson 9's table when the runner has not connecte
 - [x] owner OK ("yes merge it and push"): pushed 2026-12-15 (4034137), the nine changed live files
   match the commit. Site only: no import, rules or functions
 - [ ] a real link from the lesson: not possible while courses are admin-only, since the admin never gets the card
+
+## Rounding and signs in course tests (2026-12-15, branch fix/course-test-rounding)
+
+Owner: right answers were marked wrong for too few figures, or for a sign nothing asked for.
+
+- [x] course-grade.js: the answer rounded to the digits typed counts (within 5%); the sign counts
+  only on a part with `signed: true`; the page says both; validator checks `signed`
+- [x] npm test exit 0, nothing SKIPPED; harness, real questions: take and review at 1280 dark and 390 light
+- [x] content (private): edit 27, validator 0 errors / 0 warnings, import plan 5 writes, 0 deletes
+- [x] the owner's own attempt re-marked with the new grader at the owner's request
+- [ ] owner OK to push; then import edit 27

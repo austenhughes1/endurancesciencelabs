@@ -123,6 +123,7 @@ expect('numeric answer missing', qs(function (d) { delete d.questions[0].parts[1
 expect('numeric part with no tolerance and no default', qs(function (d) { delete d.numericDefaults; }), 'questions.json', 'questions[0].parts[0].tolerance', /numericDefaults/);
 expect('numeric tolerance negative', qs(function (d) { d.questions[0].parts[1].tolerance = { abs: -1 }; }), 'questions.json', 'questions[0].parts[1].tolerance.abs', /zero or more/);
 expect('numeric tolerance empty', qs(function (d) { d.questions[0].parts[1].tolerance = {}; }), 'questions.json', 'questions[0].parts[1].tolerance', /rel or abs/);
+expect('numeric signed not a boolean', qs(function (d) { d.questions[0].parts[0].signed = 'yes'; }), 'questions.json', 'questions[0].parts[0].signed', /true or false/);
 expect('numeric with no parts', qs(function (d) { d.questions[0].parts = []; }), 'questions.json', 'questions[0].parts', /at least one part/);
 expect('followUp rubric missing', qs(function (d) { delete d.questions[0].followUp.rubric; }), 'questions.json', 'questions[0].followUp.rubric', /missing/);
 
@@ -155,6 +156,10 @@ expect('lesson id "paper" is reserved', mod(function (d) { d.lessons[0].id = 'pa
 
 var warned = run(mod(function (d) { d.status = 'ready'; }));
 eq('status disagreeing with the course is a warning, not an error', [warned.errors.length, warned.warnings.length > 0, warned.warnings[0].field], [0, true, 'status']);
+
+var negative = run(qs(function (d) { d.questions[0].parts[0].answer = -0.25; }));
+eq('negative answer without signed: a warning, not an error', [negative.errors.length, negative.warnings.map(function (w) { return w.field; })], [0, ['questions[0].parts[0].signed']]);
+eq('negative answer with signed: true: no warning', run(qs(function (d) { d.questions[0].parts[0].answer = -0.25; d.questions[0].parts[0].signed = true; })).warnings.length, 0);
 
 // Time estimates are not used: each weeks or minutes field is a warning naming it, never an error
 var timed = run(F.withJson(mod(function (d) { d.weeks = '3'; d.lessons[0].minutes = 35; }), 'course.json',

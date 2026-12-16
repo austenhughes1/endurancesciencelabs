@@ -1223,9 +1223,10 @@ function questionInputHtml(q, i, resp) {
     return '<div class="crs-parts">' + (q.parts || []).map(function (pt) {
       var v = resp.parts && resp.parts[pt.id] != null ? resp.parts[pt.id] : '';
       return '<div class="esl-field crs-part"><label class="esl-label" for="' + base + '-' + esc(pt.id) + '">' + md(pt.label, true) + '</label>' +
-        '<span class="crs-part-in"><input class="esl-input" id="' + base + '-' + esc(pt.id) + '" data-q="' + esc(q.id) + '" data-part="' + esc(pt.id) + '" inputmode="decimal" autocomplete="off" value="' + esc(v) + '">' +
-        (pt.unit ? '<span class="esl-unit">' + esc(pt.unit) + '</span>' : '') + '</span></div>';
-    }).join('') + '</div><p class="esl-small crs-hint">Numbers only, for example 1498, 1,498 or 0.36.</p>';
+        '<span class="crs-part-in"><input class="esl-input" id="' + base + '-' + esc(pt.id) + '" data-q="' + esc(q.id) + '" data-part="' + esc(pt.id) + '"' + (pt.signed === true ? ' aria-describedby="' + base + '-' + esc(pt.id) + '-sign"' : '') + ' inputmode="' + (pt.signed === true ? 'text' : 'decimal') + '" autocomplete="off" value="' + esc(v) + '">' +
+        (pt.unit ? '<span class="esl-unit">' + esc(pt.unit) + '</span>' : '') + '</span>' +
+        (pt.signed === true ? '<span class="esl-small" id="' + base + '-' + esc(pt.id) + '-sign">The sign counts: start a negative answer with a minus sign.</span>' : '') + '</div>';
+    }).join('') + '</div><p class="esl-small crs-hint">Numbers only, for example 1498, 1,498 or 0.36. Two significant figures are enough (0.0274 can be 0.027, and 1,498 can be 1,500). Round only your final answer.</p>';
   }
   if (q.type === 'mc') {
     return '<fieldset class="crs-options"><legend class="esl-sr-only">Choose one</legend>' + (q.options || []).map(function (opt, k) {
@@ -1461,7 +1462,8 @@ function reviewQuestionHtml(q, i, n, attempt, ticks, follow, marking, defaults) 
         return '<tr><td>' + md(pt.label, true) + '</td><td class="num">' + (raw != null && String(raw).trim() ? esc(raw) : '<span class="esl-small">blank</span>') + '</td>' +
           '<td class="num">' + esc(fmtAnswer(pt.answer)) + (pt.unit ? ' ' + esc(pt.unit) : '') + '</td><td class="esl-small">' + esc(tolText(pt, defaults)) + '</td>' +
           '<td>' + (pv ? (pv.right ? '<span class="esl-badge esl-badge--good">&#10003;</span>' : '<span class="esl-badge esl-badge--bad">&#10007;</span>') : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
+      }).join('') + '</tbody></table></div><p class="esl-small">An answer correctly rounded to two significant figures also counts as right' +
+      ((q.parts || []).some(function (pt) { return pt.signed === true; }) ? '.' : ', and the sign is not marked.') + '</p>';
   } else if (q.type === 'mc') {
     html += '<ul class="crs-options crs-options--review">' + (q.options || []).map(function (opt, k) {
       var chosen = resp.choice === k, correct = q.correct === k;

@@ -6,7 +6,10 @@
 // Browser: window.CourseGrade. Node: require('./course-grade.js').
 // Tested by courses/course-grade.test.js.
 //
-//   numeric      every part within tolerance: |x - answer| <= abs, or <= rel * |answer|
+//   numeric      every part within tolerance: |x - answer| <= abs, or <= rel * |answer|;
+//                or the answer correctly rounded to the digits typed, if that is within 5%
+//                (two significant figures always are). The sign counts only when the part
+//                says `signed: true`, and the page then says so beside its box
 //   mc           the chosen index equals `correct`
 //   derivation,  self-marked: right when the learner ticks every rubric item
 //   short
@@ -44,6 +47,38 @@ function withinTolerance(x, answer, tol) {
   return false;
 }
 
+// The size of the last digit someone typed: 0.09 -> 0.01, 11 -> 1. Trailing zeros of a
+// whole number count as rounding only down to two figures: 1500 -> 100, 600 -> 10, 50 -> 1.
+function typedStep(text) {
+  var s = String(text == null ? '' : text).trim().replace(/−/g, '-').replace(/^[+-]/, '').replace(/,/g, '');
+  var m = /^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s);
+  if (!m || !(m[1] || m[2])) return NaN;
+  var exp = m[3] ? Number(m[3]) : 0;
+  if (m[2]) return Math.pow(10, exp - m[2].length);
+  var whole = m[1].replace(/^0+/, ''), zeros = /0*$/.exec(whole)[0].length;
+  return Math.pow(10, exp + Math.max(0, Math.min(zeros, whole.length - 2)));
+}
+
+// True when the typed text is the answer rounded to the digits typed, and that rounding
+// moved it by 5% at most. Rounding to two significant figures never moves a number further,
+// so "two significant figures are enough" holds for every part; 0.09 for 0.0933 is right too,
+// and 0.1 for 0.0933 is not.
+var ROUNDED_MAX_REL = 0.05;
+function roundedRight(text, x, answer) {
+  var step = typedStep(text);
+  if (!isFinite(x) || !isFinite(step) || typeof answer !== 'number') return false;
+  var d = Math.abs(x - answer), slack = 1e-9 * Math.abs(answer);
+  return d <= step / 2 + slack && d <= ROUNDED_MAX_REL * Math.abs(answer) + slack;
+}
+
+// One typed part -> right or wrong. Without `signed: true` only the size is compared.
+function partRight(raw, part, tol) {
+  var x = parseNumber(raw), answer = part.answer;
+  if (!isFinite(x) || typeof answer !== 'number') return false;
+  if (part.signed !== true) { x = Math.abs(x); answer = Math.abs(answer); }
+  return withinTolerance(x, answer, tol) || roundedRight(raw, x, answer);
+}
+
 // A question in the test, plus its response -> the verdict.
 //   response: numeric { parts: { partId: text } }; mc { choice: index }; others { text }
 //   ticks:    self-marked only, one boolean per rubric item (null before marking)
@@ -55,7 +90,7 @@ function gradeQuestion(q, response, ticks, defaults) {
       var raw = response.parts ? response.parts[p.id] : '';
       var x = parseNumber(raw);
       return { id: p.id, raw: raw == null ? '' : String(raw), value: isFinite(x) ? x : null,
-        right: withinTolerance(x, p.answer, tolerance(p, defaults)), answer: p.answer, unit: p.unit || '' };
+        right: partRight(raw, p, tolerance(p, defaults)), answer: p.answer, unit: p.unit || '' };
     });
     return { type: 'numeric', parts: parts, right: parts.length > 0 && parts.every(function (p) { return p.right; }), pending: false };
   }
@@ -135,7 +170,7 @@ function moduleStatusAfter(testId, passed, current) {
   return current || null;
 }
 
-var api = { parseNumber: parseNumber, tolerance: tolerance, withinTolerance: withinTolerance, gradeQuestion: gradeQuestion,
+var api = { parseNumber: parseNumber, tolerance: tolerance, withinTolerance: withinTolerance, typedStep: typedStep, partRight: partRight, gradeQuestion: gradeQuestion,
   poolFor: poolFor, hintFor: hintFor, selectQuestions: selectQuestions, evaluatePass: evaluatePass, moduleStatusAfter: moduleStatusAfter, SELF_MARKED: SELF_MARKED };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseGrade = api;

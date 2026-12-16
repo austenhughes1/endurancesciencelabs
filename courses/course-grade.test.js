@@ -62,6 +62,29 @@ eq('numeric: blank and unparseable are wrong', [vBlank.right, vBlank.parts[0].va
 eq('numeric: no response at all is wrong', G.gradeQuestion(num, null, null, defaults).right, false);
 eq('numeric: never pending', vRight.pending, false);
 
+// ── rounding: the answer rounded to the digits typed, within 5% ──
+[['0.09', 0.01], ['.09', 0.01], ['11', 1], ['1500', 100], ['1,500', 100], ['600', 10], ['50', 1], ['5', 1], ['12.', 1], ['-12', 1],
+  ['−0.5', 0.1], ['1.5e3', 100], ['2.5E-2', 0.001]].forEach(function (c) {
+  eq('last digit typed in ' + c[0], Number(G.typedStep(c[0]).toPrecision(6)), c[1]); });
+var tight = { rel: 0.001 };
+function part(raw, answer, signed) { return G.partRight(raw, { answer: answer, signed: signed }, tight); }
+[['.09', 0.0933], ['0.093', 0.0933], ['0.0933', 0.0933], ['2.6', 2.56], ['34', 34.3], ['1500', 1498], ['1,500', 1498], ['690', 686.7], ['1.5e3', 1498]]
+  .forEach(function (c) { eq('rounded: ' + c[0] + ' for ' + c[1], part(c[0], c[1]), true); });
+[['0.1', 0.0933], ['0.094', 0.0933], ['0.092', 0.0933], ['2.5', 2.56], ['7', 7.53], ['8', 7.53], ['1400', 1498], ['50', 52], ['0', 0.0933], ['', 0.0933], ['abc', 0.0933]]
+  .forEach(function (c) { eq('not a rounding: ' + JSON.stringify(c[0]) + ' for ' + c[1], part(c[0], c[1]), false); });
+// What the page promises: two significant figures are always enough.
+var missed = [];
+for (var n = 1000; n < 10000; n += 7) [1e-5, 1e-3, 0.1, 1].forEach(function (scale) {
+  var a = n * scale, typed = String(Number(a.toPrecision(2)));
+  if (!part(typed, a)) missed.push(typed + ' for ' + a);
+});
+eq('two significant figures are right at every size', missed, []);
+
+// ── sign: counts only on a part that says so ──
+eq('sign: ignored when the part does not ask for it', [part('12', -12), part('-12', -12), part('-20', 20)], [true, true, true]);
+eq('sign: counts with signed: true', [part('12', -12, true), part('-12', -12, true), part('−12', -12, true), part('-20', 20, true), part('+20', 20, true)], [false, true, true, false, true]);
+eq('sign: a rounded negative answer', [part('-0.09', -0.0933, true), part('0.09', -0.0933, true)], [true, false]);
+
 // ── mc ──
 var mc = byId['q-mc'];
 eq('mc: correct index', G.gradeQuestion(mc, { choice: 1 }).right, true);

@@ -198,6 +198,13 @@ with them.
   `|x - answer| <= abs` or `<= rel * |answer|` (a 1e-9 relative slack absorbs
   floating-point rounding on the boundary); the part's tolerance, else
   `numericDefaults.tolerance`. A question is right when every part is.
+  Also right: the answer correctly rounded to the digits typed, when that is
+  within 5% (`0.09` for 0.0933, `1500` for 1498; not `0.1` for 0.0933).
+  Rounding to two significant figures never moves a number more than 5%, so
+  the page can promise under every numeric question that two are enough.
+  The sign counts only on a part with `"signed": true`, and the page says so
+  beside that box; elsewhere only the size is compared. The validator warns
+  about a negative answer without it.
   `followUp` shows after submit as a self-check, not scored.
 - `mc`: right when the chosen index is `correct`.
 - `derivation` and `short`: optional free text; after submit the solution and

@@ -363,6 +363,8 @@ function validateModule(c, mod, courseInfo) {
           if (!isObj(p)) { c.err(qf, pat, 'must be an object'); return; }
           need(c, qf, p, pat, { label: 'string', unit: 'text' });
           if (!isNum(p.answer)) c.err(qf, pat + '.answer', p.answer === undefined ? 'missing' : 'must be a finite number');
+          if (p.signed !== undefined && typeof p.signed !== 'boolean') c.err(qf, pat + '.signed', 'must be true or false');
+          else if (isNum(p.answer) && p.answer < 0 && p.signed !== true) c.warn(qf, pat + '.signed', 'the answer is negative but signed is not true, so the sign is not marked');
           if (p.tolerance !== undefined) checkTolerance(c, qf, pat + '.tolerance', p.tolerance);
           else if (!defaultTol) c.err(qf, pat + '.tolerance', 'missing, and numericDefaults has no tolerance');
         });
