@@ -258,5 +258,6 @@ Owner: offer the connect UI in lesson 9's table when the runner has not connecte
 - [x] the Garmin credit line under the table's title, missing from the first version
 - [x] harness (made-up runs, the widget mounted as a learner): not linked with and without runs, linked,
   paused, COROS linked, and the trip to Garmin, /coaching/ and back; 1280 dark and 390 light
-- [ ] owner OK to push (site only: no import, rules or functions)
+- [x] owner OK ("yes merge it and push"): pushed 2026-12-15 (4034137), the nine changed live files
+  match the commit. Site only: no import, rules or functions
 - [ ] a real link from the lesson: not possible while courses are admin-only, since the admin never gets the card
