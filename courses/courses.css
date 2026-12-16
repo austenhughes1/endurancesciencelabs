@@ -165,10 +165,11 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-lesson-sources { margin-top:28px; padding-top:16px; border-top:1px solid var(--border) }
 .crs-lesson-sources .crs-list { font-size:13px; color:var(--muted2) }
 .crs-lesson-foot { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-top:28px; padding-top:18px; border-top:1px solid var(--border) }
-.crs-pager { display:flex; flex-wrap:wrap; gap:8px }
+.crs-pager { display:flex; flex-wrap:wrap; gap:8px; min-width:0 }
+.crs-pager .esl-btn { max-width:100%; white-space:normal; text-align:left }   /* a long lesson title wraps on a phone */
 
 /* Tests */
-.crs-questions { list-style:none; margin:16px 0 0; padding:0; display:grid; gap:14px }
+.crs-questions { list-style:none; margin:16px 0 0; padding:0; display:grid; grid-template-columns:minmax(0, 1fr); gap:14px }   /* a wide marking table scrolls in its own box, not the page */
 .crs-qnum { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px }
 .crs-closed { margin:0 0 6px }
 .crs-parts { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px 14px; margin-top:8px }
@@ -178,6 +179,7 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-options { margin:8px 0 0; padding:0; border:0; display:grid; gap:6px; list-style:none }
 .crs-option { display:flex; align-items:flex-start; flex-wrap:wrap; gap:10px; padding:9px 12px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-md); cursor:pointer; font:400 14px/1.5 var(--ui) }
 .crs-option input { margin-top:4px }
+.crs-option input + span { flex:1 1 0; min-width:0 }   /* a long option stays beside its radio button on a phone */
 .crs-options--review .crs-option { cursor:default }
 .crs-option.is-correct { border-color:var(--good-line); background:var(--good-wash) }
 .crs-option.is-wrong { border-color:var(--bad-line); background:var(--bad-wash) }
