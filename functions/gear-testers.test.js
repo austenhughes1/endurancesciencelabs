@@ -174,7 +174,7 @@ async function main() {
   var g = doc('gearTesters/u1');
   eq('answers', [g.email, g.watch, g.watchName, g.build, g.qualifies, g.weekly, g.unit, g.weeklyMiles, g.emailed],
     ['jamie@example.test', 'forerunner-965', 'Forerunner 965', 'fr965', true, 35, 'mi', 35, 'sent']);
-  eq('emailed to them, from us', [sent[0].to, sent[0].from.address, sent[0].subject], ['jamie@example.test', 'coach@example.test', "You're in: test our running pods"]);
+  eq('emailed to them, from us', [sent[0].to, sent[0].from.address, sent[0].subject], ['jamie@example.test', 'coach@example.test', "You're in! Here's how to get your foot pods and Garmin app from Endurance Science Labs"]);
 
   var first = doc('gearTesters/u1').createdAt;
   r = await submit(given({ watch: 'other', weekly: 60, unit: 'km' }));

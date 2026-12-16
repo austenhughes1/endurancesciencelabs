@@ -85,9 +85,9 @@ function render(subject, blocks) {
 
 // Their watch qualifies. opts: { email, watchName, pending }
 function testerEmail(opts) {
-  return render("You're in: test our running pods", [
+  return render("You're in! Here's how to get your foot pods and Garmin app from Endurance Science Labs", [
     "Hi there,",
-    "Thanks for signing up. Your watch (" + opts.watchName + ") qualifies, and we'd like you to be a gear tester for The Balanced Runner (TBR) foot pods and their Garmin app.",
+    "Thanks for signing up. Your watch (" + opts.watchName + ") qualifies, and we'd like you to be a gear tester for our Endurance Science Labs foot pods.",
     [{ b: "What we need from you:" }],
     { br: [
       "• 10 runs with the pods over the next 2 to 3 weeks",
