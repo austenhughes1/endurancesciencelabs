@@ -133,6 +133,16 @@ var p4 = plan(bumped, store);
 eq('version bump: module doc only', p4.ops.map(function (o) { return o.path; }), ['courses/practice-course/modules/module-00']);
 eq('version bump: from and to', [p4.modules[0].versionFrom, p4.modules[0].versionTo], ['fixture.1', 'fixture.2']);
 
+// ── A question rewritten under a new id: the old one is kept, retired ──
+var rewritten = F.withJson(bumped, 'module-00/questions.json', function (d) {
+  var now = JSON.parse(JSON.stringify(d.questions[0])), old = d.questions[0];
+  now.id = 'q-num2'; now.prompt = 'The same question with new numbers.';
+  d.questions[0] = now; old.tags = []; old.retired = true; d.questions.push(old);
+});
+var pr = plan(rewritten, JSON.parse(JSON.stringify(store)));
+eq('rewritten: one added, one changed, nothing deleted', [pr.modules[0].questions.added, pr.modules[0].questions.changed, pr.modules[0].questions.removed], [['q-num2'], ['q-num'], []]);
+eq('rewritten: the old question keeps its text and key', pr.ops.filter(function (o) { return /questions\/q-num$/.test(o.path); }).map(function (o) { return [o.type, o.data.retired, o.data.prompt === m0.questions['q-num'].prompt, o.data.parts[0].answer === m0.questions['q-num'].parts[0].answer]; }), [['set', true, true, true]]);
+
 // ── A lesson and a question removed from the package are deleted ──
 var trimmed = F.withJson(F.withJson(bumped, 'module-00/module.json', function (d) {
   d.lessons = d.lessons.slice(0, 1); d.build.lessonId = 'l01';

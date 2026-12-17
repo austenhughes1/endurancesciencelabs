@@ -180,6 +180,10 @@ with them.
 
 - A test's questions are those whose `tags` include its id. `fixed`: all of
   them, in file order. `random`: `count` drawn without replacement per attempt.
+- A question whose numbers, options or key change gets a new id. The old one
+  stays in `questions.json` with `"retired": true` and an empty `tags`: no test
+  draws it, and a test already begun or submitted still shows what was asked and
+  is marked against that. Wording and spelling may change in place.
 - The draw and the typed answers are kept in localStorage until submit, so a
   reload mid-test loses nothing; a draft whose questions were removed by a
   re-import is dropped.

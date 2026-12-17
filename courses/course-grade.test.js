@@ -105,6 +105,7 @@ eq('short: an empty answer may still be self-marked', G.gradeQuestion(sh, { text
 // ── Selection ──
 eq('pool: tagged questions in file order', G.poolFor(skip, questions).map(function (q) { return q.id; }), ['q-num', 'q-mc', 'q-der']);
 eq('fixed: the whole pool, file order', G.selectQuestions(skip, questions.slice().reverse()).map(function (q) { return q.id; }), ['q-num', 'q-mc', 'q-der']);
+eq('a retired question is never drawn', G.selectQuestions({ select: { tag: 'exit', count: 99, order: 'random' } }, questions.concat([{ id: 'q-old', type: 'mc', tags: [], retired: true }])).map(function (q) { return q.id; }).indexOf('q-old'), -1);
 function seq(values) { var i = 0; return function () { return values[i++ % values.length]; }; }
 var drawn = G.selectQuestions(exit, questions, seq([0.99, 0, 0]));
 eq('random: draws count', drawn.length, 3);

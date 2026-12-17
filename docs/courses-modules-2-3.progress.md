@@ -53,9 +53,13 @@ attempts, as well. We aren't trying to make people fail."
       taken ten times. Driven in the render harness at 390 and 1280 px: order kept
       over a reload and in the review, an attempt from before the change, the tenth
       attempt and after it, a test with written answers
-- [ ] (b) new numbers in the 25 questions whose answers the lessons print
-- [ ] (c) one more question in Module 3, on its last main idea
-- [ ] (d) Modules 0 and 1 in American spelling, figures included
+- [x] (b) new numbers in the questions whose answers the lessons print: 26, because a
+      search part by part found one more. Each has a new id; the old one stays, `retired`
+      and in no test, so a test already begun or submitted still shows what was asked
+- [x] (c) one more question in Module 3, on its last main idea: a link between runners
+      does not say what happens when one runner changes. The pool is now 50
+- [x] (d) Modules 0 and 1 in American spelling, the one figure included; a missing
+      digit carried in a few printed sums
 - [ ] (e) checks: `npm test`, validator, every keyed number recomputed, the render
       harness over all four modules
 - [ ] (f) push, then import

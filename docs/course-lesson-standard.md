@@ -68,6 +68,9 @@ The owner's decisions of 17 Dec 2026, made for Modules 2 and 3:
 - Every lesson's main idea has a question.
 - No option, hint or solution points at an option by its place ("the second one",
   "none of the above"): the page shows the options in a new order on every attempt.
+- To change a question's numbers, options or key, give it a new id and retire the
+  old one (`docs/courses.md`, Tests), so attempts already taken still show what
+  was asked.
 
 ## Figures
 

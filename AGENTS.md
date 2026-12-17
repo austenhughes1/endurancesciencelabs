@@ -222,8 +222,8 @@ metric-table 42, coaching/garmin-connect 155.
 2026-12-15, rounding and signs in course tests: course-grade runs 135, course-validate 141.
 2026-12-16, gear testers: functions/gear-testers (after admin/users/add-user) runs 77;
 admin/testers/testers (after it) 39. Tester perks, same day: functions/gear-testers 86.
-2026-12-17, ten attempts and a new order of options in course tests: course-grade runs 156,
-course-validate 146.
+2026-12-17, ten attempts, a new order of options and retired questions in course tests:
+course-grade runs 157, course-validate 151, course-import 81.
 
 ## Conventions
 

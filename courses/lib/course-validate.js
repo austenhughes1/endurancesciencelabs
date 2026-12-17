@@ -351,7 +351,10 @@ function validateModule(c, mod, courseInfo) {
     oneOf(c, qf, at + '.type', q.type, QUESTION_TYPES);
     if (!isStr(q.lesson)) c.err(qf, at + '.lesson', 'missing');
     else if (!lessons[q.lesson]) c.err(qf, at + '.lesson', 'lesson "' + q.lesson + '" is not in module.json lessons[]');
-    if (!Array.isArray(q.tags) || !q.tags.length) c.err(qf, at + '.tags', 'must be a non-empty list of test ids');
+    optional(c, qf, q, at, 'retired', 'bool');
+    // Retired: in no test, and kept so that attempts already taken still show what was asked.
+    if (q.retired === true) { if (!Array.isArray(q.tags) || q.tags.length) c.err(qf, at + '.tags', 'a retired question is in no test, so its tags must be an empty list'); }
+    else if (!Array.isArray(q.tags) || !q.tags.length) c.err(qf, at + '.tags', 'must be a non-empty list of test ids (or the question is "retired": true)');
     else q.tags.forEach(function (tag, k) {
       if (!tests[tag]) c.err(qf, at + '.tags[' + k + ']', 'test "' + tag + '" is not in module.json tests[]');
     });

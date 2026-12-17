@@ -94,6 +94,16 @@ expect('lesson file not valid JSON neighbour', COURSE.map(function (f) { return 
 expect('question lesson unknown', qs(function (d) { d.questions[0].lesson = 'l99'; }), 'questions.json', 'questions[0].lesson', /"l99"/);
 expect('question tag unknown', qs(function (d) { d.questions[1].tags = ['skip', 'final']; }), 'questions.json', 'questions[1].tags[1]', /"final"/);
 expect('question with no tags', qs(function (d) { d.questions[1].tags = []; }), 'questions.json', 'questions[1].tags', /non-empty/);
+// Retired: in no test, kept for the attempts already taken.
+function retire(tags, retired) {
+  return function (d) { d.questions.push(Object.assign(JSON.parse(JSON.stringify(d.questions[0])), { id: 'q-old', tags: tags, retired: retired })); };
+}
+var old = run(qs(retire([], true)));
+eq('a retired question in no test passes, with no warning', [old.errors.length, old.warnings.length], [0, 0]);
+expect('a retired question still in a test', qs(retire(['exit'], true)), 'questions.json', 'questions[4].tags', /retired/);
+expect('retired is true or false', qs(retire([], 'yes')), 'questions.json', 'questions[4].retired', /true or false/);
+expect('a question that is not retired needs a test', qs(retire([], false)), 'questions.json', 'questions[4].tags', /non-empty/);
+expect('a retired question does not fill a draw', F.withJson(qs(retire([], true)), 'module-00/module.json', function (d) { d.tests[1].select.count = 4; }), 'module.json', 'tests[1].select.count', /only 3/);
 expect('lesson source unknown', mod(function (d) { d.lessons[1].sources.push('ghost1999'); }), 'module.json', 'lessons[1].sources[2]', /"ghost1999"/);
 expect('reading not in the source ledger', mod(function (d) { d.sources.splice(1, 1); d.lessons[1].sources = ['fake2001']; }), 'module.json', 'readings[1].id', /no entry in sources/);
 expect('reading sources unknown', mod(function (d) { d.readings[0].sources = ['ghost1999']; }), 'module.json', 'readings[0].sources[0]', /"ghost1999"/);
