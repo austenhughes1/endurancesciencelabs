@@ -38,4 +38,8 @@ Drafts to read: `courses-content/module-0[23]-lesson-NN-draft.md`. Figures:
 - [x] (h2) one fresh lay reader per module; each finding checked against its paper,
       then the lessons, questions and pass notes changed. All checks in (g) and (h)
       run again afterwards
-- [ ] (i) owner reads the drafts; then copied into the import folder and imported
+- [x] (h3) one core reading, until now only an abstract, read in full and used in three
+      Module 3 lessons (2026-12-17); (g), the lesson views and `npm test` run again
+- [x] (i) owner's OK, 2026-12-17: push the phone fix, copy both modules into the
+      import folder, import. Pushed with this file. The copy and the import are
+      recorded in `courses-content/EDITS-pending.md`
