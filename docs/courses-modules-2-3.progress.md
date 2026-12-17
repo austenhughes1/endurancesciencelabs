@@ -43,3 +43,17 @@ Drafts to read: `courses-content/module-0[23]-lesson-NN-draft.md`. Figures:
 - [x] (i) owner's OK, 2026-12-17: push the phone fix, copy both modules into the
       import folder, import. Pushed with this file. The copy and the import are
       recorded in `courses-content/EDITS-pending.md`
+
+## Next batch, 2026-12-17
+
+Owner: "Yes, do all four, push and import", then "Go ahead and make all tests 10
+attempts, as well. We aren't trying to make people fail."
+
+- [ ] (a) page: a test's options in a new order on every attempt; each test can be
+      taken ten times
+- [ ] (b) new numbers in the 25 questions whose answers the lessons print
+- [ ] (c) one more question in Module 3, on its last main idea
+- [ ] (d) Modules 0 and 1 in American spelling, figures included
+- [ ] (e) checks: `npm test`, validator, every keyed number recomputed, the render
+      harness over all four modules
+- [ ] (f) push, then import
