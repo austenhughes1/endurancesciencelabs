@@ -117,6 +117,10 @@ expect('pass rule unknown', mod(function (d) { d.tests[1].pass.rule = 'vibes'; }
 expect('mc correct out of range', qs(function (d) { d.questions[1].correct = 3; }), 'questions.json', 'questions[1].correct', /0 to 2, not 3/);
 expect('mc correct negative', qs(function (d) { d.questions[1].correct = -1; }), 'questions.json', 'questions[1].correct', /not -1/);
 expect('mc correct not a number', qs(function (d) { d.questions[1].correct = '1'; }), 'questions.json', 'questions[1].correct', /not "1"/);
+['None of the above', 'All of the above.', 'two of these options above', 'Any of the answers below'].forEach(function (text) {
+  expect('mc option that depends on its place: ' + text, qs(function (d) { d.questions[1].options[2] = text; }), 'questions.json', 'questions[1].options[2]', /new order/);
+});
+eq('mc: "above" on its own is allowed', run(qs(function (d) { d.questions[1].options[2] = 'The foot is above the knee, and most of the push is below it'; })).errors.length, 0);
 expect('mc with one option', qs(function (d) { d.questions[1].options = ['Only']; d.questions[1].correct = 0; }), 'questions.json', 'questions[1].options', /two options/);
 expect('numeric answer not finite', qs(function (d) { d.questions[0].parts[0].answer = '0.25'; }), 'questions.json', 'questions[0].parts[0].answer', /finite/);
 expect('numeric answer missing', qs(function (d) { delete d.questions[0].parts[1].answer; }), 'questions.json', 'questions[0].parts[1].answer', /missing/);

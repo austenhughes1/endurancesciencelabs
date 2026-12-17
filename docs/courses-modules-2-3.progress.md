@@ -49,8 +49,10 @@ Drafts to read: `courses-content/module-0[23]-lesson-NN-draft.md`. Figures:
 Owner: "Yes, do all four, push and import", then "Go ahead and make all tests 10
 attempts, as well. We aren't trying to make people fail."
 
-- [ ] (a) page: a test's options in a new order on every attempt; each test can be
-      taken ten times
+- [x] (a) page: a test's options in a new order on every attempt; each test can be
+      taken ten times. Driven in the render harness at 390 and 1280 px: order kept
+      over a reload and in the review, an attempt from before the change, the tenth
+      attempt and after it, a test with written answers
 - [ ] (b) new numbers in the 25 questions whose answers the lessons print
 - [ ] (c) one more question in Module 3, on its last main idea
 - [ ] (d) Modules 0 and 1 in American spelling, figures included

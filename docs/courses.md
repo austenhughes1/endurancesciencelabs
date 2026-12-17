@@ -206,14 +206,29 @@ with them.
   beside that box; elsewhere only the size is compared. The validator warns
   about a negative answer without it.
   `followUp` shows after submit as a self-check, not scored.
-- `mc`: right when the chosen index is `correct`.
+- `mc`: right when the chosen index is `correct`. The options show in a new
+  order on every attempt (the owner's decision, 17 Dec 2026), drawn with the
+  questions, kept in the draft and saved with the attempt as `optionOrder`
+  (`{ questionId: [option index, ...] }`), so the review shows what was on the
+  screen. `choice` and `correct` stay places in the question's own list. An
+  attempt without `optionOrder` (saved before that date) shows the file's order.
+  So no option, hint or solution may point at an option by its place; the
+  validator refuses "none of the above" and the like.
 - `derivation` and `short`: optional free text; after submit the solution and
   the rubric as checkboxes. Right when every rubric item is ticked.
 - Pass rules: `count` (score >= need) and `groups` (each group meets `need`,
   `"all"` or a number).
+- Every test can be taken ten times (the owner's decision, 17 Dec 2026;
+  `MAX_ATTEMPTS` in `course-grade.js`). An attempt counts once it is submitted,
+  marked or not; an unfinished draft does not. The module page, the test's start
+  page and the review say how many are used, and after the tenth the test no
+  longer opens while its past attempts still do. The page keeps this limit, not
+  the Firestore rules, so if courses open to others it moves to the server with
+  the marking (see the end of Papers).
 - Submitting saves the attempt: `{ courseId, moduleId, testId, testTitle,
-  contentVersion, startedAt, submittedAt, questionIds, responses, verdicts,
-  ticks, followUpTicks, status, score, total, passed, groups, markedAt }`.
+  contentVersion, startedAt, submittedAt, questionIds, optionOrder, responses,
+  verdicts, ticks, followUpTicks, status, score, total, passed, groups,
+  markedAt }`.
   With self-marked questions the status is `marking` (score and pass wait);
   "Record my marks" completes it. An unfinished marking shows on the module
   page as "Finish marking".

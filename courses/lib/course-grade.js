@@ -1,8 +1,9 @@
 // ════════════════════════════════════════════════════════════════
 // courses/lib/course-grade.js
 //
-// Course tests (docs/courses.md, "Tests"): which questions a test draws, how
-// each answer is marked, and whether the attempt passes. Pure; no DOM.
+// Course tests (docs/courses.md, "Tests"): which questions a test draws, the
+// order its options show in, how each answer is marked, whether the attempt
+// passes, and how many attempts are left. Pure; no DOM.
 // Browser: window.CourseGrade. Node: require('./course-grade.js').
 // Tested by courses/course-grade.test.js.
 //
@@ -125,19 +126,52 @@ function poolFor(test, questions) {
     .slice().sort(questionOrder);
 }
 
-// The questions for one attempt. fixed: the whole pool in file order. random:
-// `count` drawn without replacement, in the order drawn. rng() is in [0, 1).
-function selectQuestions(test, questions, rng) {
-  var pool = poolFor(test, questions);
-  if (!test.select || test.select.order !== 'random') return pool;
-  rng = rng || Math.random;
-  var count = Math.min(test.select.count || pool.length, pool.length);
-  var a = pool.slice();
+// `count` items of a list without replacement, in the order drawn. rng() is in [0, 1).
+function draw(list, count, rng) {
+  var a = list.slice();
   for (var i = 0; i < count; i++) {
     var j = i + Math.floor(rng() * (a.length - i));
     var t = a[i]; a[i] = a[j]; a[j] = t;
   }
   return a.slice(0, count);
+}
+
+// The questions for one attempt. fixed: the whole pool in file order. random:
+// `count` drawn without replacement, in the order drawn.
+function selectQuestions(test, questions, rng) {
+  var pool = poolFor(test, questions);
+  if (!test.select || test.select.order !== 'random') return pool;
+  return draw(pool, Math.min(test.select.count || pool.length, pool.length), rng || Math.random);
+}
+
+function fileOrder(q) { return (q.options || []).map(function (_, k) { return k; }); }
+
+// The order one attempt shows each multiple-choice question's options in:
+// { questionId: [option index, ...] }, drawn once and kept with the attempt. Answers stay
+// indexes into the question's own list, so marking never depends on it.
+function drawOptionOrder(questions, rng) {
+  var out = {};
+  (questions || []).forEach(function (q) {
+    if (q.type === 'mc') out[q.id] = draw(fileOrder(q), q.options.length, rng || Math.random);
+  });
+  return out;
+}
+
+// The order to show a question's options in: the one kept with its attempt, or the file's when
+// none was kept (an attempt from before options were shuffled) or it no longer fits the question.
+function optionOrder(q, kept) {
+  var file = fileOrder(q), order = kept && kept[q.id];
+  var fits = Array.isArray(order) && order.length === file.length && file.every(function (k) { return order.indexOf(k) !== -1; });
+  return fits ? order.slice() : file;
+}
+
+// Every test can be taken this many times. An attempt counts once it is submitted.
+var MAX_ATTEMPTS = 10;
+
+// attempts: the learner's saved attempts, [{ data: { moduleId, testId } }] -> { used, left } for one test.
+function attemptCount(attempts, moduleId, testId) {
+  var used = (attempts || []).filter(function (a) { return a.data.moduleId === moduleId && a.data.testId === testId; }).length;
+  return { used: used, left: Math.max(0, MAX_ATTEMPTS - used) };
 }
 
 // items: [{ question, verdict }] for one attempt -> { score, total, passed, pending, groups? }
@@ -171,7 +205,8 @@ function moduleStatusAfter(testId, passed, current) {
 }
 
 var api = { parseNumber: parseNumber, tolerance: tolerance, withinTolerance: withinTolerance, typedStep: typedStep, partRight: partRight, gradeQuestion: gradeQuestion,
-  poolFor: poolFor, hintFor: hintFor, selectQuestions: selectQuestions, evaluatePass: evaluatePass, moduleStatusAfter: moduleStatusAfter, SELF_MARKED: SELF_MARKED };
+  poolFor: poolFor, hintFor: hintFor, selectQuestions: selectQuestions, drawOptionOrder: drawOptionOrder, optionOrder: optionOrder,
+  attemptCount: attemptCount, evaluatePass: evaluatePass, moduleStatusAfter: moduleStatusAfter, SELF_MARKED: SELF_MARKED, MAX_ATTEMPTS: MAX_ATTEMPTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseGrade = api;
 })(this);

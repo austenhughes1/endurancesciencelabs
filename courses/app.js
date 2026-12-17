@@ -549,6 +549,11 @@ function attemptResult(a) {
   if (a.status === 'marking') return '<span class="esl-badge esl-badge--warn">Marking unfinished</span>';
   return a.passed ? '<span class="esl-badge esl-badge--good">Passed</span>' : '<span class="esl-badge esl-badge--bad">Not passed</span>';
 }
+// How many of a test's attempts are used, in words: on its card and under a finished attempt.
+function attemptsText(count) {
+  if (!count.left) return 'All ' + CourseGrade.MAX_ATTEMPTS + ' attempts used';
+  return count.used ? count.used + ' of ' + CourseGrade.MAX_ATTEMPTS + ' attempts used' : 'Up to ' + CourseGrade.MAX_ATTEMPTS + ' attempts';
+}
 function testsSection(cid, mod) {
   var tests = mod.tests || [];
   if (!tests.length) return '';
@@ -557,11 +562,11 @@ function testsSection(cid, mod) {
   tests.forEach(function (t) { titles[t.id] = t.title; });
   var body = '<div class="crs-tests">' + tests.map(function (t) {
     var mine = attempts.filter(function (a) { return a.data.testId === t.id; });
-    var best = mine.some(function (a) { return a.data.passed; });
+    var best = mine.some(function (a) { return a.data.passed; }), count = CourseGrade.attemptCount(attempts, mod.id, t.id);
     return '<div class="esl-card crs-test-card"><h3 class="esl-h3 crs-card-title">' + esc(t.title) + (t.closedBook ? ' <span class="esl-badge">Closed book</span>' : '') + (best ? ' <span class="esl-badge esl-badge--good">Passed</span>' : '') + '</h3>' +
       '<div class="esl-small crs-prose">' + md(t.intro) + '</div><p class="esl-small"><span class="crs-label">Pass</span> ' + esc(t.passText) + '</p>' +
-      '<a class="esl-btn esl-btn--sm" href="' + href(cid, mod.id, 'test', t.id) + '">' + (mine.length ? 'Take it again' : 'Start') + '</a>' +
-      (mine.length ? ' <span class="esl-small">' + plural(mine.length, 'attempt') + '</span>' : '') + '</div>';
+      (count.left ? '<a class="esl-btn esl-btn--sm" href="' + href(cid, mod.id, 'test', t.id) + '">' + (count.used ? 'Take it again' : 'Start') + '</a> ' : '') +
+      '<span class="esl-small">' + attemptsText(count) + '</span></div>';
   }).join('') + '</div>';
   if (attempts.length) {
     body += '<div class="esl-table-wrap crs-attempts"><table class="esl-table"><thead><tr><th scope="col">Submitted</th><th scope="col">Test</th><th scope="col" class="num">Score</th><th scope="col">Result</th><th scope="col"><span class="esl-sr-only">Open</span></th></tr></thead><tbody>' +
@@ -572,7 +577,7 @@ function testsSection(cid, mod) {
           '<td><a class="esl-link" href="' + href(cid, mod.id, 'attempt', a.id) + '">' + (d.status === 'marking' ? 'Finish marking' : 'Review') + '</a></td></tr>';
       }).join('') + '</tbody></table></div>';
   }
-  return section('crs-tests-t', 'Tests', 'Each module ends with a test you can fail. Solutions show only after you submit.', body);
+  return section('crs-tests-t', 'Tests', 'You can take each test up to ' + CourseGrade.MAX_ATTEMPTS + ' times. Solutions show only after you submit.', body);
 }
 
 function wireModule(el, cid, mod) {
@@ -1178,8 +1183,10 @@ function viewTest(p, token) {
     if (!g) return;
     var mod = g.mod, test = findTest(mod, tid);
     if (!test) return paint(token, back(href(cid, mid), 'Module ' + mod.number) + '<h1 class="esl-h1">Test not found</h1>');
-    return loadQuestions(cid, mid).then(function (questions) {
+    // Attempts are read afresh, so one submitted on another device counts here too.
+    return Promise.all([loadQuestions(cid, mid), loadAttempts(cid, true)]).then(function (r) {
       if (token !== C.token) return;
+      var questions = r[0], count = CourseGrade.attemptCount(r[1], mid, tid);
       setTitle(test.title);
       var key = draftKey(cid, mid, tid), draft = readDraft(key);
       var byId = {};
@@ -1196,6 +1203,11 @@ function viewTest(p, token) {
           (hintLine ? ' ' + hintLine : '') + '</div>' : (hintLine ? '<p class="esl-small">' + hintLine + '</p>' : '')) +
         '<div class="crs-prose">' + md(test.intro) + '</div>' +
         '<p class="esl-small">' + plural(size, 'question') + (test.select.order === 'random' ? ', drawn at random from ' + CourseGrade.poolFor(test, questions).length : '') + '. <span class="crs-label">Pass</span> ' + esc(test.passText) + '</p>';
+      if (!count.left) {
+        return paint(token, head + '<div class="esl-callout" role="note"><p class="esl-callout-title">' + attemptsText(count) + '</p>Your past attempts and their solutions are on the module page.</div>' +
+          '<p class="crs-actions"><a class="esl-btn esl-btn--outline" href="' + href(cid, mid) + '">Back to the module</a></p>');
+      }
+      intro += '<p class="esl-small">' + (count.used ? 'You have used ' + count.used + ' of ' + CourseGrade.MAX_ATTEMPTS + ' attempts.' : 'You can take this test up to ' + CourseGrade.MAX_ATTEMPTS + ' times.') + ' An attempt counts once you submit it.</p>';
       if (draft) {
         return paint(token, head + intro + '<div class="esl-callout" role="note"><p class="esl-callout-title">You have an unfinished attempt</p>Started ' + esc(fmtDate(draft.startedAt)) + '.</div>' +
           '<p class="crs-actions"><button class="esl-btn" type="button" id="crs-continue">Continue it</button> <button class="esl-btn esl-btn--outline" type="button" id="crs-restart">Start over</button></p>', function () {
@@ -1205,7 +1217,7 @@ function viewTest(p, token) {
       }
       function begin() {
         var chosen = CourseGrade.selectQuestions(test, questions);
-        var d = { qids: chosen.map(function (q) { return q.id; }), responses: {}, startedAt: Date.now(), contentVersion: mod.contentVersion };
+        var d = { qids: chosen.map(function (q) { return q.id; }), optionOrder: CourseGrade.drawOptionOrder(chosen), responses: {}, startedAt: Date.now(), contentVersion: mod.contentVersion };
         writeDraft(key, d);
         takeTest(cid, mod, test, byId, d, key, head);
       }
@@ -1216,7 +1228,8 @@ function viewTest(p, token) {
   });
 }
 
-function questionInputHtml(q, i, resp) {
+// order: the attempt's optionOrder. data-choice is the option's place in the question's own list, whatever the order.
+function questionInputHtml(q, i, resp, order) {
   resp = resp || {};
   var base = 'crs-q' + i;
   if (q.type === 'numeric') {
@@ -1229,8 +1242,8 @@ function questionInputHtml(q, i, resp) {
     }).join('') + '</div><p class="esl-small crs-hint">Numbers only, for example 1498, 1,498 or 0.36. Two significant figures are enough (0.0274 can be 0.027, and 1,498 can be 1,500). Round only your final answer.</p>';
   }
   if (q.type === 'mc') {
-    return '<fieldset class="crs-options"><legend class="esl-sr-only">Choose one</legend>' + (q.options || []).map(function (opt, k) {
-      return '<label class="crs-option"><input type="radio" name="' + base + '" data-q="' + esc(q.id) + '" data-choice="' + k + '"' + (resp.choice === k ? ' checked' : '') + '><span>' + md(opt, true) + '</span></label>';
+    return '<fieldset class="crs-options"><legend class="esl-sr-only">Choose one</legend>' + CourseGrade.optionOrder(q, order).map(function (k) {
+      return '<label class="crs-option"><input type="radio" name="' + base + '" data-q="' + esc(q.id) + '" data-choice="' + k + '"' + (resp.choice === k ? ' checked' : '') + '><span>' + md(q.options[k], true) + '</span></label>';
     }).join('') + '</fieldset>';
   }
   return '<label class="esl-label" for="' + base + '-t">Your answer <span class="esl-small">(optional to write; you mark it against the rubric after submitting)</span></label>' +
@@ -1254,7 +1267,7 @@ function takeTest(cid, mod, test, byId, draft, key, head) {
   var html = head + (test.closedBook ? '<p class="esl-small crs-closed">Closed book. Solutions appear after you submit.</p>' : '') +
     '<form id="crs-test-form" novalidate><ol class="crs-questions">' + qs.map(function (q, i) {
       return '<li class="esl-card crs-question" id="crs-qq-' + i + '"><h2 class="esl-h3 crs-qnum">Question ' + (i + 1) + ' of ' + qs.length + (q.group ? ' <span class="esl-badge">Part ' + esc(q.group) + '</span>' : '') + '</h2>' +
-        '<div class="crs-prose">' + md(q.prompt) + '</div>' + hintHtml(test, q) + questionInputHtml(q, i, draft.responses[q.id]) + '</li>';
+        '<div class="crs-prose">' + md(q.prompt) + '</div>' + hintHtml(test, q) + questionInputHtml(q, i, draft.responses[q.id], draft.optionOrder) + '</li>';
     }).join('') + '</ol><p class="crs-actions"><button class="esl-btn" type="submit" id="crs-submit">Submit answers</button> <span class="esl-small" id="crs-draft-st" aria-live="polite">Your answers are kept on this device until you submit.</span></p></form>';
   var token = ++C.token;
   paint(token, html, function () {
@@ -1307,7 +1320,7 @@ function submitAttempt(cid, mod, test, qs, draft) {
     courseId: cid, moduleId: mod.id, testId: test.id, testTitle: test.title, contentVersion: mod.contentVersion,
     startedAt: esLabs.firebase.firestore.Timestamp.fromMillis(draft.startedAt || Date.now()),
     submittedAt: FV().serverTimestamp(),
-    questionIds: draft.qids.slice(), responses: responses, verdicts: s.verdicts, ticks: {}, followUpTicks: {},
+    questionIds: draft.qids.slice(), optionOrder: draft.optionOrder || {}, responses: responses, verdicts: s.verdicts, ticks: {}, followUpTicks: {},
     status: selfMarked ? 'marking' : 'complete',
     score: selfMarked ? null : s.result.score, total: qs.length, passed: selfMarked ? null : s.result.passed, groups: s.result.groups
   };
@@ -1349,7 +1362,7 @@ function verdictBadge(v) {
 // ── attempt review and self-marking ───────────────────────────────
 function viewAttempt(p, token) {
   var cid = p[0], mid = p[1], aid = p[3];
-  return Promise.all([loadCourse(cid), userRef().collection('courseAttempts').doc(aid).get()]).then(function (r) {
+  return Promise.all([loadCourse(cid), userRef().collection('courseAttempts').doc(aid).get(), loadAttempts(cid)]).then(function (r) {
     var g = moduleGuard(cid, mid, token);
     if (!g) return;
     var snap = r[1];
@@ -1391,6 +1404,7 @@ function renderAttempt(token, cid, mod, aid, attempt, questions) {
     summary = resultHtml(test, attempt);
   }
   var changed = attempt.contentVersion && attempt.contentVersion !== mod.contentVersion;
+  var count = CourseGrade.attemptCount(C.attempts[cid], mod.id, test.id);
   var html = back(href(cid, mod.id), 'Module ' + mod.number + ': ' + mod.title) +
     '<header class="esl-page-head"><span class="esl-eyebrow">&#9673; Module ' + esc(mod.number) + ' · ' + (marking ? 'Marking' : 'Review') + '</span><h1 class="esl-h1">' + esc(test.title) + '</h1>' +
     '<p class="esl-sub">Started ' + esc(fmtDate(attempt.startedAt)) + ' · submitted ' + esc(fmtDate(attempt.submittedAt)) + (changed ? ' · taken on content ' + esc(attempt.contentVersion) + ' (now ' + esc(mod.contentVersion) + ')' : '') + '</p></header>' +
@@ -1400,7 +1414,8 @@ function renderAttempt(token, cid, mod, aid, attempt, questions) {
       return reviewQuestionHtml(q, i, qs.length, attempt, ticks[qid], follow[qid], marking, mod.numericDefaults);
     }).join('') + '</ol>' +
     (marking ? '<p class="crs-actions"><button type="button" class="esl-btn" id="crs-record">Record my marks</button></p>' : '') +
-    '<p class="crs-actions"><a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mod.id) + '">Back to the module</a> <a class="esl-btn esl-btn--ghost esl-btn--sm" href="' + href(cid, mod.id, 'test', test.id) + '">Take the test again</a></p>';
+    '<p class="crs-actions"><a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mod.id) + '">Back to the module</a> ' +
+    (count.left ? '<a class="esl-btn esl-btn--ghost esl-btn--sm" href="' + href(cid, mod.id, 'test', test.id) + '">Take the test again</a> ' : '') + '<span class="esl-small">' + attemptsText(count) + '</span></p>';
 
   paint(token, html, function (el) {
     el.addEventListener('change', function (e) {
@@ -1427,7 +1442,7 @@ function renderAttempt(token, cid, mod, aid, attempt, questions) {
       rec.disabled = true; rec.textContent = 'Recording…';
       userRef().collection('courseAttempts').doc(aid).update(patch).then(function () {
         Object.assign(attempt, patch, { markedAt: esLabs.firebase.firestore.Timestamp.now() });
-        C.attempts[cid] = null;
+        (C.attempts[cid] || []).forEach(function (a) { if (a.id === aid) a.data = attempt; });
         return patch.passed ? applyModuleStatus(cid, mod.id, test.id, aid) : null;
       }).then(function () {
         renderAttempt(++C.token, cid, mod, aid, attempt, questions);
@@ -1465,9 +1480,9 @@ function reviewQuestionHtml(q, i, n, attempt, ticks, follow, marking, defaults) 
       }).join('') + '</tbody></table></div><p class="esl-small">An answer correctly rounded to two significant figures also counts as right' +
       ((q.parts || []).some(function (pt) { return pt.signed === true; }) ? '.' : ', and the sign is not marked.') + '</p>';
   } else if (q.type === 'mc') {
-    html += '<ul class="crs-options crs-options--review">' + (q.options || []).map(function (opt, k) {
+    html += '<ul class="crs-options crs-options--review">' + CourseGrade.optionOrder(q, attempt.optionOrder).map(function (k) {
       var chosen = resp.choice === k, correct = q.correct === k;
-      return '<li class="crs-option' + (correct ? ' is-correct' : '') + (chosen && !correct ? ' is-wrong' : '') + '"><span>' + md(opt, true) + '</span>' +
+      return '<li class="crs-option' + (correct ? ' is-correct' : '') + (chosen && !correct ? ' is-wrong' : '') + '"><span>' + md(q.options[k], true) + '</span>' +
         (chosen ? ' <span class="esl-badge">Your choice</span>' : '') + (correct ? ' <span class="esl-badge esl-badge--good">Correct</span>' : '') + '</li>';
     }).join('') + '</ul>' + (typeof resp.choice !== 'number' ? '<p class="esl-small">No option chosen.</p>' : '');
   } else {

@@ -2,7 +2,8 @@
 // courses/course-grade.test.js
 //
 // Course tests (courses/lib/course-grade.js): number entry, tolerance,
-// marking each question type, question selection and the two pass rules.
+// marking each question type, question selection, the order options show in,
+// how many attempts are left and the two pass rules.
 // Questions come from the made-up fixture course.
 //   node courses/course-grade.test.js
 // ════════════════════════════════════════════════════════════════
@@ -120,6 +121,37 @@ for (var run = 0; run < 200; run++) {
 eq('random: without replacement, 200 attempts', true, true);
 eq('random: every question can be drawn', Object.keys(seenAll).length, 10);
 eq('random: count above the pool is capped', G.selectQuestions({ select: { tag: 'exit', count: 99, order: 'random' } }, questions).length, 3);
+
+// ── The order options show in ──
+var four = { id: 'q-four', type: 'mc', options: ['a', 'b', 'c', 'd'], correct: 2 };
+eq('options: drawn for multiple choice only', Object.keys(G.drawOptionOrder(questions)), ['q-mc']);
+eq('options: the order drawn', G.drawOptionOrder([four], seq([0.99, 0, 0.5, 0])), { 'q-four': [3, 1, 0, 2] });
+eq('options: the question itself is untouched', four.options, ['a', 'b', 'c', 'd']);
+var placed = {}, broken = 0;
+for (var t = 0; t < 400; t++) {
+  var o = G.drawOptionOrder([four])['q-four'];
+  if (o.slice().sort().join() !== '0,1,2,3') broken++;
+  placed[o.indexOf(four.correct)] = (placed[o.indexOf(four.correct)] || 0) + 1;
+}
+eq('options: every order holds each option once', broken, 0);
+eq('options: the right answer turns up in all four places', Object.keys(placed).sort(), ['0', '1', '2', '3']);
+eq('options: no place holds it more than half the time', Object.keys(placed).every(function (k) { return placed[k] < 200; }), true);
+eq('options: the order kept with the attempt is the one shown', G.optionOrder(four, { 'q-four': [2, 0, 3, 1] }), [2, 0, 3, 1]);
+eq('options: file order without a kept one', [G.optionOrder(four, undefined), G.optionOrder(four, null), G.optionOrder(four, {})], [[0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3]]);
+[['too short', [1, 0]], ['too long', [0, 1, 2, 3, 4]], ['an option twice', [0, 0, 1, 2]], ['an option the question does not have', [0, 1, 2, 4]], ['text', '0123'], ['text in a list', ['0', '1', '2', '3']]].forEach(function (c) {
+  eq('options: file order when the kept one is ' + c[0], G.optionOrder(four, { 'q-four': c[1] }), [0, 1, 2, 3]);
+});
+eq('options: marking goes by the option, not its place', G.optionOrder(four, { 'q-four': [2, 0, 3, 1] }).map(function (k) { return G.gradeQuestion(four, { choice: k }).right; }), [true, false, false, false]);
+
+// ── Attempts left ──
+function att(mid, tid, status) { return { id: 'x', data: { moduleId: mid, testId: tid, status: status || 'complete' } }; }
+function many(n, mid, tid) { var out = []; while (out.length < n) out.push(att(mid, tid)); return out; }
+eq('attempts: ten for every test', G.MAX_ATTEMPTS, 10);
+eq('attempts: none used yet', [G.attemptCount([], 'module-00', 'exit'), G.attemptCount(null, 'module-00', 'exit')], [{ used: 0, left: 10 }, { used: 0, left: 10 }]);
+eq('attempts: counted per module and per test', G.attemptCount([att('module-00', 'exit'), att('module-00', 'skip'), att('module-01', 'exit'), att('module-00', 'exit')], 'module-00', 'exit'), { used: 2, left: 8 });
+eq('attempts: one still being marked counts', G.attemptCount([att('module-00', 'exit', 'marking')], 'module-00', 'exit'), { used: 1, left: 9 });
+eq('attempts: the tenth is the last', [G.attemptCount(many(9, 'm', 'exit'), 'm', 'exit').left, G.attemptCount(many(10, 'm', 'exit'), 'm', 'exit').left], [1, 0]);
+eq('attempts: never below zero left', G.attemptCount(many(12, 'm', 'exit'), 'm', 'exit'), { used: 12, left: 0 });
 
 // ── Pass rules ──
 function items(list) { return list.map(function (x) { return { question: byId[x[0]], verdict: { right: x[1], pending: !!x[2] } }; }); }

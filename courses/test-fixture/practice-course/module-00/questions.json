@@ -13,7 +13,7 @@
       "followUp": { "prompt": "Pretend follow-up.", "rubric": ["Said something pretend"] } },
     { "id": "q-mc", "tags": ["skip", "exit"], "group": "A", "type": "mc", "lesson": "l01", "hint": "Pretend hint: it is the right one.",
       "prompt": "Which pretend option is right?", "options": ["Wrong one", "Right one", "Also wrong"], "correct": 1,
-      "solution": "The second." },
+      "solution": "The right one." },
     { "id": "q-der", "tags": ["skip"], "group": "B", "type": "derivation", "lesson": "l02",
       "prompt": "Pretend to derive $F = ma$.", "solution": "$$F = \\frac{d(mv)}{dt}$$",
       "rubric": ["Wrote a pretend equation", "Named a pretend assumption"] },

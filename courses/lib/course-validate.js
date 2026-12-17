@@ -26,6 +26,7 @@ var CF = typeof module !== 'undefined' && module.exports ? require('./course-for
 var SCHEMA = 1;
 var MODULE_STATUS = ['planned', 'draft', 'ready'];
 var QUESTION_TYPES = ['numeric', 'mc', 'derivation', 'short'];
+var BY_PLACE = /\bof the(?:se)? (?:(?:options|answers|choices) )?(?:above|below)\b/i; // "none of the above"
 var READING_ROLES = ['core', 'extension'];
 var READING_ACCESS = ['free', 'paywalled'];
 var MEDIA_KINDS = ['lecture', 'podcast', 'book'];
@@ -375,7 +376,12 @@ function validateModule(c, mod, courseInfo) {
       }
     } else if (q.type === 'mc') {
       if (!Array.isArray(q.options) || q.options.length < 2) c.err(qf, at + '.options', 'a multiple-choice question needs at least two options');
-      else stringList(c, qf, at + '.options', q.options, true);
+      else {
+        stringList(c, qf, at + '.options', q.options, true);
+        q.options.forEach(function (o, k) {
+          if (BY_PLACE.test(o)) c.err(qf, at + '.options[' + k + ']', 'points at the other options by their place, but the page shows options in a new order on every attempt');
+        });
+      }
       var nOpt = Array.isArray(q.options) ? q.options.length : 0;
       if (!(isInt(q.correct) && q.correct >= 0 && q.correct < nOpt)) c.err(qf, at + '.correct', 'must be an option index from 0 to ' + (nOpt - 1) + ', not ' + JSON.stringify(q.correct));
     } else if (q.type === 'derivation' || q.type === 'short') {

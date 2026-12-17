@@ -41,6 +41,9 @@ simple explanation around it.
    and assumptions stay, each explained in plain words where it appears. If
    something technical really should go, list it for the owner with the reason.
 
+10. **Spell in American English**, figures included. Quotes, titles and names keep
+   their own spelling.
+
 Length follows from this. Adding context is fine; padding is not. A lesson that
 already does these things is left alone, and the headings need not match lesson 8's.
 
@@ -55,6 +58,16 @@ already does these things is left alone, and the headings need not match lesson 
 - A rewrite may not quietly change a number, an answer or a claim. List each one
   that changes, and update the test questions, hints and solutions that used the
   old example. Bump the module's `contentVersion` only if test content changed.
+
+## Test questions
+
+The owner's decisions of 17 Dec 2026, made for Modules 2 and 3:
+
+- The lessons do not print the answer to a question. Give the question its own
+  numbers: another row of the same paper, or a made-up runner, said to be made up.
+- Every lesson's main idea has a question.
+- No option, hint or solution points at an option by its place ("the second one",
+  "none of the above"): the page shows the options in a new order on every attempt.
 
 ## Figures
 
@@ -74,7 +87,7 @@ already does these things is left alone, and the headings need not match lesson 
 
 1. Read the whole module first: its lessons, `module.json`, and the questions tied
    to each lesson.
-2. Judge each lesson against the nine points. Give the owner one table: lesson,
+2. Judge each lesson against the ten points. Give the owner one table: lesson,
    verdict (leave, touch up, rewrite) and the main reason. Most good lessons need
    little.
 3. Draft the changes outside the import folder
