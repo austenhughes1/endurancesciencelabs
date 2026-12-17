@@ -69,4 +69,6 @@ attempts, as well. We aren't trying to make people fail."
       whole pool of Modules 2 and 3 taken and marked, the ten attempts and the order
       of options (36 checks at 390 and at 1280 px), and a test begun or submitted
       before the change (14 checks)
-- [ ] (f) push, then import
+- [x] (f) push, then import: 71f040a pushed and live; imported the same day once the
+      site served it: 82 writes, 0 deletes, a second plan 0 ops, signed-out reads still
+      refused. Recorded in `courses-content/EDITS-pending.md`, item 30
