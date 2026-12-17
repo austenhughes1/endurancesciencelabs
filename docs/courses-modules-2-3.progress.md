@@ -60,6 +60,13 @@ attempts, as well. We aren't trying to make people fail."
       does not say what happens when one runner changes. The pool is now 50
 - [x] (d) Modules 0 and 1 in American spelling, the one figure included; a missing
       digit carried in a few printed sums
-- [ ] (e) checks: `npm test`, validator, every keyed number recomputed, the render
-      harness over all four modules
+- [x] (e) checks: `npm test`, validator, every keyed number recomputed, the render
+      harness over all four modules. A reader who had not seen the key solved the 27
+      new questions and got every answer right; its points on wording were checked
+      against the lessons and papers, and 14 were taken. Then everything ran again:
+      `npm test` exits 0, the validator gives 0 errors and 0 warnings, 171 keyed
+      numbers recomputed, 148 lesson views, the module pages and equation sheet, the
+      whole pool of Modules 2 and 3 taken and marked, the ten attempts and the order
+      of options (36 checks at 390 and at 1280 px), and a test begun or submitted
+      before the change (14 checks)
 - [ ] (f) push, then import
