@@ -54,6 +54,9 @@ already does these things is left alone, and the headings need not match lesson 
   `module.json` as a reading and as a source.
 - Figures in tables and text are checked against the page image, not only the
   extracted text. Anything the course worked out itself is marked as worked out.
+  Say what it came from, not who it was made for: "estimated from air resistance
+  equations", "worked out from Table 2", "read off Fig. 6", "our simulation".
+  Never "for this course" or "this course's" (owner, 17 Dec 2026).
 - Prefer a paper that is free to read when two would serve equally well.
 - A rewrite may not quietly change a number, an answer or a claim. List each one
   that changes, and update the test questions, hints and solutions that used the
@@ -79,6 +82,9 @@ The owner's decisions of 17 Dec 2026, made for Modules 2 and 3:
 - **From a paywalled paper:** do not copy it. Point to the page in the stored
   paper (`#/{course}/{module}/paper/{reading}`), or draw our own.
 - **Our own drawing:** labelled as an illustration. Never made to look like data.
+  The caption says what the figure is or where its numbers come from, for example
+  "Half-sine model at 180 steps per minute with 240 ms of contact." or "From Munro
+  et al. 1987, Tables 2 and 3.", not "Drawn for this course from ...".
 - Crop to what the text talks about, so its labels read on a phone.
 - Embed it in the lesson on one line:
   `<img width="320" alt="..." src="data:image/png;base64,...">`. The page has no
