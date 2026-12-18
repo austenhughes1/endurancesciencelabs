@@ -20,7 +20,7 @@ Branch `feat/force-curve-check`. Design: docs/courses.md, "Force curve check".
    7.5%, about 92 and 9%.
 2. [x] The widget view (courses/force-curve.js), CSS (courses.css, chart colours
    checked with the dataviz validator on both themes' panels), registry, script tags.
-3. [ ] Docs: docs/courses.md, AGENTS.md (layout, suite, baseline).
+3. [x] Docs: docs/courses.md "Force curve check", AGENTS.md (layout, suite, baseline).
 4. [x] Browser check in the render harness (390 and 1280 px, light and dark), real
    lesson 10 from a patch of the local content: the figure's curve every 4 ms and a
    made-up forward-and-back curve pasted, answers typed (five right, two slips),

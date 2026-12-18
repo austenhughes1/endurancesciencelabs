@@ -259,7 +259,7 @@ from the module's build). Known: `stride-calculator` (arithmetic in
 give step time, flight time, duty factor, half-sine peak force in body weights
 (and newtons with mass) and mean force over contact; contact time at or above
 step time shows "No flight phase: the half-sine model does not apply." Also
-`metric-table` (below). Any other id shows "not available yet".
+`metric-table` and `force-curve-check` (below). Any other id shows "not available yet".
 
 ### Metric table
 
@@ -313,6 +313,73 @@ is the view, `courses/lib/metric-table.js` the arithmetic.
   count, off, rows, devices, garmin, runs, savedAt }`. Any change saves after a moment;
   opening the lesson saves nothing. `runs` keeps each run's values, so the table
   a later module uses does not move when runs are synced or deleted.
+
+### Force curve check
+
+The owner's request (17 Dec 2026): Module 2 lesson 10's calculations in the
+page. The owner chose check mode first: the learner does the sums in their own
+spreadsheet and the page checks them, then the page's own numbers can be
+opened. `courses/force-curve.js` is the view, `courses/lib/force-curve.js` the
+arithmetic (suite `courses/force-curve.test.js`). Named by lesson l10 and the
+module's build.
+
+- **Part 1 input.** Two paste boxes, vertical and forward-and-back, each time
+  then force, one point per line (a tab or semicolon between cells, where a
+  comma is a decimal point; otherwise commas or spaces). Each curve keeps its
+  own times, since a digitizer never gives both the same ones; three columns in
+  the first box also work. A line that isn't all numbers is left out and
+  counted. Points out of time order are sorted, and the page says so. At most
+  2,000 rows. Settings: time in ms or s, force in body weights or newtons, body
+  mass (required), step time in ms (optional), and "Braking is drawn upward on
+  this curve" (flips the forward-and-back sign).
+- **The sums** are the lesson's own: the trapezoid rule as a running total, on
+  (force - weight) / mass for vertical speed and on the speed for height. g is
+  9.81. Contact time is the first point to the last. Starting speed: simple,
+  -change / 2; exact, -(h0 + change x tf - g tf^2 / 2) / T_step, with h0 the
+  height from a standing start and tf = T_step - contact (needs the step time;
+  a step time shorter than the contact falls back to simple and says so).
+  Braking and push-off split a slice at the straight-line zero crossing; giving
+  each slice whole to its sign (a SUMIF on the slices) also counts as right.
+- **The two checks.** Rule 1, vertical impulse against body weight x step time:
+  agree within 3%, also put as change against g x tf. Rule 2, push-off minus
+  braking within 0.03 m/s (lesson 2's air resistance at 4.5 m/s), rounded to
+  0.01 first.
+- **Answers.** Seven boxes: change in vertical speed, starting speed (with the
+  choice, simple or exact), how far the body sank (cm), vertical impulse (N·s),
+  braking, push-off, push-off minus braking. "Check my answers" marks each: a
+  match is within 2% (or 0.005 m/s, 0.05 cm, 0.5 N·s); signs count only for the
+  starting speed and the difference; sizes ignore them. A miss names the slip
+  when it is one: body weight left in, the other starting speed, the wrong sign,
+  meters, body-weight-seconds, N·s, the impulse of force minus weight, times in
+  ms or s; otherwise about how far off. Any change after checking clears the
+  marks until the next check.
+- **The page's numbers** (behind "Show the page's numbers", which is open to
+  anyone who has pasted points): a summary beside the learner's answers, both
+  checks, the first slice worked out step by step, four charts (force minus
+  weight, vertical speed, height, forward-and-back) with a crosshair that reads
+  every chart at one time (pointer or arrow keys), every column, and a CSV of
+  each curve's columns.
+- **Warnings** from the curve's own numbers: times that look like the other
+  unit, a contact outside 80 to 500 ms, a vertical peak that looks like the
+  other force unit, more than 1 m/s of braking or push-off, and a
+  forward-and-back curve that starts positive and ends negative (the box).
+- **Part 2.** A card per study (Heiderscheit et al. 2011, Lieberman et al.
+  2015): rows of step rate and braking, a least-squares line (through both
+  points when there are two), and where the line comes to the cut (10% to
+  start) below its own value at the starting rate. Three columns give a choice
+  of rate column ("Asked for" or "Measured"), each with its own starting rate
+  and answers. Answers: the rate (within 0.5%) and how much quicker (within
+  0.3 points or 2%). Named slips: the other rate column's answer, 10% below the
+  table's own value at the starting rate, and the change in rate given as a
+  percentage. The card opens to the line, the steps and a chart.
+- **Chart colours**: the accent and coral hues at steps that pass the dataviz
+  palette validator on each theme's panel (dark #02b49d / #f36027, light
+  #088776 / #ce4606); gray is the theme's muted text colour.
+- **Saved** in `courseState.builds["module-02/l10"]`: `{ widget, vert, fore,
+  time, force, mass, step, flip, start, ans, checked, shown, fits: { a, b },
+  savedAt }`, everything as typed; each fit is `{ rows, cut, col, by, checked,
+  shown }`, where `by` maps a rate column ("0" or "1") to `{ ref, rate, pct }`.
+  Any change saves after a moment; opening the lesson saves nothing.
 
 ## Equation sheet
 

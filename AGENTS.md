@@ -44,12 +44,14 @@ admin/testers/      Gear testers (admin only): the list of signups, and at #sign
                     (+ testers.test.js; docs/gear-testers.md)
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
                     metric-table.js (a lesson's table filled from the runner's synced
-                    runs; docs/courses.md, "Metric table"), garmin-link.js (its
+                    runs; docs/courses.md, "Metric table"), force-curve.js (Module 2
+                    lesson 10: the learner's force-curve sums checked, then the page's
+                    own; docs/courses.md, "Force curve check"), garmin-link.js (its
                     Connect Garmin Connect card; the coaching page finishes the link
                     and returns to the lesson; + .test.js),
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
-                    model, course-formula: the equation sheet's expression reader and
+                    model, force-curve, course-formula: the equation sheet's expression reader and
                     its conversions from a runner's metrics;
                     pure, + .test.js beside it), test-fixture/ (a made-up
                     course). The equation sheet (#/{course}/equations) is each
@@ -129,7 +131,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty-five suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty-six suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -180,6 +182,7 @@ node courses/course-import.test.js
 node courses/course-formula.test.js
 node courses/metric-table.test.js
 node courses/garmin-link.test.js
+node courses/force-curve.test.js
 node admin/overlay/overlay-lib.test.js
 ```
 
@@ -224,6 +227,7 @@ metric-table 42, coaching/garmin-connect 155.
 admin/testers/testers (after it) 39. Tester perks, same day: functions/gear-testers 86.
 2026-12-17, ten attempts, a new order of options and retired questions in course tests:
 course-grade runs 157, course-validate 151, course-import 81.
+2026-12-17, lesson 10's force curve check: courses/force-curve (after garmin-link) runs 107.
 
 ## Conventions
 
