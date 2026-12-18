@@ -53,8 +53,9 @@ column across, up to three up, each in its own panel on one x axis. Answers
 can be typed or point at a cell (=G48). Part 2's cards keep their row boxes
 and can put their rows in the sheet's Step rate tab.
 
-1. [ ] Engine: courses/lib/sheet.js (parse, compute in dependency order, shift,
-   fill, paste, display) + courses/sheet.test.js, in npm test.
+1. [x] Engine: courses/lib/sheet.js (parse, compute in dependency order, shift,
+   fill, paste, display) + courses/sheet.test.js (160 checks, incl. lesson 10's
+   columns built by fill in the sheet = the tool's numbers to 1e-12), in npm test.
 2. [ ] Sheet view: courses/sheet.js (grid, editing, point mode, fill handle,
    copy/paste, undo, graph) + CSS.
 3. [ ] Lesson 10 tool on the sheet: points from the sheet's columns, answers from
