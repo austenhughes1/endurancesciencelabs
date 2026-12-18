@@ -18,9 +18,14 @@ Branch `feat/force-curve-check`. Design: docs/courses.md, "Force curve check".
    3.25 rounded up). Part 2: Heiderscheit +4.80%; Lieberman 90.87 spm, 7.54%
    (measured), 92.46, 8.78% (asked for); the lesson says +4.8%, about 91 and
    7.5%, about 92 and 9%.
-2. [ ] The widget view (courses/force-curve.js), CSS, registry, script tags.
+2. [x] The widget view (courses/force-curve.js), CSS (courses.css, chart colours
+   checked with the dataviz validator on both themes' panels), registry, script tags.
 3. [ ] Docs: docs/courses.md, AGENTS.md (layout, suite, baseline).
-4. [ ] Browser check in the render harness (390 and 1280 px, light and dark).
+4. [x] Browser check in the render harness (390 and 1280 px, light and dark), real
+   lesson 10 from a patch of the local content: the figure's curve every 4 ms and a
+   made-up forward-and-back curve pasted, answers typed (five right, two slips),
+   checked, opened, charts hovered, both Part 2 cards. 0 page errors, nothing wider
+   than the screen, saved under the rules emulation, everything back after a reload.
 5. [ ] Content (gitignored, not committed): module-02/module.json l10 and the
    build gain "widget": "force-curve-check"; the lesson-text change drafted for
    the owner (EDITS-pending.md edit 34), not applied.

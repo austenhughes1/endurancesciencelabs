@@ -1,0 +1,811 @@
+// ════════════════════════════════════════════════════════════════
+// courses/force-curve.js
+//
+// The "force-curve-check" widget (docs/courses.md, "Force curve check"):
+// Module 2's build lesson. The learner does the sums in their own
+// spreadsheet, pastes the same digitized points here, types in what they got
+// and checks it. Then they can open the page's own numbers: a summary, the
+// two steady-running checks, the first slice worked out step by step, the
+// charts and every column (with a CSV download). Part 2's two studies get a
+// card each: rows of step rate and braking, a straight line, and where it
+// comes to 10% less braking, checked the same way.
+//
+// Nothing here reads runs. Everything typed is saved with the learner's
+// course progress (courseState.builds["module-02/l10"]), as typed.
+// The arithmetic is courses/lib/force-curve.js.
+//
+// ctx: { saved, save(make, statusEl, now) } from app.js.
+// ════════════════════════════════════════════════════════════════
+(function () {
+'use strict';
+
+var L = window.CourseForceCurve;
+var MINUS = '−';
+var seq = 0;
+
+function esc(s) { return esLabs.escapeHtml(s == null ? '' : String(s)); }
+// A number for the page: en-US grouping, a real minus sign, no "-0".
+function fmt(v, dp, plus) {
+  if (v === null || v === undefined || !isFinite(v)) return '—';
+  var r = Number(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  if (/^-[0.,]+$/.test(r)) r = r.slice(1);
+  if (r.charAt(0) === '-') return MINUS + r.slice(1);
+  return plus && /[1-9]/.test(r) ? '+' + r : r;
+}
+// "+ 4.41" or "− 4.41": the next term of a sum written out.
+function term(v, dp) { return (v < 0 ? MINUS + ' ' : '+ ') + fmt(Math.abs(v), dp); }
+function readNum(s) {
+  s = String(s == null ? '' : s).trim().replace(/,/g, '');
+  if (!s) return null;
+  var v = Number(s);
+  return isFinite(v) ? v : NaN;
+}
+// Decimals that show n significant figures of x.
+function sigDp(x, n) { return x && isFinite(x) ? Math.max(0, (n || 4) - 1 - Math.floor(Math.log10(Math.abs(x)))) : 2; }
+// Up to maxDp decimals, as few as the number needs: 84.5, 100, 0.25.
+function short(v, maxDp) {
+  var r = Number(Number(v).toFixed(maxDp));
+  return fmt(r, (String(r).split('.')[1] || '').length);
+}
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+
+// ── what the learner types ────────────────────────────────────────
+var ANSWERS = [
+  { key: 'dvz', group: 'v', label: 'Change in vertical speed across contact', unit: 'm/s', kind: 'speed' },
+  { key: 'v0', group: 'v', label: 'Starting speed', unit: 'm/s', kind: 'speed' },
+  { key: 'sink', group: 'v', label: 'How far the body sank', unit: 'cm', kind: 'cm' },
+  { key: 'jz', group: 'v', label: 'Vertical impulse', unit: 'N·s', kind: 'impulse' },
+  { key: 'brake', group: 'f', label: 'Braking', unit: 'm/s', kind: 'speedSize' },
+  { key: 'push', group: 'f', label: 'Push-off', unit: 'm/s', kind: 'speedSize' },
+  { key: 'net', group: 'f', label: 'Push-off minus braking', unit: 'm/s', kind: 'diff' }
+];
+var FITS = [
+  { id: 'a', title: 'Heiderscheit et al. 2011', rateCols: null,
+    hint: 'This study gives step rate as a change from normal. Enter normal as 100 and 5% quicker as 105, and start from 100.' },
+  { id: 'b', title: 'Lieberman et al. 2015', rateCols: ['Asked for', 'Measured'],
+    hint: 'Paste all three columns of the table (asked for, measured, braking), then choose which step rates the line uses.' }
+];
+
+function defaults() {
+  var fits = {};
+  FITS.forEach(function (f) { fits[f.id] = { rows: '', cut: '10', col: 1, by: {}, checked: false, shown: false }; });
+  return { widget: 'force-curve-check', vert: '', fore: '', time: 'ms', force: 'bw', mass: '', step: '', flip: false,
+    start: 'simple', ans: {}, checked: false, shown: false, fits: fits };
+}
+function restore(saved) {
+  var st = defaults();
+  if (!saved) return st;
+  ['vert', 'fore', 'time', 'force', 'mass', 'step', 'start'].forEach(function (k) { if (typeof saved[k] === 'string') st[k] = saved[k]; });
+  st.flip = !!saved.flip; st.checked = !!saved.checked; st.shown = !!saved.shown;
+  if (saved.ans) ANSWERS.forEach(function (a) { if (typeof saved.ans[a.key] === 'string') st.ans[a.key] = saved.ans[a.key]; });
+  FITS.forEach(function (f) {
+    var s = saved.fits && saved.fits[f.id], d = st.fits[f.id];
+    if (!s) return;
+    if (typeof s.rows === 'string') d.rows = s.rows;
+    if (typeof s.cut === 'string') d.cut = s.cut;
+    if (s.col === 0 || s.col === 1) d.col = s.col;
+    d.checked = !!s.checked; d.shown = !!s.shown;
+    Object.keys(s.by || {}).forEach(function (c) {
+      var b = s.by[c] || {};
+      d.by[c] = { ref: String(b.ref || ''), rate: String(b.rate || ''), pct: String(b.pct || '') };
+    });
+  });
+  return st;
+}
+
+// ── the page's numbers, from what's typed ─────────────────────────
+function compute(st) {
+  var mass = readNum(st.mass), stepMs = readNum(st.step);
+  var pv = L.parseRows(st.vert), pf = L.parseRows(st.fore);
+  var threeCol = !String(st.fore || '').trim() && pv.rows.some(function (r) { return r.length >= 3; });
+  var fRows = threeCol ? pv.rows : pf.rows;
+  var unit = { time: st.time, force: st.force, mass: mass > 0 ? mass : 0 };
+  var M = { pv: pv, pf: pf, threeCol: threeCol, fRows: fRows, mass: mass, stepMs: stepMs, vert: null, fore: null, notes: [] };
+  if (pv.rows.length) {
+    M.vpts = L.points(pv.rows, 1, unit);
+    M.vert = L.vertical(M.vpts, { mass: mass, stepTime: stepMs > 0 ? stepMs / 1000 : null, start: st.start });
+    if (M.vpts.reordered) M.notes.push('The vertical points weren’t in time order, so the page sorted them. Sort yours the same way, or the sums won’t match.');
+  }
+  if (fRows.length) {
+    M.fpts = L.points(fRows, threeCol ? 2 : 1, { time: st.time, force: st.force, mass: unit.mass, flip: st.flip });
+    M.fore = L.foreAft(M.fpts, { mass: mass });
+    if (M.fpts.reordered && !threeCol) M.notes.push('The forward-and-back points weren’t in time order, so the page sorted them. Sort yours the same way.');
+  }
+  if (stepMs !== null && !(stepMs > 0)) M.notes.push('The step time isn’t a positive number, so the page leaves it out.');
+  if (M.vert && M.vert.ok && M.vert.problem) M.notes.push(M.vert.problem + ' The page uses the simple starting speed until that’s fixed.');
+  M.notes = M.notes.concat(L.warnings(pv.rows.length ? pv.rows : fRows, { time: st.time, force: st.force, flip: st.flip }, M.vert, M.fore));
+  return M;
+}
+function ready(r) { return !!(r && r.ok); }
+
+// The page's value for one answer, the slips worth naming, and any other
+// value that also counts as right.
+function pageAnswer(key, M) {
+  var v = ready(M.vert) ? M.vert : null, f = ready(M.fore) ? M.fore : null;
+  var other = v && (v.start === 'exact' ? 'simple' : 'exact');
+  var otherPath = v && v.paths[other];
+  switch (key) {
+  case 'dvz': return v && { value: v.change, alts: [
+    { value: v.noWeight, note: 'That’s the change with body weight left in. Subtract the weight before you add up.' }] };
+  case 'v0': return v && { value: v.path.v0, alts: [
+    { value: -v.path.v0, note: 'Right size, wrong sign: the body’s falling when the foot lands, so the starting speed is negative.' }]
+    .concat(otherPath ? [{ value: otherPath.v0, note: 'That’s the starting speed for the ' + other + ' choice. You picked the ' + v.start + ' one above.' }] : []) };
+  case 'sink': return v && { value: v.path.sink * 100, alts: [
+    { value: v.path.sink, note: 'That looks like meters. The box asks for centimeters.' }]
+    .concat(otherPath ? [{ value: otherPath.sink * 100, note: 'That’s how far it sinks with the ' + other + ' starting speed. You picked the ' + v.start + ' one above.' }] : []) };
+  case 'jz': return v && { value: v.impulse, alts: [
+    { value: v.impulse - v.weight * v.contact, note: 'That’s the impulse of force minus body weight. The first check uses the whole force.' },
+    { value: v.impulse / v.weight, note: 'That looks like body-weight-seconds. Multiply by body weight in newtons for N·s.' }] };
+  case 'brake': return f && { value: f.braking, also: f.bySlice.braking, alts: [
+    { value: f.braking * M.mass, note: 'That looks like N·s. Divide by body mass for m/s.' }] };
+  case 'push': return f && { value: f.pushOff, also: f.bySlice.pushOff, alts: [
+    { value: f.pushOff * M.mass, note: 'That looks like N·s. Divide by body mass for m/s.' }] };
+  case 'net': return f && { value: f.diff, alts: [
+    { value: f.diff * M.mass, note: 'That looks like N·s. Divide by body mass for m/s.' }] };
+  }
+  return null;
+}
+function check(kind, yours, pa) {
+  if (!pa) return { status: 'none', note: '' };
+  var r = L.compare(kind, yours, pa.value, pa.alts);
+  if (r.status === 'off' && pa.also !== undefined && L.compare(kind, yours, pa.also, []).status === 'match') {
+    return { status: 'match', note: 'Matches, adding up whole slices by their sign.' };
+  }
+  return r;
+}
+function resultHtml(r) {
+  if (r.status === 'match') return '<span class="crs-fc-res crs-fc-res--ok">&#10003; ' + esc(r.note) + '</span>';
+  if (r.status === 'off') return '<span class="crs-fc-res crs-fc-res--off">&#10007; ' + esc(r.note) + '</span>';
+  if (r.status === 'bad') return '<span class="crs-fc-res crs-fc-res--bad">' + esc(r.note) + '</span>';
+  return '';
+}
+
+// ── charts ────────────────────────────────────────────────────────
+function niceTicks(lo, hi, n) {
+  if (hi === lo) { hi = lo + 1; }
+  var span = hi - lo, step = Math.pow(10, Math.floor(Math.log10(span / n)));
+  [1, 2, 5, 10].some(function (m) { if (span / (step * m) <= n) { step *= m; return true; } return false; });
+  var out = [];
+  for (var v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return { ticks: out, step: step };
+}
+function decimalsOf(step) {
+  for (var dp = 0; dp < 8; dp++) if (Math.abs(Math.round(step * Math.pow(10, dp)) - step * Math.pow(10, dp)) < 1e-6) return dp;
+  return 8;
+}
+
+// One chart of y against time (ms). o: { w, h, xs, ys, title, unit, tone:
+// 'up' | 'brake' (the colour below zero is gray for 'up', the braking colour
+// for 'brake'), polarity, marks: [{ i, label, place }], xAxis, id, xMax }.
+function chart(o) {
+  var m = { l: 46, r: 14, t: 26, b: o.xAxis ? 34 : 12 };
+  var W = o.w, H = o.h, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  var xMax = o.xMax || o.xs[o.xs.length - 1] || 1;
+  var lo = Math.min(0, Math.min.apply(null, o.ys)), hi = Math.max(0, Math.max.apply(null, o.ys));
+  // Room above and below the curve, in pixels: more where a label sits.
+  var marked = (o.marks || []).length || (o.labels || []).length, padPx = marked ? 24 : 8;
+  var span = (hi - lo) || 1, per = span / Math.max(20, ph - 2 * padPx);
+  var y0 = lo - padPx * per, y1 = hi + padPx * per;
+  var yt = niceTicks(y0, y1, 4), dp = decimalsOf(yt.step);
+  function X(x) { return m.l + x / xMax * pw; }
+  function Y(y) { return m.t + (y1 - y) / (y1 - y0) * ph; }
+  var zy = Y(0).toFixed(1), id = o.id;
+  var line = o.xs.map(function (x, k) { return (k ? 'L' : 'M') + X(x).toFixed(1) + ',' + Y(o.ys[k]).toFixed(1); }).join('');
+  var area = line + 'L' + X(o.xs[o.xs.length - 1]).toFixed(1) + ',' + zy + 'L' + X(o.xs[0]).toFixed(1) + ',' + zy + 'Z';
+  var s = '<svg class="crs-fc-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">';
+  s += '<text class="crs-fc-ctitle" x="0" y="14">' + esc(o.title) + '</text>';
+  if (o.polarity) {
+    s += '<defs><clipPath id="' + id + '-p"><rect x="0" y="0" width="' + W + '" height="' + zy + '"/></clipPath>' +
+      '<clipPath id="' + id + '-n"><rect x="0" y="' + zy + '" width="' + W + '" height="' + (H - zy) + '"/></clipPath></defs>';
+  }
+  yt.ticks.forEach(function (v) {
+    var y = Y(v).toFixed(1);
+    s += '<line class="' + (v === 0 ? 'crs-fc-zero' : 'crs-fc-grid') + '" x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y + '" y2="' + y + '"/>' +
+      '<text class="crs-fc-tick" x="' + (m.l - 6) + '" y="' + y + '" dy="0.32em" text-anchor="end">' + fmt(v, dp) + '</text>';
+  });
+  if (o.polarity) {
+    var neg = o.tone === 'brake' ? 'brake' : 'down';
+    s += '<path class="crs-fc-fill crs-fc-fill--up" clip-path="url(#' + id + '-p)" d="' + area + '"/>' +
+      '<path class="crs-fc-fill crs-fc-fill--' + neg + '" clip-path="url(#' + id + '-n)" d="' + area + '"/>' +
+      '<path class="crs-fc-line crs-fc-line--up" clip-path="url(#' + id + '-p)" d="' + line + '"/>' +
+      '<path class="crs-fc-line crs-fc-line--' + neg + '" clip-path="url(#' + id + '-n)" d="' + line + '"/>';
+  } else {
+    s += '<path class="crs-fc-line crs-fc-line--up" d="' + line + '"/>';
+  }
+  (o.labels || []).forEach(function (lb) {
+    s += '<text class="crs-fc-label" x="' + X(lb.x).toFixed(1) + '" y="' + Y(lb.y).toFixed(1) + '" dy="' + (lb.dy || 0) + '" text-anchor="' + (lb.anchor || 'middle') + '">' + esc(lb.text) + '</text>';
+  });
+  (o.marks || []).forEach(function (mk) {
+    var cx = X(o.xs[mk.i]), cy = Y(o.ys[mk.i]);
+    var anchor = cx < m.l + 60 ? 'start' : cx > W - m.r - 60 ? 'end' : 'middle';
+    var dx = anchor === 'start' ? 8 : anchor === 'end' ? -8 : 0;
+    // Away from the curve: over the label's own width, below when the curve
+    // climbs further above the point than it drops below it.
+    if (!mk.place) {
+      var tw = mk.label.length * 6.5, left = anchor === 'start' ? cx : anchor === 'end' ? cx - tw : cx - tw / 2;
+      var up = 0, down = 0;
+      o.xs.forEach(function (x, k) {
+        var px = X(x);
+        if (px >= left - 4 && px <= left + tw + 12) { up = Math.max(up, o.ys[k] - o.ys[mk.i]); down = Math.max(down, o.ys[mk.i] - o.ys[k]); }
+      });
+      mk.place = up >= down ? 'below' : 'above';
+    }
+    s += '<circle class="crs-fc-dot" cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="4"/>' +
+      '<text class="crs-fc-label" x="' + (cx + dx).toFixed(1) + '" y="' + cy.toFixed(1) + '" dy="' + (mk.place === 'below' ? '1.3em' : '-0.7em') + '" text-anchor="' + anchor + '">' + esc(mk.label) + '</text>';
+  });
+  s += '<line class="crs-fc-cross" data-cross x1="0" x2="0" y1="' + m.t + '" y2="' + (H - m.b) + '" visibility="hidden"/>';
+  if (o.xAxis) {
+    niceTicks(0, xMax, Math.max(3, Math.floor(pw / 70))).ticks.forEach(function (v) {
+      s += '<text class="crs-fc-tick" x="' + X(v).toFixed(1) + '" y="' + (H - m.b + 14) + '" text-anchor="middle">' + fmt(v, 0) + '</text>';
+    });
+    s += '<text class="crs-fc-tick" x="' + (m.l + pw / 2) + '" y="' + (H - 4) + '" text-anchor="middle">' + esc(o.xAxis) + '</text>';
+  }
+  return { svg: s + '</svg>', X: X, m: m };
+}
+
+// A stack of charts on one time base with a crosshair that snaps to the
+// nearest point, and a tooltip listing every chart's value there. Arrow keys
+// move it too.
+function plotStack(host, xs, charts, tipRows, label) {
+  var w = Math.max(260, Math.floor(host.clientWidth || 600));
+  var drawn = charts.map(function (c, k) {
+    return chart(Object.assign({ w: w, xs: xs, xMax: xs[xs.length - 1], xAxis: k === charts.length - 1 ? 'Time since the foot landed (ms)' : null }, c));
+  });
+  host.innerHTML = '<div class="crs-fc-plot" tabindex="0" role="img" aria-label="' + esc(label) + '">' +
+    drawn.map(function (d) { return d.svg; }).join('') + '<div class="crs-fc-tip" hidden></div></div>';
+  var plot = host.firstChild, tip = plot.querySelector('.crs-fc-tip'), at = -1;
+  var X = drawn[0].X, m = drawn[0].m;
+  function show(i) {
+    at = Math.max(0, Math.min(xs.length - 1, i));
+    var px = X(xs[at]);
+    plot.querySelectorAll('[data-cross]').forEach(function (ln) { ln.setAttribute('x1', px); ln.setAttribute('x2', px); ln.setAttribute('visibility', 'visible'); });
+    tip.textContent = '';
+    var head = document.createElement('div');
+    head.className = 'crs-fc-tip-head';
+    head.textContent = fmt(xs[at], 1) + ' ms';
+    tip.appendChild(head);
+    tipRows(at).forEach(function (row) {
+      var d = document.createElement('div'), key = document.createElement('span'), b = document.createElement('strong');
+      key.className = 'crs-fc-key crs-fc-key--' + row.tone;
+      b.textContent = row.value;
+      d.appendChild(key); d.appendChild(b); d.appendChild(document.createTextNode(' ' + row.unit + ' ' + row.label));
+      tip.appendChild(d);
+    });
+    tip.hidden = false;
+    var tw = tip.offsetWidth;
+    tip.style.left = (px + 12 + tw > w ? Math.max(0, px - 12 - tw) : px + 12) + 'px';
+    tip.style.top = m.t + 'px';
+  }
+  function hide() {
+    at = -1; tip.hidden = true;
+    plot.querySelectorAll('[data-cross]').forEach(function (ln) { ln.setAttribute('visibility', 'hidden'); });
+  }
+  function nearest(clientX) {
+    var px = clientX - plot.getBoundingClientRect().left, best = 0;
+    for (var k = 1; k < xs.length; k++) if (Math.abs(X(xs[k]) - px) < Math.abs(X(xs[best]) - px)) best = k;
+    return best;
+  }
+  plot.addEventListener('pointermove', function (e) { show(nearest(e.clientX)); });
+  plot.addEventListener('pointerleave', hide);
+  plot.addEventListener('blur', hide);
+  plot.addEventListener('keydown', function (e) {
+    var step = e.shiftKey ? 10 : 1;
+    if (e.key === 'ArrowRight') show(at < 0 ? 0 : at + step);
+    else if (e.key === 'ArrowLeft') show(at < 0 ? xs.length - 1 : at - step);
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(xs.length - 1);
+    else if (e.key === 'Escape') hide();
+    else return;
+    e.preventDefault();
+  });
+}
+
+// Part 2: the rows as dots, the line, and where it reaches the cut.
+function fitChart(host, r, rateName) {
+  var w = Math.max(260, Math.floor(host.clientWidth || 600)), H = 230;
+  var m = { l: 56, r: 16, t: 14, b: 36 }, pw = w - m.l - m.r, ph = H - m.t - m.b;
+  var xsAll = r.points.map(function (p) { return p.x; }).concat([r.rate, r.ref]);
+  var ysAll = r.points.map(function (p) { return p.y; }).concat([r.target, r.atRef]);
+  var xlo = Math.min.apply(null, xsAll), xhi = Math.max.apply(null, xsAll), ylo = Math.min.apply(null, ysAll), yhi = Math.max.apply(null, ysAll);
+  var xp = (xhi - xlo) * 0.06 || 1, yp = (yhi - ylo) * 0.12 || Math.abs(yhi) * 0.1 || 1;
+  var xt = niceTicks(xlo - xp, xhi + xp, Math.max(3, Math.floor(pw / 70))), yt = niceTicks(ylo - yp, yhi + yp, 4);
+  var x0 = Math.min(xt.ticks[0], xlo - xp), x1 = Math.max(xt.ticks[xt.ticks.length - 1], xhi + xp);
+  var y0 = Math.min(yt.ticks[0], ylo - yp), y1 = Math.max(yt.ticks[yt.ticks.length - 1], yhi + yp);
+  function X(x) { return m.l + (x - x0) / (x1 - x0) * pw; }
+  function Y(y) { return m.t + (y1 - y) / (y1 - y0) * ph; }
+  var ydp = decimalsOf(yt.step), xdp = decimalsOf(xt.step);
+  var s = '<svg class="crs-fc-svg" width="' + w + '" height="' + H + '" viewBox="0 0 ' + w + ' ' + H + '" role="img" aria-label="' +
+    esc('The rows as dots and the straight line through them. Braking comes to ' + r.cut + '% less at a step rate of ' + fmt(r.rate, 2) + '.') + '">';
+  yt.ticks.forEach(function (v) {
+    var y = Y(v).toFixed(1);
+    s += '<line class="crs-fc-grid" x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y + '" y2="' + y + '"/>' +
+      '<text class="crs-fc-tick" x="' + (m.l - 6) + '" y="' + y + '" dy="0.32em" text-anchor="end">' + fmt(v, ydp) + '</text>';
+  });
+  xt.ticks.forEach(function (v) {
+    s += '<text class="crs-fc-tick" x="' + X(v).toFixed(1) + '" y="' + (H - m.b + 14) + '" text-anchor="middle">' + fmt(v, xdp) + '</text>';
+  });
+  s += '<text class="crs-fc-tick" x="' + (m.l + pw / 2) + '" y="' + (H - 4) + '" text-anchor="middle">' + esc(rateName) + '</text>';
+  var ty = Y(r.target).toFixed(1);
+  s += '<line class="crs-fc-ref" x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + ty + '" y2="' + ty + '"/>' +
+    '<text class="crs-fc-label" x="' + (m.l + 6) + '" y="' + ty + '" dy="1.3em" text-anchor="start">' + esc(r.cut + '% less: ' + fmt(r.target, sigDp(r.target))) + '</text>';
+  var lx0 = x0, lx1 = x1;
+  s += '<path class="crs-fc-line crs-fc-line--up" d="M' + X(lx0).toFixed(1) + ',' + Y(r.line.intercept + r.line.slope * lx0).toFixed(1) +
+    'L' + X(lx1).toFixed(1) + ',' + Y(r.line.intercept + r.line.slope * lx1).toFixed(1) + '"/>';
+  r.points.forEach(function (p) {
+    s += '<circle class="crs-fc-dot crs-fc-dot--row" cx="' + X(p.x).toFixed(1) + '" cy="' + Y(p.y).toFixed(1) + '" r="4"><title>' + esc(fmt(p.x, 2) + ': ' + fmt(p.y, sigDp(p.y))) + '</title></circle>';
+  });
+  // The rate goes on the side of the dot the line isn't: above and right for a falling line.
+  var cx = X(r.rate), right = cx < w - m.r - 60, up = r.line.slope < 0 ? right : !right;
+  s += '<circle class="crs-fc-dot" cx="' + cx.toFixed(1) + '" cy="' + ty + '" r="5"/>' +
+    '<text class="crs-fc-label" x="' + (cx + (right ? 8 : -8)).toFixed(1) + '" y="' + ty + '" dy="' + (up ? '-0.8em' : '1.4em') + '" text-anchor="' + (right ? 'start' : 'end') + '">' + esc(fmt(r.rate, 2)) + '</text>';
+  host.innerHTML = s + '</svg>';
+}
+
+// ── CSV ───────────────────────────────────────────────────────────
+function csvNum(v, dp) { return isFinite(v) ? Number(v).toFixed(dp) : ''; }
+function download(name, text) {
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+}
+
+// ── the widget ────────────────────────────────────────────────────
+function mount(host, ctx) {
+  var id = 'crs-fc-' + (++seq), st = restore(ctx.saved);
+  var M = null;
+
+  function seg(name, items, on) {
+    return '<div class="esl-seg" role="group" aria-labelledby="' + id + '-' + name + '-l" data-seg="' + name + '">' + items.map(function (x) {
+      return '<button type="button" data-v="' + x[0] + '" aria-pressed="' + (x[0] === on) + '">' + esc(x[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+  function answerField(a) {
+    var fid = id + '-a-' + a.key;
+    return '<div class="esl-field"><label class="esl-label" for="' + fid + '">' + esc(a.label) + ' <span class="esl-unit">' + esc(a.unit) + '</span></label>' +
+      '<input class="esl-input esl-input--sm" id="' + fid + '" data-ans="' + a.key + '" inputmode="decimal" autocomplete="off" value="' + esc(st.ans[a.key] || '') + '">' +
+      '<p class="crs-fc-resline" data-res="' + a.key + '" aria-live="polite"></p></div>';
+  }
+  function fitCard(f) {
+    var d = st.fits[f.id], fid = id + '-f' + f.id, by = d.by[d.col] || {};
+    function inp(name, label, unit, value) {
+      return '<div class="esl-field"><label class="esl-label" for="' + fid + '-' + name + '">' + esc(label) + (unit ? ' <span class="esl-unit">' + esc(unit) + '</span>' : '') + '</label>' +
+        '<input class="esl-input esl-input--sm" id="' + fid + '-' + name + '" data-f="' + name + '" inputmode="decimal" autocomplete="off" value="' + esc(value || '') + '">' +
+        (name === 'rate' || name === 'pct' ? '<p class="crs-fc-resline" data-fres="' + name + '" aria-live="polite"></p>' : '') + '</div>';
+    }
+    return '<div class="crs-fc-fit" data-fit="' + f.id + '">' +
+      '<h4 class="crs-fc-h4">' + esc(f.title) + '</h4><p class="esl-small crs-fc-hint">' + esc(f.hint) + '</p>' +
+      '<div class="crs-fc-grid2">' +
+        '<div class="esl-field"><label class="esl-label" for="' + fid + '-rows">Step rate and braking <span class="esl-unit">one row per line</span></label>' +
+          '<textarea class="esl-textarea crs-fc-data" id="' + fid + '-rows" data-f="rows" rows="5" spellcheck="false" autocomplete="off">' + esc(d.rows) + '</textarea>' +
+          '<p class="esl-small" data-f="status"></p></div>' +
+        '<div class="crs-fc-stack">' +
+          (f.rateCols ? '<div class="esl-field" data-f="colwrap" hidden><span class="esl-label" id="' + id + '-col' + f.id + '-l">Step rates the line uses</span>' +
+            seg('col' + f.id, [[1, f.rateCols[0]], [2, f.rateCols[1]]].map(function (x) { return [String(x[0] - 1), x[1]]; }), String(d.col === 0 ? 0 : 1)) + '</div>' : '') +
+          inp('ref', 'Start from the step rate', '', by.ref) +
+          inp('cut', 'Cut braking by', '%', d.cut) +
+        '</div>' +
+      '</div>' +
+      '<div class="crs-fc-grid2 crs-fc-fit-ans">' + inp('rate', 'Step rate with that much less braking', '', by.rate) + inp('pct', 'How much quicker that is', '%', by.pct) + '</div>' +
+      '<div class="crs-actions"><button type="button" class="esl-btn esl-btn--sm" data-f="check">Check</button>' +
+        '<button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-f="show" aria-expanded="false">Show the page’s numbers</button>' +
+        '<span class="esl-small" data-f="msg" role="status"></span></div>' +
+      '<div data-f="reveal" hidden></div>' +
+    '</div>';
+  }
+
+  host.innerHTML =
+    '<section class="crs-widget crs-fc" aria-labelledby="' + id + '-t">' +
+      '<h2 class="crs-widget-title" id="' + id + '-t">Check your numbers</h2>' +
+      '<p class="crs-widget-sub">Do the sums in your own spreadsheet first. Then paste the same points here, type in what you got and check it. Once you’ve checked, you can open the page’s own numbers: every column, the charts and both steady-running checks.</p>' +
+
+      '<h3 class="crs-fc-h">Part 1: your curve</h3>' +
+      '<div class="crs-fc-grid2">' +
+        '<div class="esl-field"><label class="esl-label" for="' + id + '-vert">Vertical force <span class="esl-unit">time, then force</span></label>' +
+          '<textarea class="esl-textarea crs-fc-data" id="' + id + '-vert" data-in="vert" rows="8" spellcheck="false" autocomplete="off" aria-describedby="' + id + '-vert-s">' + esc(st.vert) + '</textarea>' +
+          '<p class="esl-small" id="' + id + '-vert-s" data-box="vert"></p></div>' +
+        '<div class="esl-field"><label class="esl-label" for="' + id + '-fore">Forward-and-back force <span class="esl-unit">time, then force</span></label>' +
+          '<textarea class="esl-textarea crs-fc-data" id="' + id + '-fore" data-in="fore" rows="8" spellcheck="false" autocomplete="off" aria-describedby="' + id + '-fore-s">' + esc(st.fore) + '</textarea>' +
+          '<p class="esl-small" id="' + id + '-fore-s" data-box="fore"></p></div>' +
+      '</div>' +
+      '<p class="esl-small crs-fc-hint">One point per line, straight from your spreadsheet or the digitizer. The two curves can have different times. Three columns (time, vertical, forward-and-back) in the first box work too.</p>' +
+      '<div class="crs-fc-set">' +
+        '<div class="esl-field"><span class="esl-label" id="' + id + '-time-l">Time is in</span>' + seg('time', [['ms', 'Milliseconds'], ['s', 'Seconds']], st.time) + '</div>' +
+        '<div class="esl-field"><span class="esl-label" id="' + id + '-force-l">Force is in</span>' + seg('force', [['bw', 'Body weights'], ['n', 'Newtons']], st.force) + '</div>' +
+        '<div class="esl-field crs-fc-num"><label class="esl-label" for="' + id + '-mass">Body mass <span class="esl-unit">kg</span></label>' +
+          '<input class="esl-input esl-input--sm" id="' + id + '-mass" data-in="mass" inputmode="decimal" autocomplete="off" value="' + esc(st.mass) + '" aria-describedby="' + id + '-mass-h"></div>' +
+        '<div class="esl-field crs-fc-num"><label class="esl-label" for="' + id + '-step">Step time <span class="esl-unit">ms, if you know it</span></label>' +
+          '<input class="esl-input esl-input--sm" id="' + id + '-step" data-in="step" inputmode="decimal" autocomplete="off" value="' + esc(st.step) + '" aria-describedby="' + id + '-step-h"></div>' +
+      '</div>' +
+      '<p class="esl-small crs-fc-hint" id="' + id + '-mass-h">For a curve in newtons, use the runner’s mass from the paper. For one in body weights, any mass works.</p>' +
+      '<p class="esl-small crs-fc-hint" id="' + id + '-step-h">The step time comes from the paper, or from 60,000 ÷ steps per minute. The exact starting speed and the first check need it.</p>' +
+      '<label class="crs-fc-check"><input type="checkbox" data-in="flip"' + (st.flip ? ' checked' : '') + '> Braking is drawn upward on this curve</label>' +
+      '<div data-part="notes"></div>' +
+
+      '<h3 class="crs-fc-h crs-fc-sec">Your answers</h3>' +
+      '<p class="esl-small crs-fc-hint">Type what your spreadsheet gave you. Leave a box empty to skip it.</p>' +
+      '<div class="esl-field"><span class="esl-label" id="' + id + '-start-l">The starting speed you used</span>' + seg('start', [['simple', 'Simple'], ['exact', 'Exact']], st.start) +
+        '<p class="esl-small" data-part="startnote"></p></div>' +
+      '<div class="crs-fc-ans">' +
+        '<fieldset><legend class="crs-fc-legend">Vertical</legend>' + ANSWERS.filter(function (a) { return a.group === 'v'; }).map(answerField).join('') + '</fieldset>' +
+        '<fieldset><legend class="crs-fc-legend">Forward-and-back</legend>' + ANSWERS.filter(function (a) { return a.group === 'f'; }).map(answerField).join('') + '</fieldset>' +
+      '</div>' +
+      '<div class="crs-actions"><button type="button" class="esl-btn" data-act="check">Check my answers</button>' +
+        '<span class="esl-small" data-part="checkmsg" role="status"></span></div>' +
+
+      '<div class="crs-fc-sec">' +
+        '<button type="button" class="esl-btn esl-btn--outline" data-act="show" aria-expanded="false" aria-controls="' + id + '-rev">Show the page’s numbers</button>' +
+        '<p class="esl-small crs-fc-hint" data-part="shownote">It’s worth checking your own first: once you’ve seen these, they’re hard to forget.</p>' +
+        '<div id="' + id + '-rev" data-part="reveal" hidden></div>' +
+      '</div>' +
+
+      '<h3 class="crs-fc-h crs-fc-sec">Part 2: what would 10% less braking take?</h3>' +
+      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from.</p>' +
+      FITS.map(fitCard).join('') +
+
+      '<div class="crs-actions crs-fc-foot"><span class="esl-small" data-part="status" role="status">' + (ctx.saved ? 'Saved' : 'Not saved yet') + '</span></div>' +
+    '</section>';
+
+  function q(sel) { return host.querySelector(sel); }
+  function part(name) { return q('[data-part="' + name + '"]'); }
+  function alive() { return document.body.contains(host) && !!part('reveal'); }
+  function snapshot() { return JSON.parse(JSON.stringify(st)); }
+  function changed() { ctx.save(snapshot, part('status'), false); }
+
+  // ── Part 1 ──
+  function boxText(p, unit) {
+    if (p.error) return '<span class="crs-fc-res--bad">' + esc(p.error) + '</span>';
+    if (!p.rows.length) return p.skipped ? 'No rows of numbers yet.' : '';
+    var ts = p.rows.map(function (r) { return r[0]; });
+    var s = plural(p.rows.length, 'point') + ', ' + fmt(Math.min.apply(null, ts), unit === 's' ? 3 : 0) + ' to ' + fmt(Math.max.apply(null, ts), unit === 's' ? 3 : 0) + ' ' + (unit === 's' ? 's' : 'ms');
+    if (p.skipped) s += ' (' + plural(p.skipped, 'line') + ' of text left out)';
+    return esc(s + '.');
+  }
+  function drawInputs() {
+    q('[data-box="vert"]').innerHTML = boxText(M.pv, st.time);
+    q('[data-box="fore"]').innerHTML = M.threeCol ? 'Using the third column of the first box.' : boxText(M.pf, st.time);
+    var notes = M.notes.slice();
+    if ((M.pv.rows.length || M.fRows.length) && !(M.mass > 0)) notes.unshift('Enter a body mass to work out the speeds.');
+    part('notes').innerHTML = notes.length ? '<div class="esl-callout esl-callout--warn crs-fc-notes" role="status"><ul class="crs-fc-ul">' +
+      notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>' : '';
+    var exactOk = ready(M.vert) && M.vert.starts.exact !== null;
+    var exBtn = q('[data-seg="start"] [data-v="exact"]');
+    exBtn.disabled = !exactOk && st.start !== 'exact';
+    part('startnote').textContent = st.start === 'exact' && ready(M.vert) && M.vert.starts.exact === null
+      ? 'The exact starting speed needs a step time longer than the contact. Until then the page checks against the simple one.'
+      : st.start === 'simple' && !exactOk ? 'The exact choice needs the step time.' : '';
+    var can = ready(M.vert) || ready(M.fore);
+    q('[data-act="show"]').disabled = !can && !st.shown;
+  }
+  function drawResults() {
+    var n = 0, hit = 0, any = ready(M.vert) || ready(M.fore);
+    ANSWERS.forEach(function (a) {
+      var el = q('[data-res="' + a.key + '"]');
+      if (!st.checked) { el.innerHTML = ''; return; }
+      var pa = pageAnswer(a.key, M), r = check(a.kind, st.ans[a.key], pa);
+      if (r.status === 'match' || r.status === 'off') { n++; if (r.status === 'match') hit++; }
+      el.innerHTML = !pa && String(st.ans[a.key] || '').trim() ? '<span class="crs-fc-res crs-fc-res--bad">' + esc(a.group === 'v' ? 'The page needs the vertical points and a body mass for this one.' : 'The page needs the forward-and-back points and a body mass for this one.') + '</span>' : resultHtml(r);
+    });
+    part('checkmsg').textContent = !st.checked ? '' : !any ? 'Paste your points and enter a body mass, then check.'
+      : n ? hit + ' of ' + n + ' match.' : 'Type at least one answer, then check.';
+  }
+
+  function summaryRow(label, unit, page, dp, key, plus) {
+    var yours = '';
+    if (key && String(st.ans[key] || '').trim()) {
+      var r = check(ANSWERS.filter(function (a) { return a.key === key; })[0].kind, st.ans[key], pageAnswer(key, M));
+      yours = esc(st.ans[key]) + ' ' + (r.status === 'match' ? '<span class="crs-fc-res--ok" aria-label="matches">&#10003;</span>' : r.status === 'off' ? '<span class="crs-fc-res--off" aria-label="doesn’t match">&#10007;</span>' : '');
+    }
+    return '<tr><th scope="row">' + esc(label) + ' <span class="esl-unit">' + esc(unit) + '</span></th><td class="num">' + fmt(page, dp, plus) + '</td><td class="num">' + yours + '</td></tr>';
+  }
+  function drawReveal() {
+    var box = part('reveal'), btn = q('[data-act="show"]');
+    btn.setAttribute('aria-expanded', st.shown ? 'true' : 'false');
+    btn.textContent = st.shown ? 'Hide the page’s numbers' : 'Show the page’s numbers';
+    part('shownote').hidden = st.shown;
+    box.hidden = !st.shown;
+    if (!st.shown) { box.innerHTML = ''; return; }
+    var v = ready(M.vert) ? M.vert : null, f = ready(M.fore) ? M.fore : null;
+    if (!v && !f) {
+      var why = (M.vert && M.vert.message) || (M.fore && M.fore.message) || 'Paste your points first.';
+      box.innerHTML = '<p class="esl-small">' + esc(why) + '</p>';
+      return;
+    }
+    var html = '', rows = '';
+    if (v) {
+      var p = v.path, other = v.start === 'exact' ? 'simple' : 'exact';
+      rows += '<tr class="crs-fc-trh"><th scope="rowgroup" colspan="3">Vertical</th></tr>' +
+        summaryRow('Contact time', 'ms', v.contact * 1000, 0) +
+        summaryRow('Change in vertical speed', 'm/s', v.change, 3, 'dvz', true) +
+        summaryRow('Starting speed, ' + v.start + ' (used)', 'm/s', p.v0, 3, 'v0') +
+        (v.paths[other] ? summaryRow('Starting speed, ' + other, 'm/s', v.paths[other].v0, 3) : '') +
+        summaryRow('Take-off speed', 'm/s', p.takeoff, 3, null, true) +
+        summaryRow('How far the body sank', 'cm', p.sink * 100, 2, 'sink') +
+        summaryRow('Lowest point, at', 'ms', p.lowAt * 1000, 0) +
+        summaryRow('Height at take-off', 'cm', p.end * 100, 2, null, true) +
+        summaryRow('Vertical impulse', 'N·s', v.impulse, 1, 'jz') +
+        (v.rule1 ? summaryRow('Body weight × step time', 'N·s', v.rule1.want, 1) + summaryRow('Flight time', 'ms', v.flight * 1000, 0) : '');
+    }
+    if (f) {
+      rows += '<tr class="crs-fc-trh"><th scope="rowgroup" colspan="3">Forward-and-back</th></tr>' +
+        summaryRow('Braking', 'm/s', f.braking, 3, 'brake') +
+        summaryRow('Push-off', 'm/s', f.pushOff, 3, 'push') +
+        summaryRow('Push-off minus braking', 'm/s', f.diff, 3, 'net', true);
+    }
+    html += '<div class="esl-table-wrap crs-fc-tw"><table class="esl-table"><thead><tr><th scope="col">What</th><th scope="col" class="num">The page</th><th scope="col" class="num">Yours</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    if (f && Math.abs(f.bySlice.braking - f.braking) >= 0.0005) {
+      html += '<p class="esl-small crs-fc-hint">The page splits the slice where the force crosses zero. Giving each slice whole to braking or push-off by its sign gives ' +
+        fmt(f.bySlice.braking, 3) + ' and ' + fmt(f.bySlice.pushOff, 3) + ' m/s, and that counts as a match too. The difference is the same either way.</p>';
+    }
+
+    // the two checks
+    html += '<h4 class="crs-fc-h4 crs-fc-sub">The two steady-running checks</h4>';
+    if (v) {
+      if (v.rule1) {
+        var r1 = v.rule1, pct = Math.abs(r1.diff * 100);
+        html += '<div class="esl-callout ' + (r1.ok ? 'esl-callout--good' : 'esl-callout--warn') + ' crs-fc-rule"><p class="esl-callout-title">' + (r1.ok ? '&#10003; ' : '&#9888; ') + 'Rule 1: on average, the ground holds up body weight</p>' +
+          'The vertical impulse comes to ' + fmt(r1.impulse, 1) + ' N·s, and body weight × step time is ' + fmt(r1.want, 1) + ' N·s. ' +
+          (pct < 0.05 ? 'They’re the same.' : 'The impulse is ' + fmt(pct, 1) + '% ' + (r1.diff > 0 ? 'higher' : 'lower') + (r1.ok ? ', so they agree to within 3%.' :
+            ', more than 3%, so something’s off. That doesn’t mean you got it wrong: finding out why is the exercise.')) +
+          ' Put another way, the vertical speed changes by ' + fmt(v.change, 3) + ' m/s across contact, and a steady step with ' + fmt(v.flight * 1000, 0) + ' ms of flight needs 9.81 × ' + fmt(v.flight, 4) + ' = ' + fmt(r1.dvWant, 3) + ' m/s.</div>';
+      } else {
+        html += '<div class="esl-callout crs-fc-rule"><p class="esl-callout-title">Rule 1: on average, the ground holds up body weight</p>Add the step time above to run this check.</div>';
+      }
+    }
+    if (f) {
+      html += '<div class="esl-callout ' + (f.rule2.ok ? 'esl-callout--good' : 'esl-callout--warn') + ' crs-fc-rule"><p class="esl-callout-title">' + (f.rule2.ok ? '&#10003; ' : '&#9888; ') + 'Rule 2: braking and push-off match</p>' +
+        'Push-off minus braking comes to ' + fmt(f.diff, 3, true) + ' m/s. ' +
+        (f.rule2.ok ? 'That’s within a few hundredths (0.03 m/s), so they match.' : 'That’s more than a few hundredths (0.03 m/s), so they don’t match. Finding out why is the exercise.') + '</div>';
+    }
+
+    // the first slice, step by step
+    html += '<h4 class="crs-fc-h4 crs-fc-sub">The first slice, step by step</h4>';
+    if (v) {
+      var dt = v.t[1] - v.t[0], vp = v.path;
+      html += '<ol class="crs-fc-steps">' +
+        '<li><strong>Acceleration</strong> = (force ' + MINUS + ' body weight) ÷ mass. Body weight is ' + fmt(M.mass, 1) + ' × 9.81 = ' + fmt(v.weight, 1) + ' N. At ' + fmt(v.t[0] * 1000, 1) + ' ms: (' + fmt(v.f[0], 1) + ' ' + MINUS + ' ' + fmt(v.weight, 1) + ') ÷ ' + fmt(M.mass, 1) + ' = ' + fmt(v.acc[0], 3) + ' m/s². At ' + fmt(v.t[1] * 1000, 1) + ' ms: ' + fmt(v.acc[1], 3) + ' m/s².</li>' +
+        '<li><strong>Speed change</strong> = average acceleration × time gap: (' + fmt(v.acc[0], 3) + ' ' + term(v.acc[1], 3) + ') ÷ 2 × ' + fmt(dt, 4) + ' s = ' + fmt(v.dv[1], 4) + ' m/s. Each row adds its own slice to the total before it.</li>' +
+        '<li><strong>Speed</strong> = starting speed + speed change so far: ' + fmt(vp.v0, 3) + ' ' + term(v.dv[1], 4) + ' = ' + fmt(vp.v[1], 4) + ' m/s.</li>' +
+        '<li><strong>Height</strong> = average speed × time gap, added up the same way: (' + fmt(vp.v[0], 4) + ' ' + term(vp.v[1], 4) + ') ÷ 2 × ' + fmt(dt, 4) + ' s = ' + fmt(vp.h[1] * 100, 3) + ' cm.</li>' +
+      '</ol>';
+    }
+    if (f) {
+      var fdt = f.t[1] - f.t[0];
+      html += '<p class="esl-small">Forward-and-back: acceleration = force ÷ mass, so (' + fmt(f.acc[0], 3) + ' ' + term(f.acc[1], 3) + ') ÷ 2 × ' + fmt(fdt, 4) + ' s = ' + fmt(f.dv[1], 4) + ' m/s for the first slice.</p>';
+    }
+
+    // charts and columns
+    html += '<h4 class="crs-fc-h4 crs-fc-sub">The charts</h4>';
+    if (v) html += '<p class="esl-small crs-fc-hint">Move along a chart, or use the arrow keys on it, to read every chart at one moment.</p><div data-chart="vert"></div>';
+    if (f) html += '<div data-chart="fore" class="crs-fc-chart2"></div>';
+    html += '<h4 class="crs-fc-h4 crs-fc-sub">Every column</h4>';
+    if (v) {
+      html += '<p class="esl-small">Vertical, with the ' + v.start + ' starting speed.</p><div class="esl-table-wrap crs-fc-scroll"><table class="esl-table crs-fc-cols"><thead><tr>' +
+        ['Time (ms)', 'Force (N)', 'Force ' + MINUS + ' weight (N)', 'Acceleration (m/s²)', 'Speed change so far (m/s)', 'Speed (m/s)', 'Height (cm)'].map(function (h) { return '<th scope="col" class="num">' + esc(h) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + v.t.map(function (t, k) {
+          return '<tr><td class="num">' + fmt(t * 1000, 1) + '</td><td class="num">' + fmt(v.f[k], 1) + '</td><td class="num">' + fmt(v.net[k], 1) + '</td><td class="num">' + fmt(v.acc[k], 3) +
+            '</td><td class="num">' + fmt(v.dv[k], 4) + '</td><td class="num">' + fmt(vp.v[k], 4) + '</td><td class="num">' + fmt(vp.h[k] * 100, 3) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    if (f) {
+      html += '<p class="esl-small">Forward-and-back' + (st.flip ? ', flipped so braking is negative' : '') + '.</p><div class="esl-table-wrap crs-fc-scroll"><table class="esl-table crs-fc-cols"><thead><tr>' +
+        ['Time (ms)', 'Force (N)', 'Acceleration (m/s²)', 'Speed change so far (m/s)'].map(function (h) { return '<th scope="col" class="num">' + esc(h) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + f.t.map(function (t, k) {
+          return '<tr><td class="num">' + fmt(t * 1000, 1) + '</td><td class="num">' + fmt(f.f[k], 1) + '</td><td class="num">' + fmt(f.acc[k], 3) + '</td><td class="num">' + fmt(f.dv[k], 4) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    html += '<div class="crs-actions">' + (v ? '<button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="csv-v">Download the vertical columns (CSV)</button>' : '') +
+      (f ? '<button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="csv-f">Download the forward-and-back columns (CSV)</button>' : '') + '</div>';
+    box.innerHTML = html;
+    drawCharts();
+  }
+  function drawCharts() {
+    if (!st.shown || !M) return;
+    var v = ready(M.vert) ? M.vert : null, f = ready(M.fore) ? M.fore : null;
+    var vh = q('[data-chart="vert"]'), fh = q('[data-chart="fore"]');
+    if (v && vh) {
+      var p = v.path, ms = v.t.map(function (t) { return t * 1000; });
+      var netBW = v.net.map(function (x) { return x / v.weight; }), cm = p.h.map(function (x) { return x * 100; });
+      var low = 0; cm.forEach(function (x, k) { if (x < cm[low]) low = k; });
+      plotStack(vh, ms, [
+        { id: id + '-c1', h: 150, ys: netBW, title: '1. Force minus body weight (body weights)', polarity: true, tone: 'up' },
+        { id: id + '-c2', h: 150, ys: p.v, title: '2. Add it up: vertical speed (m/s)', marks: [
+          { i: 0, label: 'lands at ' + fmt(p.v0, 2) },
+          { i: p.v.length - 1, label: 'leaves at ' + fmt(p.takeoff, 2, true) }] },
+        { id: id + '-c3', h: 170, ys: cm, title: '3. Add that up: height (cm)', marks: [
+          { i: low, label: 'lowest: ' + fmt(-cm[low], 2) + ' cm down', place: 'below' }] }
+      ], function (k) {
+        return [
+          { tone: netBW[k] >= 0 ? 'up' : 'down', value: fmt(netBW[k], 2, true), unit: 'BW', label: 'force minus weight' },
+          { tone: 'up', value: fmt(p.v[k], 3), unit: 'm/s', label: 'vertical speed' },
+          { tone: 'up', value: fmt(cm[k], 2), unit: 'cm', label: 'height' }];
+      }, 'Three charts of one contact, ' + fmt(v.contact * 1000, 0) + ' ms. Force minus body weight. Vertical speed, from ' + fmt(p.v0, 2) + ' m/s at landing to ' + fmt(p.takeoff, 2, true) +
+        ' at take-off. Height, sinking ' + fmt(p.sink * 100, 2) + ' cm at ' + fmt(p.lowAt * 1000, 0) + ' ms and ending ' + fmt(p.end * 100, 2) + ' cm from where it started. Every value is in the columns below.');
+    }
+    if (f && fh) {
+      var W = M.mass * L.G, fms = f.t.map(function (t) { return t * 1000; }), fBW = f.f.map(function (x) { return x / W; }), dv = f.dv;
+      var lo = 0, hi = 0; fBW.forEach(function (x, k) { if (x < fBW[lo]) lo = k; if (x > fBW[hi]) hi = k; });
+      var labels = [];
+      if (fBW[lo] < 0) labels.push({ x: fms[lo], y: fBW[lo] / 2, dy: '0.35em', text: 'braking ' + fmt(f.braking, 3) + ' m/s' });
+      if (fBW[hi] > 0) labels.push({ x: fms[hi], y: fBW[hi] / 2, dy: '0.35em', text: 'push-off ' + fmt(f.pushOff, 3) + ' m/s' });
+      plotStack(fh, fms, [{ id: id + '-c4', h: 190, ys: fBW, title: '4. Forward-and-back force (body weights)', polarity: true, tone: 'brake', labels: labels }], function (k) {
+        return [
+          { tone: fBW[k] >= 0 ? 'up' : 'brake', value: fmt(fBW[k], 3, true), unit: 'BW', label: fBW[k] >= 0 ? 'pushing off' : 'braking' },
+          { tone: 'up', value: fmt(dv[k], 3, true), unit: 'm/s', label: 'speed change so far' }];
+      }, 'Forward-and-back force through contact: braking ' + fmt(f.braking, 3) + ' m/s, push-off ' + fmt(f.pushOff, 3) + ' m/s, a difference of ' + fmt(f.diff, 3, true) + ' m/s. Every value is in the columns below.');
+    }
+    FITS.forEach(function (fc) { drawFitChart(fc); });
+  }
+  function csv(which) {
+    var v = M.vert, f = M.fore, lines;
+    if (which === 'v' && ready(v)) {
+      lines = ['time_ms,force_N,force_minus_weight_N,acceleration_m_s2,speed_change_m_s,speed_m_s,height_cm'].concat(v.t.map(function (t, k) {
+        return [csvNum(t * 1000, 3), csvNum(v.f[k], 3), csvNum(v.net[k], 3), csvNum(v.acc[k], 5), csvNum(v.dv[k], 6), csvNum(v.path.v[k], 6), csvNum(v.path.h[k] * 100, 5)].join(',');
+      }));
+      download('lesson-10-vertical.csv', lines.join('\n') + '\n');
+    } else if (which === 'f' && ready(f)) {
+      lines = ['time_ms,force_N,acceleration_m_s2,speed_change_m_s'].concat(f.t.map(function (t, k) {
+        return [csvNum(t * 1000, 3), csvNum(f.f[k], 3), csvNum(f.acc[k], 5), csvNum(f.dv[k], 6)].join(',');
+      }));
+      download('lesson-10-forward-and-back.csv', lines.join('\n') + '\n');
+    }
+  }
+
+  // ── Part 2 ──
+  function fitEl(fid, name) { return q('[data-fit="' + fid + '"] [data-f="' + name + '"]'); }
+  function fitModel(fc) {
+    var d = st.fits[fc.id], p = L.parseRows(d.rows), three = !!fc.rateCols && p.rows.some(function (r) { return r.length >= 3; });
+    var col = three ? d.col : 0;
+    var rows = p.rows.map(function (r) { return three && r.length >= 3 ? [r[col], r[r.length - 1]] : [r[0], r[r.length - 1]]; });
+    var by = d.by[d.col] || {};
+    var res = L.cutRate(rows, readNum(by.ref), readNum(d.cut));
+    return { p: p, three: three, rows: rows, by: by, res: res };
+  }
+  function fitChecks(F, d, fc) {
+    var r = F.res;
+    if (!r.ok) return null;
+    var alt = [];
+    if (F.three) {
+      var oc = d.col === 0 ? 1 : 0, ob = d.by[oc] || {};
+      var orows = L.parseRows(d.rows).rows.filter(function (x) { return x.length >= 3; }).map(function (x) { return [x[oc], x[x.length - 1]]; });
+      var o = L.cutRate(orows, readNum(ob.ref) > 0 ? readNum(ob.ref) : r.ref, readNum(d.cut));
+      if (o.ok) alt = [{ rate: o.rate, pct: o.quicker, note: 'That’s the answer with the other step rates (' + fc.rateCols[oc].toLowerCase() + '). The line here uses the ' + fc.rateCols[d.col].toLowerCase() + ' ones.' }];
+    }
+    var tableAlt = r.fromTable ? 'That’s ' + d.cut + '% below the table’s own braking at the starting rate. The lesson asks for ' + d.cut + '% below the line’s value there.' : null;
+    return {
+      rate: L.compare('rate', F.by.rate, r.rate, alt.map(function (a) { return { value: a.rate, note: a.note }; })
+        .concat(tableAlt ? [{ value: r.fromTable.rate, note: tableAlt }] : [])),
+      pct: L.compare('pct', F.by.pct, r.quicker, alt.map(function (a) { return { value: a.pct, note: a.note }; })
+        .concat(tableAlt ? [{ value: r.fromTable.quicker, note: tableAlt }] : [])
+        .concat([{ value: r.rate - r.ref, note: 'That’s the change in step rate, not a percentage of the rate you started from.' }]))
+    };
+  }
+  function drawFit(fc) {
+    var d = st.fits[fc.id], F = fitModel(fc), r = F.res;
+    var status = F.p.error ? F.p.error : F.p.rows.length ? plural(F.p.rows.length, 'row') + (F.p.skipped ? ' (' + plural(F.p.skipped, 'line') + ' of text left out)' : '') + '.' : '';
+    fitEl(fc.id, 'status').textContent = status;
+    var wrap = fitEl(fc.id, 'colwrap');
+    if (wrap) wrap.hidden = !F.three;
+    var c = d.checked ? fitChecks(F, d, fc) : null;
+    ['rate', 'pct'].forEach(function (k) {
+      q('[data-fit="' + fc.id + '"] [data-fres="' + k + '"]').innerHTML = c ? resultHtml(c[k]) : '';
+    });
+    var msg = '';
+    if (d.checked && !r.ok) msg = r.message;
+    else if (c) { var n = ['rate', 'pct'].filter(function (k) { return c[k].status === 'match' || c[k].status === 'off'; }).length; msg = n ? '' : 'Type your answers, then check.'; }
+    fitEl(fc.id, 'msg').textContent = msg;
+    var btn = fitEl(fc.id, 'show'), box = fitEl(fc.id, 'reveal');
+    btn.setAttribute('aria-expanded', d.shown ? 'true' : 'false');
+    btn.textContent = d.shown ? 'Hide the page’s numbers' : 'Show the page’s numbers';
+    btn.disabled = !r.ok && !d.shown;
+    box.hidden = !d.shown;
+    if (!d.shown) { box.innerHTML = ''; return; }
+    if (!r.ok) { box.innerHTML = '<p class="esl-small">' + esc(r.message) + '</p>'; return; }
+    var bdp = sigDp(r.atRef), idp = sigDp(r.line.intercept), sdp = sigDp(r.line.slope);
+    function row(label, val) { return '<tr><th scope="row">' + esc(label) + '</th><td class="num">' + val + '</td></tr>'; }
+    box.innerHTML = '<div class="esl-table-wrap crs-fc-tw"><table class="esl-table"><tbody>' +
+      row('The line: braking = intercept + slope × rate', fmt(r.line.intercept, idp) + ' ' + term(r.line.slope, sdp) + ' × rate') +
+      row('Braking on the line at ' + short(r.ref, 2), fmt(r.atRef, bdp)) +
+      row(r.cut + '% less than that', fmt(r.target, bdp)) +
+      row('Step rate where the line gets there', fmt(r.rate, 2)) +
+      row('How much quicker than ' + short(r.ref, 2), fmt(r.quicker, 2, true) + '%') +
+      '</tbody></table></div>' +
+      '<p class="esl-small crs-fc-hint">Step rate = (' + fmt(r.target, bdp) + ' ' + MINUS + ' ' + fmt(r.line.intercept, idp) + ') ÷ ' + (r.line.slope < 0 ? '(' + fmt(r.line.slope, sdp) + ')' : fmt(r.line.slope, sdp)) + ' = ' + fmt(r.rate, 2) +
+      ', and ' + fmt(r.rate, 2) + ' ÷ ' + short(r.ref, 2) + ' ' + MINUS + ' 1 = ' + fmt(r.quicker, 2, true) + '%.' +
+      (r.points.length === 2 ? ' With two rows, the line goes through both, so this is reading between them.' : '') + '</p>' +
+      '<div data-fchart></div>';
+    drawFitChart(fc);
+  }
+  function drawFitChart(fc) {
+    var d = st.fits[fc.id];
+    if (!d.shown) return;
+    var el = q('[data-fit="' + fc.id + '"] [data-fchart]'), F = fitModel(fc);
+    if (el && F.res.ok) fitChart(el, F.res, F.three && fc.rateCols ? 'Step rate, ' + fc.rateCols[d.col].toLowerCase() : 'Step rate');
+  }
+
+  // ── wiring ──
+  function recompute() { M = compute(st); drawInputs(); drawResults(); drawReveal(); }
+  function staleResults() {
+    if (!st.checked) return;
+    st.checked = false;
+    drawResults();
+    part('checkmsg').textContent = 'Changed since you checked. Check again.';
+  }
+  host.addEventListener('input', function (e) {
+    var t = e.target;
+    var inKey = t.getAttribute('data-in'), ansKey = t.getAttribute('data-ans'), fKey = t.getAttribute('data-f');
+    if (inKey) {
+      st[inKey] = inKey === 'flip' ? !!t.checked : t.value;
+      M = compute(st); drawInputs();
+      if (st.checked) staleResults();
+      drawReveal();
+    } else if (ansKey) {
+      st.ans[ansKey] = t.value;
+      if (st.checked) staleResults();
+      if (st.shown) drawReveal();
+    } else if (fKey) {
+      var card = t.closest('[data-fit]'), fid = card.getAttribute('data-fit'), d = st.fits[fid];
+      if (fKey === 'rows' || fKey === 'cut') d[fKey] = t.value;
+      else { d.by[d.col] = d.by[d.col] || { ref: '', rate: '', pct: '' }; d.by[d.col][fKey] = t.value; }
+      if (d.checked) d.checked = false;
+      drawFit(FITS.filter(function (f) { return f.id === fid; })[0]);
+    } else return;
+    changed();
+  });
+  host.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b || !host.contains(b)) return;
+    var segEl = b.closest('[data-seg]');
+    if (segEl) {
+      var name = segEl.getAttribute('data-seg'), val = b.getAttribute('data-v');
+      segEl.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      if (name.indexOf('col') === 0) {
+        var fid = name.slice(3), d = st.fits[fid];
+        d.col = Number(val); d.checked = false;
+        var by = d.by[d.col] || {};
+        ['ref', 'rate', 'pct'].forEach(function (k) { fitEl(fid, k).value = by[k] || ''; });
+        drawFit(FITS.filter(function (f) { return f.id === fid; })[0]);
+      } else {
+        st[name] = val;
+        recompute();
+        if (st.checked) staleResults();
+      }
+      changed();
+      return;
+    }
+    var act = b.getAttribute('data-act');
+    if (act === 'check') { st.checked = true; drawResults(); if (st.shown) drawReveal(); changed(); }
+    else if (act === 'show') { st.shown = !st.shown; drawReveal(); changed(); }
+    else if (act === 'csv-v') csv('v');
+    else if (act === 'csv-f') csv('f');
+    var fAct = b.getAttribute('data-f');
+    if (fAct === 'check' || fAct === 'show') {
+      var fc = FITS.filter(function (f) { return f.id === b.closest('[data-fit]').getAttribute('data-fit'); })[0], fd = st.fits[fc.id];
+      if (fAct === 'check') fd.checked = true; else fd.shown = !fd.shown;
+      drawFit(fc);
+      changed();
+    }
+  });
+  // Charts are drawn to the width they have.
+  var lastW = 0, raf = 0;
+  if (window.ResizeObserver) {
+    var ro = new ResizeObserver(function () {
+      if (!alive()) { ro.disconnect(); return; }
+      var w = host.clientWidth;
+      if (Math.abs(w - lastW) < 8) return;
+      lastW = w;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(drawCharts);
+    });
+    ro.observe(host);
+  }
+
+  recompute();
+  FITS.forEach(drawFit);
+  lastW = host.clientWidth;
+}
+
+window.CourseForceCurveView = { mount: mount };
+})();

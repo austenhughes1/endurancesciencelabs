@@ -16,6 +16,7 @@
 //   foreAft(pts, opts)                 -> braking, push-off, difference, Rule 2
 //   fitLine(pts)                       -> { n, slope, intercept }
 //   cutRate(rows, ref, cut)            -> where the line is cut% below its value at ref
+//   warnings(rows, opts, vert, fore)   -> what the curve's own numbers suggest is wrong
 //   compare(kind, yours, page, alts)   -> { status, note }
 //
 // Units inside: seconds, newtons, kilograms, m/s. g is 9.81, as in the lessons.
@@ -193,7 +194,10 @@ function warnings(rows, opts, vert, fore) {
   if (fore && fore.ok && fore.f.length > 2) {
     var half = Math.floor(fore.f.length / 3), early = 0, late = 0;
     for (var i = 0; i < half; i++) { early += fore.f[i]; late += fore.f[fore.f.length - 1 - i]; }
-    if (early > 0 && late < 0) out.push('The forward-and-back force starts positive and ends negative. If braking is drawn upward on this curve, tick that box.');
+    if (early > 0 && late < 0) {
+      out.push(opts.flip ? 'With the box ticked, the forward-and-back force starts positive and ends negative. If braking is drawn downward on this curve, untick it.'
+        : 'The forward-and-back force starts positive and ends negative. If braking is drawn upward on this curve, tick that box.');
+    }
   }
   return out;
 }

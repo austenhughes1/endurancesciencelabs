@@ -5,7 +5,7 @@
 // may name a widget id; CourseWidgets.render(id, host, ctx) draws a known one and
 // a neutral "not available yet" note for any other, so content naming a
 // future widget never breaks the page. Browser only; the arithmetic lives in
-// courses/lib/ (stride-model.js, metric-table.js), which has its own suites.
+// courses/lib/ (stride-model.js, metric-table.js, force-curve.js), which has its own suites.
 // ctx (from app.js) is what a widget that reads runs or saves needs.
 // ════════════════════════════════════════════════════════════════
 (function () {
@@ -70,7 +70,8 @@ function strideCalculator(host) {
 
 var WIDGETS = {
   'stride-calculator': strideCalculator,
-  'metric-table': function (host, ctx) { CourseMetricTableView.mount(host, ctx); }
+  'metric-table': function (host, ctx) { CourseMetricTableView.mount(host, ctx); },
+  'force-curve-check': function (host, ctx) { CourseForceCurveView.mount(host, ctx); }
 };
 
 function render(widgetId, host, ctx) {

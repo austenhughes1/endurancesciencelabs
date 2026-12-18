@@ -144,6 +144,8 @@ var vn = F.vertical(F.points([[0, 0], [100, 2.5], [200, 0]], 1, { time: 'ms', fo
 ok('body weights read as newtons', F.warnings([[0, 0], [100, 2.5], [200, 0]], { time: 'ms', force: 'n' }, vn, null).some(function (w) { return /in body weights/.test(w); }));
 var fu = F.foreAft(F.points(fa.map(function (r) { return [r[0], -r[1]]; }), 1, { time: 'ms', force: 'bw', mass: 64 }), { mass: 64 });
 ok('braking drawn upward', F.warnings(fa, { time: 'ms', force: 'bw' }, null, fu).some(function (w) { return /drawn upward/.test(w); }));
+var fd = F.foreAft(F.points(fa, 1, { time: 'ms', force: 'bw', mass: 64, flip: true }), { mass: 64 });
+ok('braking drawn downward but flipped', F.warnings(fa, { time: 'ms', force: 'bw', flip: true }, null, fd).some(function (w) { return /untick/.test(w); }));
 eq('a clean curve has none', F.warnings(rows, { time: 'ms', force: 'bw' }, hs, s), []);
 
 // ── Part 2: the line and the 10% cut ──────────────────────────────
