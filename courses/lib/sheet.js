@@ -794,7 +794,15 @@ function parsePaste(text) {
   var s = String(text == null ? '' : text).replace(/\r\n?/g, '\n').replace(/\n+$/, '');
   if (!s) return [];
   var lines = s.split('\n').slice(0, MAX_ROWS), rows;
-  if (s.indexOf('\t') >= 0) rows = lines.map(function (l) { return csvSplit(l, '\t'); });
+  if (s.indexOf('\t') >= 0) {
+    rows = lines.map(function (l) { return csvSplit(l, '\t'); });
+    // A copy from a spreadsheet set up with decimal commas: 0,55 is 0.55,
+    // unless something else in the copy uses a decimal point.
+    var cellsIn = [].concat.apply([], rows);
+    if (cellsIn.some(function (x) { return /^\s*[+-]?\d*,\d+\s*$/.test(x); }) && !cellsIn.some(function (x) { return /^\s*[+-]?\d*\.\d+\s*$/.test(x); })) {
+      rows = rows.map(function (r) { return r.map(function (x) { return /^\s*[+-]?\d*,\d+\s*$/.test(x) ? x.trim().replace(',', '.') : x; }); });
+    }
+  }
   else if (lines.some(function (l) { return l.indexOf(';') >= 0; })) {
     rows = lines.map(function (l) { return csvSplit(l, ';').map(function (x) { return x.trim().replace(/^([+-]?\d*),(\d+)$/, '$1.$2'); }); });
   } else if (lines.some(function (l) { return l.indexOf(',') >= 0; })) rows = lines.map(function (l) { return csvSplit(l, ',').map(function (x) { return x.trim(); }); });

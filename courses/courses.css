@@ -174,7 +174,7 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .crs-fc-grid2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px 18px }
 .crs-fc-data { font:400 12px/1.5 var(--mono); white-space:pre; overflow-wrap:normal; overflow-x:auto }
 .crs-fc .esl-field > .esl-small { margin:0 }
-.crs-fc-set { display:flex; flex-wrap:wrap; align-items:flex-start; gap:14px 20px; margin-top:16px }
+.crs-fc-set { display:flex; flex-wrap:wrap; align-items:flex-end; gap:14px 20px; margin-top:16px }
 .crs-fc .esl-field > .esl-seg { align-self:flex-start }
 .crs-fc-num { width:170px }
 .crs-fc-check { display:flex; align-items:center; gap:8px; margin:14px 0 0; font:400 14px/1.4 var(--ui); color:var(--text); cursor:pointer }
@@ -184,6 +184,11 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .crs-fc-ans fieldset { display:grid; gap:12px; align-content:start; min-width:0; margin:0; padding:0; border:0 }
 .crs-fc-legend { padding:0; margin-bottom:12px; font:700 13px/1.4 var(--ui); color:var(--text) }
 .crs-fc-resline { min-height:18px; margin:0 }
+.crs-fc-eq { font:600 12px/1.45 var(--mono); font-variant-numeric:tabular-nums; color:var(--muted2) }
+.crs-fc-colf { width:220px }
+.crs-fc-startf { margin-top:14px }
+.crs-fc-box { margin:10px 0 0 }
+.crs-fc-box + .crs-fc-box { margin-top:2px }
 .crs-fc-res { font:600 12px/1.45 var(--ui) }
 .crs-fc-res--ok { color:var(--good-ink) }
 .crs-fc-res--off { color:var(--bad-ink) }
@@ -239,7 +244,80 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
   .crs-fc { padding:16px 14px }
   .crs-fc-grid2, .crs-fc-ans { grid-template-columns:minmax(0, 1fr) }
   .crs-fc-num { width:auto; flex:1 1 140px }
+  .crs-fc-colf { width:auto; flex:1 1 140px }
   .crs-fc-fit { padding:14px 12px }
+}
+
+/* ── the lesson spreadsheet (courses/sheet.js) ── */
+.crs-sh { --sh-line:#02b49d; --sh-cell:88px; --sh-row:26px; margin-top:12px }
+html[data-theme="light"] .crs-sh { --sh-line:#088776 }
+.crs-sh-h { margin:0 0 10px; font:700 14px/1.4 var(--ui); color:var(--text) }
+.crs-sh-tabs { display:flex; gap:2px; border-bottom:1px solid var(--border2) }
+.crs-sh-tab { margin-bottom:-1px; padding:7px 14px; font:600 13px/1.3 var(--ui); color:var(--muted2); background:none; border:1px solid transparent; border-bottom:0; border-radius:var(--r-md) var(--r-md) 0 0; cursor:pointer }
+.crs-sh-tab:hover { color:var(--text) }
+.crs-sh-tab[aria-selected="true"] { color:var(--text); background:var(--panel2); border-color:var(--border2) }
+.crs-sh-tab:focus-visible { outline:2px solid var(--accent-ink); outline-offset:-2px }
+.crs-sh-bar { display:flex; align-items:stretch; margin-top:8px; background:var(--panel2); border:1px solid var(--border2); border-radius:var(--r-md); overflow:hidden }
+.crs-sh-addr { flex:0 0 64px; font:700 12px/34px var(--mono); color:var(--muted2); text-align:center; border-right:1px solid var(--border2) }
+.crs-sh-fx { flex:1 1 auto; min-width:0; height:34px; padding:0 10px; font:400 13px/34px var(--mono); color:var(--text); background:transparent; border:0; outline:none }
+.crs-sh-fx:focus { box-shadow:inset 0 0 0 2px var(--accent-line) }
+.crs-sh-wrap { position:relative; max-height:420px; margin-top:8px; overflow:auto; background:var(--panel); border:1px solid var(--border2); border-radius:var(--r-md); overscroll-behavior:contain }
+.crs-sh-grid { border-collapse:separate; border-spacing:0; table-layout:fixed; font:400 12px/1 var(--mono); color:var(--text); outline:none }
+.crs-sh-grid :is(th, td) { box-sizing:border-box; height:var(--sh-row); padding:0 6px; white-space:nowrap; overflow:hidden; border-right:1px solid var(--border); border-bottom:1px solid var(--border) }
+.crs-sh-grid td { width:var(--sh-cell); min-width:var(--sh-cell); max-width:var(--sh-cell); font-variant-numeric:tabular-nums; cursor:cell }
+.crs-sh-grid thead th { position:sticky; top:0; z-index:4; font:600 11px/var(--sh-row) var(--ui); color:var(--muted2); text-align:center; background:var(--panel2); cursor:pointer; user-select:none }
+.crs-sh-grid tbody th { position:sticky; left:0; z-index:3; width:44px; min-width:44px; font:600 11px var(--ui); color:var(--muted2); text-align:center; background:var(--panel2); cursor:pointer; user-select:none }
+.crs-sh-grid thead th.crs-sh-corner { left:0; z-index:5; width:44px; min-width:44px }
+.crs-sh-grid th.crs-sh-hi { color:var(--text); background:var(--accent-wash-2) }
+.crs-sh-n { text-align:right }
+.crs-sh-b { text-align:center }
+.crs-sh-e { text-align:center; font-weight:700; color:var(--bad-ink) }
+.crs-sh-grid td.crs-sh-o { overflow:visible }
+.crs-sh-sel, .crs-sh-cur, .crs-sh-copy, .crs-sh-pt, .crs-sh-fillbox { position:absolute; z-index:2; box-sizing:border-box; pointer-events:none }
+.crs-sh-sel { background:var(--accent-wash); border:1px solid var(--accent-line) }
+.crs-sh-cur { border:2px solid var(--accent-ink) }
+.crs-sh-wrap:not(:focus-within) .crs-sh-cur { border-color:var(--muted2) }
+.crs-sh-copy { border:2px dashed var(--accent-ink) }
+.crs-sh-pt { border:2px dashed var(--purple-ink); background:var(--purple-wash) }
+.crs-sh-fillbox { border:1px dashed var(--text) }
+.crs-sh-handle { position:absolute; z-index:3; width:9px; height:9px; margin:-5px 0 0 -5px; background:var(--accent-ink); border:1px solid var(--panel); cursor:crosshair; touch-action:none }
+.crs-sh-handle[hidden] { display:none }
+@media (pointer:coarse) { .crs-sh-handle { width:18px; height:18px; margin:-9px 0 0 -9px; border-radius:50% } }
+.crs-sh-edit { position:absolute; z-index:6; box-sizing:border-box; padding:0 5px; font:400 12px var(--mono); color:var(--text); background:var(--panel); border:2px solid var(--accent-ink); border-radius:0; outline:none; box-shadow:var(--shadow-pop) }
+.crs-sh-msg { min-height:18px; margin:6px 0 0; font:400 12px/1.5 var(--ui); color:var(--muted2) }
+.crs-sh-msg--bad { color:var(--warn-ink) }
+.crs-sh-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px }
+.crs-sh-help { margin-top:12px; font:400 13px/1.6 var(--ui); color:var(--text) }
+.crs-sh-help summary { font-weight:600; cursor:pointer }
+.crs-sh-help ul { margin:8px 0 0; padding-left:20px; max-width:var(--w-prose) }
+.crs-sh-help li + li { margin-top:4px }
+.crs-sh-help code { padding:1px 5px; font:400 12px var(--mono); background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-sm) }
+.crs-sh-graph { margin-top:20px; padding-top:16px; border-top:1px solid var(--border) }
+.crs-sh-gset { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px 16px; margin-bottom:12px }
+.crs-sh-gset .esl-field { width:190px }
+.crs-sh-gset .esl-field:has(.esl-seg) { width:auto }
+.crs-sh-gset .esl-seg { align-self:flex-start }
+.crs-sh-fit { display:flex; align-items:center; gap:8px; min-height:36px; font:400 14px/1.4 var(--ui); color:var(--text); cursor:pointer }
+.crs-sh-fit[hidden] { display:none }
+.crs-sh-gnote { margin:6px 0 0 }
+.crs-sh-plot { position:relative; border-radius:var(--r-md) }
+.crs-sh-plot:focus-visible { outline-offset:4px }
+.crs-sh-svg { display:block; overflow:visible; touch-action:pan-y }
+.crs-sh-svg + .crs-sh-svg { margin-top:6px }
+.crs-sh-ctitle { font:600 12px var(--ui); fill:var(--text) }
+.crs-sh-tick { font:400 11px var(--mono); fill:var(--muted2) }
+.crs-sh-gline { stroke:var(--border); stroke-width:1 }
+.crs-sh-zero { stroke:var(--border2); stroke-width:1 }
+.crs-sh-line { fill:none; stroke:var(--sh-line); stroke-width:2; stroke-linejoin:round; stroke-linecap:round }
+.crs-sh-dot { fill:var(--sh-line); stroke:var(--panel); stroke-width:2 }
+.crs-sh-fitline { stroke:var(--muted2); stroke-width:1.5; stroke-dasharray:6 4 }
+.crs-sh-cross { stroke:var(--muted2); stroke-width:1 }
+.crs-sh-tip { position:absolute; z-index:2; padding:8px 10px; font:400 12px/1.55 var(--ui); color:var(--muted2); white-space:nowrap; background:var(--panel); border:1px solid var(--border2); border-radius:var(--r-md); box-shadow:var(--shadow-pop); pointer-events:none }
+.crs-sh-tip strong { font:700 12px/1.55 var(--mono); font-variant-numeric:tabular-nums; color:var(--text) }
+.crs-sh-tip-head { margin-bottom:2px; font:600 12px/1.4 var(--ui); color:var(--text) }
+@media (max-width:700px) {
+  .crs-sh-wrap { max-height:360px }
+  .crs-sh-gset .esl-field { width:calc(50% - 8px) }
 }
 
 .crs-lesson-sources { margin-top:28px; padding-top:16px; border-top:1px solid var(--border) }

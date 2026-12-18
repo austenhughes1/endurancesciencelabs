@@ -209,6 +209,8 @@ eq('nothing beside it', S.fillExtent([['=1']], { r1: 0, c1: 0, r2: 0, c2: 0 }), 
 
 // ── pasting ───────────────────────────────────────────────────────
 eq('from Excel or Sheets', S.parsePaste('Time\tForce\r\n0\t0.1\r\n4\t0.5\r\n'), [['Time', 'Force'], ['0', '0.1'], ['4', '0.5']]);
+eq('a spreadsheet copy with decimal commas', S.parsePaste('Time\tForce\n0\t0,1\n4,5\t0,55'), [['Time', 'Force'], ['0', '0.1'], ['4.5', '0.55']]);
+eq('but not when the copy has decimal points too', S.parsePaste('1,250\t0.5'), [['1,250', '0.5']]);
 eq('semicolons with decimal commas', S.parsePaste('0;0,1\n4,5;0,55'), [['0', '0.1'], ['4.5', '0.55']]);
 eq('a CSV with quotes', S.parsePaste('x,y\n"1,5",2\n"say ""hi""",3'), [['x', 'y'], ['1,5', '2'], ['say "hi"', '3']]);
 eq('a digitizer’s spaces between numbers', S.parsePaste(' 0  0.1\n4 0.5'), [['0', '0.1'], ['4', '0.5']]);

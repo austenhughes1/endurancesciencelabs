@@ -2,17 +2,23 @@
 // courses/force-curve.js
 //
 // The "force-curve-check" widget (docs/courses.md, "Force curve check"):
-// Module 2's build lesson. The learner does the sums in their own
-// spreadsheet, pastes the same digitized points here, types in what they got
-// and checks it. Then they can open the page's own numbers: a summary, the
-// two steady-running checks, the first slice worked out step by step, the
-// charts and every column (with a CSV download). Part 2's two studies get a
-// card each: rows of step rate and braking, a straight line, and where it
-// comes to 10% less braking, checked the same way.
+// Module 2's build lesson. A spreadsheet with a graph (courses/sheet.js),
+// tabs Curve and Step rate: the learner pastes the digitized points into it
+// and does the sums there, or in their own spreadsheet, then types in what
+// they got (or =D48, pointing at a cell) and checks it. The page reads the
+// points from the columns the learner names. Then they can open the page's
+// own numbers: a summary, the two steady-running checks, the first slice
+// worked out step by step, the charts and every column (with a CSV download).
+// Part 2's two studies get a card each: rows of step rate and braking, a
+// straight line, and where it comes to 10% less braking, checked the same
+// way; a card can put its rows in the Step rate tab.
 //
 // Nothing here reads runs. Everything typed is saved with the learner's
-// course progress (courseState.builds["module-02/l10"]), as typed.
-// The arithmetic is courses/lib/force-curve.js.
+// course progress (courseState.builds["module-02/l10"]), as typed; each tab's
+// cells as one JSON string (arrays of arrays can't go in Firestore, and a
+// merge would keep cleared cells of a map). Saves from before the sheet
+// (the vert and fore boxes' text) are moved into the Curve tab.
+// The arithmetic is courses/lib/force-curve.js and courses/lib/sheet.js.
 //
 // ctx: { saved, save(make, statusEl, now) } from app.js.
 // ════════════════════════════════════════════════════════════════
@@ -20,7 +26,10 @@
 'use strict';
 
 var L = window.CourseForceCurve;
+var S = window.CourseSheet;
 var MINUS = '−';
+var TABS = ['Curve', 'Step rate'];
+var SHEET_MAX = 700000;   // characters of saved cells; the progress document holds 1 MiB
 var seq = 0;
 
 function esc(s) { return esLabs.escapeHtml(s == null ? '' : String(s)); }
@@ -69,13 +78,45 @@ var FITS = [
 function defaults() {
   var fits = {};
   FITS.forEach(function (f) { fits[f.id] = { rows: '', cut: '10', col: 1, by: {}, checked: false, shown: false }; });
-  return { widget: 'force-curve-check', vert: '', fore: '', time: 'ms', force: 'bw', mass: '', step: '', flip: false,
+  return { widget: 'force-curve-check', cols: { time: 'A', vert: 'B', fore: 'C', foreTime: 'A' }, time: 'ms', force: 'bw', mass: '', step: '', flip: false,
     start: 'simple', ans: {}, checked: false, shown: false, fits: fits };
+}
+function colOk(v, blank) { return typeof v === 'string' && (/^[A-Z]$/.test(v) || (blank && v === '')); }
+// The sheet as saved, or, from a save before there was one, the two boxes'
+// points put in the Curve tab: three columns as pasted, or each curve with its
+// own time column (A and B, D and E).
+function restoreSheet(saved) {
+  var sv = saved && saved.sheet;
+  if (sv && Array.isArray(sv.tabs)) {
+    var graphs = {};
+    (Array.isArray(sv.graphs) ? sv.graphs : []).forEach(function (g, k) { if (g && TABS[k]) graphs[TABS[k]] = g; });
+    return { tabs: TABS.map(function (name, k) {
+      var t = sv.tabs.filter(function (x) { return x && x.name === name; })[0] || sv.tabs[k], cells = [];
+      try { cells = JSON.parse(t && typeof t.cells === 'string' ? t.cells : '[]'); } catch (e) { cells = []; }
+      return { name: name, cells: Array.isArray(cells) ? cells : [] };
+    }), active: sv.active === 1 ? 1 : 0, graphs: graphs, cols: null };
+  }
+  var cells = [['Time', 'Vertical force', 'Forward-and-back force']], cols = null;
+  if (saved && (String(saved.vert || '').trim() || String(saved.fore || '').trim())) {
+    var pv = L.parseRows(saved.vert || ''), pf = L.parseRows(saved.fore || '');
+    if (!String(saved.fore || '').trim() && pv.rows.some(function (r) { return r.length >= 3; })) {
+      pv.rows.forEach(function (r) { cells.push([String(r[0]), String(r[1]), r.length >= 3 ? String(r[2]) : '']); });
+    } else {
+      cells[0] = ['Time', 'Vertical force', '', 'Time', 'Forward-and-back force'];
+      for (var i = 0; i < Math.max(pv.rows.length, pf.rows.length); i++) {
+        var a = pv.rows[i], b = pf.rows[i];
+        cells.push([a ? String(a[0]) : '', a ? String(a[1]) : '', '', b ? String(b[0]) : '', b ? String(b[1]) : '']);
+      }
+      cols = { time: 'A', vert: 'B', fore: pf.rows.length ? 'E' : '', foreTime: 'D' };
+    }
+  }
+  return { tabs: [{ name: TABS[0], cells: cells }, { name: TABS[1], cells: [] }], active: 0, graphs: {}, cols: cols };
 }
 function restore(saved) {
   var st = defaults();
   if (!saved) return st;
-  ['vert', 'fore', 'time', 'force', 'mass', 'step', 'start'].forEach(function (k) { if (typeof saved[k] === 'string') st[k] = saved[k]; });
+  ['time', 'force', 'mass', 'step', 'start'].forEach(function (k) { if (typeof saved[k] === 'string') st[k] = saved[k]; });
+  if (saved.cols) ['time', 'vert', 'fore', 'foreTime'].forEach(function (k) { if (colOk(saved.cols[k], k === 'fore')) st.cols[k] = saved.cols[k]; });
   st.flip = !!saved.flip; st.checked = !!saved.checked; st.shown = !!saved.shown;
   if (saved.ans) ANSWERS.forEach(function (a) { if (typeof saved.ans[a.key] === 'string') st.ans[a.key] = saved.ans[a.key]; });
   FITS.forEach(function (f) {
@@ -94,26 +135,39 @@ function restore(saved) {
 }
 
 // ── the page's numbers, from what's typed ─────────────────────────
-function compute(st) {
+// The points: rows of the Curve tab with a number in both columns. A row
+// left out counts only if one of its two cells holds a number or an error:
+// headings aren't worth a mention.
+function sheetPoints(res, ct, cf) {
+  var p = S.pairs(res, 0, ct, cf), vals = res.values[0] || [];
+  p.skipped = p.skipped.filter(function (r) {
+    var a = vals[r] && vals[r][ct], b = vals[r] && vals[r][cf];
+    return typeof a === 'number' || typeof b === 'number' || S.isErr(a) || S.isErr(b);
+  });
+  return p;
+}
+function compute(st, res) {
   var mass = readNum(st.mass), stepMs = readNum(st.step);
-  var pv = L.parseRows(st.vert), pf = L.parseRows(st.fore);
-  var threeCol = !String(st.fore || '').trim() && pv.rows.some(function (r) { return r.length >= 3; });
-  var fRows = threeCol ? pv.rows : pf.rows;
+  var ct = S.colIndex(st.cols.time), cv = S.colIndex(st.cols.vert), cf = st.cols.fore ? S.colIndex(st.cols.fore) : -1, cft = S.colIndex(st.cols.foreTime);
+  var none = { rows: [], rowIndex: [], skipped: [] };
+  var pv = res && cv !== ct ? sheetPoints(res, ct, cv) : none, pf = res && cf >= 0 && cf !== cft ? sheetPoints(res, cft, cf) : none;
   var unit = { time: st.time, force: st.force, mass: mass > 0 ? mass : 0 };
-  var M = { pv: pv, pf: pf, threeCol: threeCol, fRows: fRows, mass: mass, stepMs: stepMs, vert: null, fore: null, notes: [] };
+  var M = { pv: pv, pf: pf, fRows: pf.rows, mass: mass, stepMs: stepMs, vert: null, fore: null, notes: [] };
+  if (cv === ct) M.notes.push('Time and vertical force are both column ' + st.cols.time + '. Choose the column each one is in.');
+  if (cf >= 0 && cf === cft) M.notes.push('The forward-and-back force and its time are both column ' + st.cols.fore + '. Choose the column each one is in.');
   if (pv.rows.length) {
     M.vpts = L.points(pv.rows, 1, unit);
     M.vert = L.vertical(M.vpts, { mass: mass, stepTime: stepMs > 0 ? stepMs / 1000 : null, start: st.start });
-    if (M.vpts.reordered) M.notes.push('The vertical points weren’t in time order, so the page sorted them. Sort yours the same way, or the sums won’t match.');
+    if (M.vpts.reordered) M.notes.push('The vertical points aren’t in time order, so the page sorted them. Sort yours the same way, or the sums won’t match.');
   }
-  if (fRows.length) {
-    M.fpts = L.points(fRows, threeCol ? 2 : 1, { time: st.time, force: st.force, mass: unit.mass, flip: st.flip });
+  if (pf.rows.length) {
+    M.fpts = L.points(pf.rows, 1, { time: st.time, force: st.force, mass: unit.mass, flip: st.flip });
     M.fore = L.foreAft(M.fpts, { mass: mass });
-    if (M.fpts.reordered && !threeCol) M.notes.push('The forward-and-back points weren’t in time order, so the page sorted them. Sort yours the same way.');
+    if (M.fpts.reordered) M.notes.push('The forward-and-back points aren’t in time order, so the page sorted them. Sort yours the same way.');
   }
   if (stepMs !== null && !(stepMs > 0)) M.notes.push('The step time isn’t a positive number, so the page leaves it out.');
   if (M.vert && M.vert.ok && M.vert.problem) M.notes.push(M.vert.problem + ' The page uses the simple starting speed until that’s fixed.');
-  M.notes = M.notes.concat(L.warnings(pv.rows.length ? pv.rows : fRows, { time: st.time, force: st.force, flip: st.flip }, M.vert, M.fore));
+  M.notes = M.notes.concat(L.warnings(pv.rows.length ? pv.rows : pf.rows, { time: st.time, force: st.force, flip: st.flip }, M.vert, M.fore));
   return M;
 }
 function ready(r) { return !!(r && r.ok); }
@@ -145,8 +199,11 @@ function pageAnswer(key, M) {
   }
   return null;
 }
-function check(kind, yours, pa) {
+// y: an answer as resolveAnswer gives it, { text } or { bad }.
+function check(kind, y, pa) {
   if (!pa) return { status: 'none', note: '' };
+  if (y.bad) return { status: 'bad', note: y.bad };
+  var yours = y.text;
   var r = L.compare(kind, yours, pa.value, pa.alts);
   if (r.status === 'off' && pa.also !== undefined && L.compare(kind, yours, pa.also, []).status === 'match') {
     return { status: 'match', note: 'Matches, adding up whole slices by their sign.' };
@@ -354,8 +411,9 @@ function download(name, text) {
 
 // ── the widget ────────────────────────────────────────────────────
 function mount(host, ctx) {
-  var id = 'crs-fc-' + (++seq), st = restore(ctx.saved);
-  var M = null;
+  var id = 'crs-fc-' + (++seq), st = restore(ctx.saved), init = restoreSheet(ctx.saved);
+  if (init.cols) st.cols = init.cols;
+  var M = null, sh = null, live = false, sig = '', tooBig = false;
 
   function seg(name, items, on) {
     return '<div class="esl-seg" role="group" aria-labelledby="' + id + '-' + name + '-l" data-seg="' + name + '">' + items.map(function (x) {
@@ -391,26 +449,29 @@ function mount(host, ctx) {
       '<div class="crs-fc-grid2 crs-fc-fit-ans">' + inp('rate', 'Step rate with that much less braking', '', by.rate) + inp('pct', 'How much quicker that is', '%', by.pct) + '</div>' +
       '<div class="crs-actions"><button type="button" class="esl-btn esl-btn--sm" data-f="check">Check</button>' +
         '<button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-f="show" aria-expanded="false">Show the page’s numbers</button>' +
+        '<button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-f="tosheet">Put these rows in the sheet</button>' +
         '<span class="esl-small" data-f="msg" role="status"></span></div>' +
       '<div data-f="reveal" hidden></div>' +
     '</div>';
   }
 
+  function colField(key, label) {
+    return '<div class="esl-field crs-fc-colf"><label class="esl-label" for="' + id + '-col-' + key + '">' + esc(label) + ' <span class="esl-unit">column</span></label>' +
+      '<select class="esl-select esl-select--sm" id="' + id + '-col-' + key + '" data-col="' + key + '"></select></div>';
+  }
   host.innerHTML =
     '<section class="crs-widget crs-fc" aria-labelledby="' + id + '-t">' +
-      '<h2 class="crs-widget-title" id="' + id + '-t">Check your numbers</h2>' +
-      '<p class="crs-widget-sub">Do the sums in your own spreadsheet first. Then paste the same points here, type in what you got and check it. Once you’ve checked, you can open the page’s own numbers: every column, the charts and both steady-running checks.</p>' +
+      '<h2 class="crs-widget-title" id="' + id + '-t">Work it out here</h2>' +
+      '<p class="crs-widget-sub">Paste your digitized points into the sheet and do the sums there, or in your own spreadsheet if you’d rather. Then type in what you got, or point at the cell it’s in, and check it. Once you’ve checked, you can open the page’s own numbers: every column, the charts and both steady-running checks.</p>' +
 
-      '<h3 class="crs-fc-h">Part 1: your curve</h3>' +
-      '<div class="crs-fc-grid2">' +
-        '<div class="esl-field"><label class="esl-label" for="' + id + '-vert">Vertical force <span class="esl-unit">time, then force</span></label>' +
-          '<textarea class="esl-textarea crs-fc-data" id="' + id + '-vert" data-in="vert" rows="8" spellcheck="false" autocomplete="off" aria-describedby="' + id + '-vert-s">' + esc(st.vert) + '</textarea>' +
-          '<p class="esl-small" id="' + id + '-vert-s" data-box="vert"></p></div>' +
-        '<div class="esl-field"><label class="esl-label" for="' + id + '-fore">Forward-and-back force <span class="esl-unit">time, then force</span></label>' +
-          '<textarea class="esl-textarea crs-fc-data" id="' + id + '-fore" data-in="fore" rows="8" spellcheck="false" autocomplete="off" aria-describedby="' + id + '-fore-s">' + esc(st.fore) + '</textarea>' +
-          '<p class="esl-small" id="' + id + '-fore-s" data-box="fore"></p></div>' +
-      '</div>' +
-      '<p class="esl-small crs-fc-hint">One point per line, straight from your spreadsheet or the digitizer. The two curves can have different times. Three columns (time, vertical, forward-and-back) in the first box work too.</p>' +
+      '<h3 class="crs-fc-h">The sheet</h3>' +
+      '<p class="esl-small crs-fc-hint">There’s a tab for each part. On Curve, put time, vertical force and forward-and-back force in columns A, B and C, under the headings in row 1, and start your own columns at D. If your points are somewhere else, say where under Part 1. The graph under the sheet draws any column against another.</p>' +
+      '<div data-part="sheet"></div>' +
+
+      '<h3 class="crs-fc-h crs-fc-sec">Part 1: your curve</h3>' +
+      '<p class="esl-small crs-fc-hint">Where your points are on the Curve tab. The two curves can each have their own time column.</p>' +
+      '<div class="crs-fc-set">' + colField('time', 'Time') + colField('vert', 'Vertical force') + colField('fore', 'Forward-and-back force') + colField('foreTime', 'Forward-and-back time') + '</div>' +
+      '<p class="esl-small crs-fc-box" data-box="vert" aria-live="polite"></p><p class="esl-small crs-fc-box" data-box="fore" aria-live="polite"></p>' +
       '<div class="crs-fc-set">' +
         '<div class="esl-field"><span class="esl-label" id="' + id + '-time-l">Time is in</span>' + seg('time', [['ms', 'Milliseconds'], ['s', 'Seconds']], st.time) + '</div>' +
         '<div class="esl-field"><span class="esl-label" id="' + id + '-force-l">Force is in</span>' + seg('force', [['bw', 'Body weights'], ['n', 'Newtons']], st.force) + '</div>' +
@@ -425,8 +486,8 @@ function mount(host, ctx) {
       '<div data-part="notes"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Your answers</h3>' +
-      '<p class="esl-small crs-fc-hint">Type what your spreadsheet gave you. Leave a box empty to skip it.</p>' +
-      '<div class="esl-field"><span class="esl-label" id="' + id + '-start-l">The starting speed you used</span>' + seg('start', [['simple', 'Simple'], ['exact', 'Exact']], st.start) +
+      '<p class="esl-small crs-fc-hint">Type what you got, or = and the cell it’s in on the Curve tab, like =D48. Leave a box empty to skip it.</p>' +
+      '<div class="esl-field crs-fc-startf"><span class="esl-label" id="' + id + '-start-l">The starting speed you used</span>' + seg('start', [['simple', 'Simple'], ['exact', 'Exact']], st.start) +
         '<p class="esl-small" data-part="startnote"></p></div>' +
       '<div class="crs-fc-ans">' +
         '<fieldset><legend class="crs-fc-legend">Vertical</legend>' + ANSWERS.filter(function (a) { return a.group === 'v'; }).map(answerField).join('') + '</fieldset>' +
@@ -442,30 +503,87 @@ function mount(host, ctx) {
       '</div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 2: what would 10% less braking take?</h3>' +
-      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from.</p>' +
+      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. You can work these out on the sheet’s Step rate tab, and an answer can be a cell there, like =B9.</p>' +
       FITS.map(fitCard).join('') +
 
-      '<div class="crs-actions crs-fc-foot"><span class="esl-small" data-part="status" role="status">' + (ctx.saved ? 'Saved' : 'Not saved yet') + '</span></div>' +
+      '<div class="crs-actions crs-fc-foot"><span class="esl-small crs-fc-res--bad" data-part="big" hidden>The sheet is too big to save, so the version saved last is kept. Clear some rows and it’ll save again.</span>' +
+        '<span class="esl-small" data-part="status" role="status">' + (ctx.saved ? 'Saved' : 'Not saved yet') + '</span></div>' +
     '</section>';
 
   function q(sel) { return host.querySelector(sel); }
   function part(name) { return q('[data-part="' + name + '"]'); }
   function alive() { return document.body.contains(host) && !!part('reveal'); }
-  function snapshot() { return JSON.parse(JSON.stringify(st)); }
+  // What's saved: the settings and answers, and the sheet with each tab's
+  // cells as one string. A sheet too big for the progress document is left
+  // as it was last saved, and the page says so.
+  function snapshot() {
+    var out = JSON.parse(JSON.stringify(st));
+    if (!sh) return out;
+    var ss = sh.state(), size = 0;
+    var tabs = ss.tabs.map(function (t) { var cells = JSON.stringify(t.cells); size += cells.length; return { name: t.name, cells: cells }; });
+    tooBig = size > SHEET_MAX;
+    if (!tooBig) out.sheet = { tabs: tabs, active: ss.active, graphs: TABS.map(function (n) { return ss.graphs[n] || null; }) };
+    setTimeout(bigNote, 0);
+    return out;
+  }
+  function bigNote() {
+    var el = part('big');
+    if (el) el.hidden = !tooBig;
+  }
   function changed() { ctx.save(snapshot, part('status'), false); }
+  // An answer as typed, or, typed as =D48, the number in that cell (on tab).
+  function resolveAnswer(text, tab) {
+    var s = String(text == null ? '' : text).trim();
+    if (s.charAt(0) !== '=' || !sh) return { text: s };
+    var v = sh.evalIn(tab, s);
+    if (v === null) return { bad: 'That cell is empty.', formula: true };
+    if (S.isErr(v)) return { bad: 'That gives ' + v.error + ': ' + S.explain(v, tab, TABS).replace(/^./, function (c) { return c.toLowerCase(); }), formula: true };
+    if (typeof v !== 'number') return { bad: 'That cell holds text, not a number.', formula: true };
+    return { text: String(v), value: v, formula: true };
+  }
+  function previewHtml(y) {
+    if (!y.formula) return '';
+    if (y.bad) return '<span class="crs-fc-res crs-fc-res--bad">' + esc(y.bad) + '</span>';
+    return '<span class="crs-fc-eq">= ' + esc(fmt(y.value, Math.min(6, sigDp(y.value, 4)))) + '</span>';
+  }
 
   // ── Part 1 ──
-  function boxText(p, unit) {
-    if (p.error) return '<span class="crs-fc-res--bad">' + esc(p.error) + '</span>';
-    if (!p.rows.length) return p.skipped ? 'No rows of numbers yet.' : '';
+  // "row 4", "rows 4 and 9", "rows 4, 9 and 12", "rows 4, 9, 12 and 3 more"
+  function rowList(rs) {
+    var n = rs.map(function (r) { return r + 1; });
+    if (n.length === 1) return 'row ' + n[0];
+    if (n.length <= 3) return 'rows ' + n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+    return 'rows ' + n.slice(0, 3).join(', ') + ' and ' + (n.length - 3) + ' more';
+  }
+  function boxText(name, p, unit, tc, fc) {
+    var head = '<strong>' + esc(name) + ':</strong> ';
+    if (!fc) return head + 'not in the sheet. Choose its column above to check it.';
+    if (!p.rows.length) return head + esc('no rows with a number in both ' + tc + ' and ' + fc + ' yet.');
     var ts = p.rows.map(function (r) { return r[0]; });
-    var s = plural(p.rows.length, 'point') + ', ' + fmt(Math.min.apply(null, ts), unit === 's' ? 3 : 0) + ' to ' + fmt(Math.max.apply(null, ts), unit === 's' ? 3 : 0) + ' ' + (unit === 's' ? 's' : 'ms');
-    if (p.skipped) s += ' (' + plural(p.skipped, 'line') + ' of text left out)';
-    return esc(s + '.');
+    var s = plural(p.rows.length, 'point') + ' from ' + tc + ' and ' + fc + ', ' + fmt(Math.min.apply(null, ts), unit === 's' ? 3 : 0) + ' to ' + fmt(Math.max.apply(null, ts), unit === 's' ? 3 : 0) + ' ' + (unit === 's' ? 's' : 'ms');
+    if (p.skipped.length) s += '. ' + rowList(p.skipped).replace(/^./, function (c) { return c.toUpperCase(); }) + (p.skipped.length === 1 ? ' is' : ' are') + ' left out: one of the two cells isn’t a number';
+    return head + esc(s + '.');
+  }
+  function colOptions(sel, blank) {
+    var hs = sh ? sh.headers(0) : [], h = blank ? '<option value=""' + (sel === '' ? ' selected' : '') + '>Not in the sheet</option>' : '';
+    for (var c = 0; c < S.MAX_COLS; c++) {
+      var L2 = S.colName(c);
+      h += '<option value="' + L2 + '"' + (L2 === sel ? ' selected' : '') + '>' + esc(L2 + (hs[c] ? ' · ' + hs[c] : '')) + '</option>';
+    }
+    return h;
+  }
+  var colSig = null;
+  function drawCols() {
+    var s2 = sh ? sh.headers(0).join('\u0001') : '';
+    if (s2 === colSig) return;
+    if (host.querySelector('[data-col]:focus')) return;
+    colSig = s2;
+    ['time', 'vert', 'fore', 'foreTime'].forEach(function (k) { q('[data-col="' + k + '"]').innerHTML = colOptions(st.cols[k], k === 'fore'); });
   }
   function drawInputs() {
-    q('[data-box="vert"]').innerHTML = boxText(M.pv, st.time);
-    q('[data-box="fore"]').innerHTML = M.threeCol ? 'Using the third column of the first box.' : boxText(M.pf, st.time);
+    drawCols();
+    q('[data-box="vert"]').innerHTML = boxText('Vertical', M.pv, st.time, st.cols.time, st.cols.vert);
+    q('[data-box="fore"]').innerHTML = boxText('Forward-and-back', M.pf, st.time, st.cols.foreTime, st.cols.fore);
     var notes = M.notes.slice();
     if ((M.pv.rows.length || M.fRows.length) && !(M.mass > 0)) notes.unshift('Enter a body mass to work out the speeds.');
     part('notes').innerHTML = notes.length ? '<div class="esl-callout esl-callout--warn crs-fc-notes" role="status"><ul class="crs-fc-ul">' +
@@ -482,11 +600,12 @@ function mount(host, ctx) {
   function drawResults() {
     var n = 0, hit = 0, any = ready(M.vert) || ready(M.fore);
     ANSWERS.forEach(function (a) {
-      var el = q('[data-res="' + a.key + '"]');
-      if (!st.checked) { el.innerHTML = ''; return; }
-      var pa = pageAnswer(a.key, M), r = check(a.kind, st.ans[a.key], pa);
+      var el = q('[data-res="' + a.key + '"]'), y = resolveAnswer(st.ans[a.key], 0), pre = previewHtml(y);
+      if (!st.checked) { el.innerHTML = pre; return; }
+      var pa = pageAnswer(a.key, M), r = check(a.kind, y, pa);
       if (r.status === 'match' || r.status === 'off') { n++; if (r.status === 'match') hit++; }
-      el.innerHTML = !pa && String(st.ans[a.key] || '').trim() ? '<span class="crs-fc-res crs-fc-res--bad">' + esc(a.group === 'v' ? 'The page needs the vertical points and a body mass for this one.' : 'The page needs the forward-and-back points and a body mass for this one.') + '</span>' : resultHtml(r);
+      el.innerHTML = !pa && String(st.ans[a.key] || '').trim() ? (y.bad ? pre : (y.formula ? pre + ' ' : '') + '<span class="crs-fc-res crs-fc-res--bad">' + esc(a.group === 'v' ? 'The page needs the vertical points and a body mass for this one.' : 'The page needs the forward-and-back points and a body mass for this one.') + '</span>')
+        : y.bad ? pre : (y.formula ? pre + ' ' : '') + resultHtml(r);
     });
     part('checkmsg').textContent = !st.checked ? '' : !any ? 'Paste your points and enter a body mass, then check.'
       : n ? hit + ' of ' + n + ' match.' : 'Type at least one answer, then check.';
@@ -495,8 +614,8 @@ function mount(host, ctx) {
   function summaryRow(label, unit, page, dp, key, plus) {
     var yours = '';
     if (key && String(st.ans[key] || '').trim()) {
-      var r = check(ANSWERS.filter(function (a) { return a.key === key; })[0].kind, st.ans[key], pageAnswer(key, M));
-      yours = esc(st.ans[key]) + ' ' + (r.status === 'match' ? '<span class="crs-fc-res--ok" aria-label="matches">&#10003;</span>' : r.status === 'off' ? '<span class="crs-fc-res--off" aria-label="doesn’t match">&#10007;</span>' : '');
+      var y = resolveAnswer(st.ans[key], 0), r = check(ANSWERS.filter(function (a) { return a.key === key; })[0].kind, y, pageAnswer(key, M));
+      yours = esc(y.formula && !y.bad ? fmt(y.value, Math.min(6, sigDp(y.value, 4))) : st.ans[key]) + ' ' + (r.status === 'match' ? '<span class="crs-fc-res--ok" aria-label="matches">&#10003;</span>' : r.status === 'off' ? '<span class="crs-fc-res--off" aria-label="doesn’t match">&#10007;</span>' : '');
     }
     return '<tr><th scope="row">' + esc(label) + ' <span class="esl-unit">' + esc(unit) + '</span></th><td class="num">' + fmt(page, dp, plus) + '</td><td class="num">' + yours + '</td></tr>';
   }
@@ -674,10 +793,11 @@ function mount(host, ctx) {
       if (o.ok) alt = [{ rate: o.rate, pct: o.quicker, note: 'That’s the answer with the other step rates (' + fc.rateCols[oc].toLowerCase() + '). The line here uses the ' + fc.rateCols[d.col].toLowerCase() + ' ones.' }];
     }
     var tableAlt = r.fromTable ? 'That’s ' + d.cut + '% below the table’s own braking at the starting rate. The lesson asks for ' + d.cut + '% below the line’s value there.' : null;
+    var yr = resolveAnswer(F.by.rate, 1), yp = resolveAnswer(F.by.pct, 1);
     return {
-      rate: L.compare('rate', F.by.rate, r.rate, alt.map(function (a) { return { value: a.rate, note: a.note }; })
+      rate: yr.bad ? { status: 'bad', note: yr.bad } : L.compare('rate', yr.text, r.rate, alt.map(function (a) { return { value: a.rate, note: a.note }; })
         .concat(tableAlt ? [{ value: r.fromTable.rate, note: tableAlt }] : [])),
-      pct: L.compare('pct', F.by.pct, r.quicker, alt.map(function (a) { return { value: a.pct, note: a.note }; })
+      pct: yp.bad ? { status: 'bad', note: yp.bad } : L.compare('pct', yp.text, r.quicker, alt.map(function (a) { return { value: a.pct, note: a.note }; })
         .concat(tableAlt ? [{ value: r.fromTable.quicker, note: tableAlt }] : [])
         .concat([{ value: r.rate - r.ref, note: 'That’s the change in step rate, not a percentage of the rate you started from.' }]))
     };
@@ -690,8 +810,10 @@ function mount(host, ctx) {
     if (wrap) wrap.hidden = !F.three;
     var c = d.checked ? fitChecks(F, d, fc) : null;
     ['rate', 'pct'].forEach(function (k) {
-      q('[data-fit="' + fc.id + '"] [data-fres="' + k + '"]').innerHTML = c ? resultHtml(c[k]) : '';
+      var y = resolveAnswer(F.by[k], 1), pre = previewHtml(y);
+      q('[data-fit="' + fc.id + '"] [data-fres="' + k + '"]').innerHTML = c && !y.bad ? (pre ? pre + ' ' : '') + resultHtml(c[k]) : pre;
     });
+    fitEl(fc.id, 'tosheet').disabled = !F.p.rows.length;
     var msg = '';
     if (d.checked && !r.ok) msg = r.message;
     else if (c) { var n = ['rate', 'pct'].filter(function (k) { return c[k].status === 'match' || c[k].status === 'off'; }).length; msg = n ? '' : 'Type your answers, then check.'; }
@@ -725,8 +847,44 @@ function mount(host, ctx) {
     if (el && F.res.ok) fitChart(el, F.res, F.three && fc.rateCols ? 'Step rate, ' + fc.rateCols[d.col].toLowerCase() : 'Step rate');
   }
 
+  // ── Part 2 rows into the sheet ──
+  function toSheet(fc) {
+    var F = fitModel(fc);
+    if (!F.p.rows.length || !sh) return;
+    var head = F.three ? ['Asked for', 'Measured', 'Braking'] : ['Step rate', 'Braking'];
+    var rows = [[fc.title], head].concat(F.p.rows.map(function (r) {
+      return F.three ? [String(r[0]), String(r[1]), String(r[r.length - 1])] : [String(r[0]), String(r[r.length - 1])];
+    }));
+    var c = sh.firstEmptyCols(1, head.length + 1);
+    if (c > 0) c += 1;
+    if (c < 0 || c + head.length > S.MAX_COLS) { fitEl(fc.id, 'msg').textContent = 'There’s no room left on the Step rate tab. Clear some columns first.'; return; }
+    sh.setBlock(1, 0, c, rows);
+    fitEl(fc.id, 'msg').textContent = 'They’re on the Step rate tab, in ' + S.addr(0, c) + ':' + S.addr(rows.length - 1, c + head.length - 1) + '.';
+  }
+
   // ── wiring ──
-  function recompute() { M = compute(st); drawInputs(); drawResults(); drawReveal(); }
+  // What the checks depend on: the points and the answers' values. A change
+  // anywhere else in the sheet leaves a check standing.
+  function signature() {
+    return JSON.stringify([M.pv.rows, M.pf.rows, ANSWERS.map(function (a) { return resolveAnswer(st.ans[a.key], 0); })]);
+  }
+  var fitSig = {};
+  function fitSignature(fc) { var d = st.fits[fc.id], by = d.by[d.col] || {}; return JSON.stringify([resolveAnswer(by.rate, 1), resolveAnswer(by.pct, 1)]); }
+  function recompute() { M = compute(st, sh ? sh.result() : null); sig = signature(); drawInputs(); drawResults(); drawReveal(); }
+  function sheetChanged() {
+    var before = sig;
+    M = compute(st, sh.result());
+    sig = signature();
+    drawInputs();
+    if (sig !== before && st.checked) staleResults(); else drawResults();
+    if (sig !== before && st.shown) drawReveal();
+    FITS.forEach(function (fc) {
+      var s2 = fitSignature(fc);
+      if (s2 !== fitSig[fc.id] && st.fits[fc.id].checked) st.fits[fc.id].checked = false;
+      fitSig[fc.id] = s2;
+      drawFit(fc);
+    });
+  }
   function staleResults() {
     if (!st.checked) return;
     st.checked = false;
@@ -735,22 +893,26 @@ function mount(host, ctx) {
   }
   host.addEventListener('input', function (e) {
     var t = e.target;
-    var inKey = t.getAttribute('data-in'), ansKey = t.getAttribute('data-ans'), fKey = t.getAttribute('data-f');
-    if (inKey) {
-      st[inKey] = inKey === 'flip' ? !!t.checked : t.value;
-      M = compute(st); drawInputs();
+    var inKey = t.getAttribute('data-in'), ansKey = t.getAttribute('data-ans'), fKey = t.getAttribute('data-f'), colKey = t.getAttribute('data-col');
+    if (inKey || colKey) {
+      if (colKey) st.cols[colKey] = t.value;
+      else st[inKey] = inKey === 'flip' ? !!t.checked : t.value;
+      M = compute(st, sh.result()); sig = signature(); drawInputs();
       if (st.checked) staleResults();
       drawReveal();
     } else if (ansKey) {
       st.ans[ansKey] = t.value;
-      if (st.checked) staleResults();
+      sig = signature();
+      if (st.checked) staleResults(); else drawResults();
       if (st.shown) drawReveal();
     } else if (fKey) {
       var card = t.closest('[data-fit]'), fid = card.getAttribute('data-fit'), d = st.fits[fid];
       if (fKey === 'rows' || fKey === 'cut') d[fKey] = t.value;
       else { d.by[d.col] = d.by[d.col] || { ref: '', rate: '', pct: '' }; d.by[d.col][fKey] = t.value; }
       if (d.checked) d.checked = false;
-      drawFit(FITS.filter(function (f) { return f.id === fid; })[0]);
+      var fc0 = FITS.filter(function (f) { return f.id === fid; })[0];
+      fitSig[fid] = fitSignature(fc0);
+      drawFit(fc0);
     } else return;
     changed();
   });
@@ -781,6 +943,7 @@ function mount(host, ctx) {
     else if (act === 'csv-v') csv('v');
     else if (act === 'csv-f') csv('f');
     var fAct = b.getAttribute('data-f');
+    if (fAct === 'tosheet') { toSheet(FITS.filter(function (f) { return f.id === b.closest('[data-fit]').getAttribute('data-fit'); })[0]); return; }
     if (fAct === 'check' || fAct === 'show') {
       var fc = FITS.filter(function (f) { return f.id === b.closest('[data-fit]').getAttribute('data-fit'); })[0], fd = st.fits[fc.id];
       if (fAct === 'check') fd.checked = true; else fd.shown = !fd.shown;
@@ -797,13 +960,19 @@ function mount(host, ctx) {
       if (Math.abs(w - lastW) < 8) return;
       lastW = w;
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(drawCharts);
+      raf = requestAnimationFrame(function () { drawCharts(); if (sh) sh.redraw(); });
     });
     ro.observe(host);
   }
 
+  sh = CourseSheetView.mount(part('sheet'), {
+    id: id + '-sh', label: 'The sheet', tabs: init.tabs, active: init.active, graphs: init.graphs, start: { r: 1, c: 0 },
+    onChange: function () { if (live) changed(); },
+    onCompute: function () { if (live) sheetChanged(); }
+  });
+  live = true;
   recompute();
-  FITS.forEach(drawFit);
+  FITS.forEach(function (fc) { fitSig[fc.id] = fitSignature(fc); drawFit(fc); });
   lastW = host.clientWidth;
 }
 

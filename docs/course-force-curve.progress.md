@@ -56,10 +56,18 @@ and can put their rows in the sheet's Step rate tab.
 1. [x] Engine: courses/lib/sheet.js (parse, compute in dependency order, shift,
    fill, paste, display) + courses/sheet.test.js (160 checks, incl. lesson 10's
    columns built by fill in the sheet = the tool's numbers to 1e-12), in npm test.
-2. [ ] Sheet view: courses/sheet.js (grid, editing, point mode, fill handle,
-   copy/paste, undo, graph) + CSS.
-3. [ ] Lesson 10 tool on the sheet: points from the sheet's columns, answers from
+2. [x] Sheet view: courses/sheet.js (grid, editing, point mode, fill handle,
+   copy/paste, undo, graph) + CSS. Engine 162 checks (paste turns decimal commas
+   into points when no cell has a point).
+3. [x] Lesson 10 tool on the sheet: points from the sheet's columns, answers from
    cells, Part 2 rows into the sheet, old saves (vert/fore text) moved into the sheet.
-4. [ ] Browser check in the render harness (390 and 1280, light and dark).
+4. [x] Browser check in the render harness (390 dark, 1280 dark and light, real
+   lesson 10 via --patch): 168 steps a learner would take (paste 48 rows, fill by
+   double-click and button, point mode, copy/paste/undo, answers as cells, check
+   6 of 6, graph, Part 2 rows into Step rate + SLOPE/INTERCEPT, reload restores
+   all), 0 page or console errors, nothing wider than the screen. An old save
+   (vert and fore text) opens in A:B and D:E with the columns picked and its
+   check still standing. Fixed from the shots: a panel with one y label (ticks),
+   the column pickers' width, inputs in a row lined up at the bottom.
 5. [ ] Docs (docs/courses.md, AGENTS.md) and a draft of the lesson-text change
    for the owner (the opening still says "a computer with a spreadsheet").
