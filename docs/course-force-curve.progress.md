@@ -32,5 +32,9 @@ Branch `feat/force-curve-check`. Design: docs/courses.md, "Force curve check".
    courses-content/module-02-lesson-10-tool-draft.md (EDITS-pending.md edit 34),
    not applied.
 
-Not done without the owner's OK: push, import, the lesson-text draft.
-Go-live order: push the site, then import (2 writes: l10, the module doc).
+LIVE 2026-12-17 at the owner's instruction ("yes apply them, push it and import"):
+the two sentences applied; main fast-forwarded to c3db579 and pushed, Pages built,
+the five changed course files checked live byte for byte; then imported from Node
+(2 writes: l10 and the module-02 doc, 0 deletes; a second plan had 0 ops).
+Left: the owner tries the tool on the live lesson. Not seen on the live site by me
+(no admin browser session); the harness check above is the browser check.
