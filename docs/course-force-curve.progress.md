@@ -26,8 +26,11 @@ Branch `feat/force-curve-check`. Design: docs/courses.md, "Force curve check".
    made-up forward-and-back curve pasted, answers typed (five right, two slips),
    checked, opened, charts hovered, both Part 2 cards. 0 page errors, nothing wider
    than the screen, saved under the rules emulation, everything back after a reload.
-5. [ ] Content (gitignored, not committed): module-02/module.json l10 and the
-   build gain "widget": "force-curve-check"; the lesson-text change drafted for
-   the owner (EDITS-pending.md edit 34), not applied.
+5. [x] Content (gitignored, not committed): module-02/module.json l10 and the
+   build gain "widget": "force-curve-check" (validator 0 errors, 0 warnings); two
+   sentences of lesson text drafted for the owner in
+   courses-content/module-02-lesson-10-tool-draft.md (EDITS-pending.md edit 34),
+   not applied.
 
-Not done without the owner's OK: push, import.
+Not done without the owner's OK: push, import, the lesson-text draft.
+Go-live order: push the site, then import (2 writes: l10, the module doc).
