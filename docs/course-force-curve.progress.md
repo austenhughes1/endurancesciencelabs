@@ -69,5 +69,9 @@ and can put their rows in the sheet's Step rate tab.
    (vert and fore text) opens in A:B and D:E with the columns picked and its
    check still standing. Fixed from the shots: a panel with one y label (ticks),
    the column pickers' width, inputs in a row lined up at the bottom.
-5. [ ] Docs (docs/courses.md, AGENTS.md) and a draft of the lesson-text change
-   for the owner (the opening still says "a computer with a spreadsheet").
+5. [x] Docs (docs/courses.md "Sheet" and "Force curve check", AGENTS.md) and a
+   draft of the lesson-text change for the owner: three sentences, edit 35 in
+   courses-content (not applied).
+
+Left: the owner's OK to push (merge into main, `git push origin main`), and on
+the draft; with the text, an import of l10 (1 write) after the push.

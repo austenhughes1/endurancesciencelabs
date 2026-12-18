@@ -321,15 +321,21 @@ page. The owner chose check mode first: the learner does the sums in their own
 spreadsheet and the page checks them, then the page's own numbers can be
 opened. `courses/force-curve.js` is the view, `courses/lib/force-curve.js` the
 arithmetic (suite `courses/force-curve.test.js`). Named by lesson l10 and the
-module's build.
+module's build. Since 18 Dec 2026 ("Don't we want the spreadsheet and graph
+tool in here too") the tool has its own spreadsheet and graph (Sheet, below),
+so the sums can be done in the page as well as in the learner's own
+spreadsheet.
 
-- **Part 1 input.** Two paste boxes, vertical and forward-and-back, each time
-  then force, one point per line (a tab or semicolon between cells, where a
-  comma is a decimal point; otherwise commas or spaces). Each curve keeps its
-  own times, since a digitizer never gives both the same ones; three columns in
-  the first box also work. A line that isn't all numbers is left out and
-  counted. Points out of time order are sorted, and the page says so. At most
-  2,000 rows. Settings: time in ms or s, force in body weights or newtons, body
+- **Part 1 input.** The points are on the sheet's Curve tab. It starts with
+  the headings Time, Vertical force and Forward-and-back force in A1:C1, and
+  four column pickers say where the points are: time, vertical force,
+  forward-and-back force (or none) and the forward-and-back curve's own time,
+  since a digitizer rarely gives both curves the same times. A line under the
+  pickers says what was read ("48 points from A and B, 0 to 188 ms"). A row
+  without a number in both columns is left out, and one with a number in just
+  one of them, or an error, is counted. Choosing the same column twice says so.
+  Points out of time order are sorted, and the page says so. At most 2,000
+  rows. Settings: time in ms or s, force in body weights or newtons, body
   mass (required), step time in ms (optional), and "Braking is drawn upward on
   this curve" (flips the forward-and-back sign).
 - **The sums** are the lesson's own: the trapezoid rule as a running total, on
@@ -344,7 +350,9 @@ module's build.
   agree within 3%, also put as change against g x tf. Rule 2, push-off minus
   braking within 0.03 m/s (lesson 2's air resistance at 4.5 m/s), rounded to
   0.01 first.
-- **Answers.** Seven boxes: change in vertical speed, starting speed (with the
+- **Answers.** Seven boxes, each a number or a cell on the Curve tab (`=E49`,
+  or any formula; the value shows under the box as it's typed, and an empty
+  cell, text or an error says so in place of a mark): change in vertical speed, starting speed (with the
   choice, simple or exact), how far the body sank (cm), vertical impulse (N·s),
   braking, push-off, push-off minus braking. "Check my answers" marks each: a
   match is within 2% (or 0.005 m/s, 0.05 cm, 0.5 N·s); signs count only for the
@@ -371,15 +379,78 @@ module's build.
   and answers. Answers: the rate (within 0.5%) and how much quicker (within
   0.3 points or 2%). Named slips: the other rate column's answer, 10% below the
   table's own value at the starting rate, and the change in rate given as a
-  percentage. The card opens to the line, the steps and a chart.
+  percentage. The card opens to the line, the steps and a chart. Its answers
+  can be cells on the Step rate tab (`=F3`), and "Put these rows in the sheet"
+  copies its rows there, headed, in the first empty columns after a blank one,
+  and shows that tab.
 - **Chart colours**: the accent and coral hues at steps that pass the dataviz
   palette validator on each theme's panel (dark #02b49d / #f36027, light
   #088776 / #ce4606); gray is the theme's muted text colour.
-- **Saved** in `courseState.builds["module-02/l10"]`: `{ widget, vert, fore,
-  time, force, mass, step, flip, start, ans, checked, shown, fits: { a, b },
-  savedAt }`, everything as typed; each fit is `{ rows, cut, col, by, checked,
-  shown }`, where `by` maps a rate column ("0" or "1") to `{ ref, rate, pct }`.
+- **Saved** in `courseState.builds["module-02/l10"]`: `{ widget, cols, time,
+  force, mass, step, flip, start, ans, checked, shown, fits: { a, b }, sheet,
+  savedAt }`, everything as typed. `cols` is `{ time, vert, fore, foreTime }`,
+  column letters. Each fit is `{ rows, cut, col, by, checked, shown }`, where
+  `by` maps a rate column ("0" or "1") to `{ ref, rate, pct }`. `sheet` is
+  `{ tabs: [{ name, cells }], active, graphs }`: `cells` is the tab's cells as
+  one JSON string (rows of strings, as typed), since Firestore holds no arrays
+  of arrays and a merge would keep cleared keys of a map; `graphs` is one per
+  tab, in tab order, `{ x, ys, dots, fit }` or null. Past 700,000 characters of
+  cells the sheet isn't saved (the last saved one stays) and the page says so.
+  A save from before the sheet has `vert` and `fore` text: it opens with those
+  points in the sheet (three columns in A:C, or vertical in A:B and
+  forward-and-back in D:E with the pickers set), and the old fields stay in the
+  document until the next save, which leaves them unread.
   Any change saves after a moment; opening the lesson saves nothing.
+
+### Sheet
+
+The spreadsheet in lesson 10's tool. `courses/lib/sheet.js` is the engine
+(pure, no DOM; suite `courses/sheet.test.js`), `courses/sheet.js` the grid and
+graph (`CourseSheetView.mount(host, { id, tabs, active, graphs, start, label,
+onChange, onCompute })`). Any widget can mount one; only the force curve check
+does now.
+
+- **Size.** Columns A to Z, rows 1 to 1,000, 2,000 characters in a cell, per
+  tab. Each tab is its own grid; the tool's are Curve and Step rate.
+- **Formulas** read like Excel's: `+ - * / ^ %`, `&` for text, comparisons,
+  A1 references with `$`, ranges (`B2:B48`, `B:B`) and another tab's cells
+  (`'Step rate'!B2`). Precedence is Excel's (a minus sign binds tightest, so
+  `-2^2` is 4; `^` goes left to right). Functions: SUM, AVERAGE, MIN, MAX,
+  COUNT, SUMIF, COUNTIF, SUMPRODUCT, SLOPE, INTERCEPT, FORECAST (and
+  FORECAST.LINEAR), INDEX, MATCH, IF, AND, OR, NOT, ABS, SQRT, EXP, LN, LOG10,
+  INT, SIGN, ROUND (half away from zero), MOD, POWER, PI. No `eval`: a parser
+  and an evaluator that works through the cells in dependency order, so a
+  thousand-row running total needs no recursion. A loop shows `#CIRC!`.
+- **Errors** are Excel's (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`,
+  `#NUM!`, `#CIRC!`) and carry the cell they started in. Selecting one says why
+  in plain words and where it came from ("It divides by zero, or by an empty
+  cell.").
+- **Editing.** Type into a cell or the formula bar. Enter goes down and Tab
+  across. While a formula is being typed, clicking or arrowing puts in a cell's
+  address (dragging, a range), and F4 cycles the `$` signs. Fill: drag the
+  corner square, or double-click it to fill as far as the column beside it
+  goes; a formula's addresses shift, and two or more numbers continue as a
+  series. Ctrl+D copies down. Copy, cut and paste work inside the sheet and
+  with Excel, Google Sheets, CSV and digitizer exports (tabs, commas or
+  semicolons; decimal commas turn into points when no cell has a point). Undo
+  and redo, 200 steps. Download this tab as CSV.
+- **On a phone** a tap selects a cell, and a double tap or the formula bar
+  edits it. The corner square drags by touch too, and Fill down does the same
+  from a button. Dragging across cells selects only with a mouse or pen, so
+  the page still scrolls by touch.
+- **Display.** Numbers as Excel's General format, 11 characters; text left,
+  numbers right. Row 1 is read as the column headings for the pickers and the
+  graph.
+- **Graph**, under the grid: one column across the bottom and up to three up
+  the side, each in its own panel on the same x axis (never two scales on one
+  panel). Lines or dots, and with dots the least-squares line. A crosshair
+  reads every panel at one row (pointer or arrow keys), and each panel has a
+  text description. Colours: the force curve check's accent (dark #02b49d,
+  light #088776).
+- **Keyboard and screen readers.** The grid is a `role="grid"` table with the
+  active cell as `aria-activedescendant`. Arrows, Home, Page Up and Down,
+  Ctrl+arrows to the edge of the data, Ctrl+Home to A1, Ctrl+A for the cells in
+  use, Shift to extend, F2 to edit, Delete to clear.
 
 ## Equation sheet
 
@@ -520,6 +591,7 @@ it rules out; the sheet itself is not hidden during a test.
 
 `courses/stride-model.test.js`, `course-math.test.js`, `course-grade.test.js`,
 `course-validate.test.js`, `course-import.test.js`, `course-formula.test.js`,
-`metric-table.test.js` (made-up runs),
+`metric-table.test.js` (made-up runs), `force-curve.test.js` and
+`sheet.test.js` (made-up curves and the published Lieberman table),
 against the made-up course in `courses/test-fixture/` (never real content). Papers in the tests are
 made-up bytes (`load.js` `paper()`), never a real paper.
