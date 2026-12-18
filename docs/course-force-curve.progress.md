@@ -1,0 +1,28 @@
+# Force curve check (Module 2, lesson 10): progress
+
+Owner's request, 2026-12-17: an in-page tool for Module 2 lesson 10 so the
+calculations can be done in the page. Owner's choice: check mode first (the
+learner does the sums in their own spreadsheet, types the answers, the page
+checks them), then the page's own working can be revealed.
+
+Branch `feat/force-curve-check`. Design: docs/courses.md, "Force curve check".
+
+## Pieces
+
+1. [x] Arithmetic: courses/lib/force-curve.js + courses/force-curve.test.js
+   (106 checks), in npm test after garmin-link. Checked against the lesson's
+   figure curve (PCHIP through make-figures.py's 15 knots, sampled every 2, 4
+   and 5 ms, in a scratch script, not committed): change 1.305 m/s, exact start
+   -0.781, sink 4.24 cm, take-off +0.524, ends 1.72 cm up, simple start -0.652
+   and 3.25 cm; the lesson prints -0.78, 4.3, +0.52, 1.7, -0.65, 3.3 (4.25 and
+   3.25 rounded up). Part 2: Heiderscheit +4.80%; Lieberman 90.87 spm, 7.54%
+   (measured), 92.46, 8.78% (asked for); the lesson says +4.8%, about 91 and
+   7.5%, about 92 and 9%.
+2. [ ] The widget view (courses/force-curve.js), CSS, registry, script tags.
+3. [ ] Docs: docs/courses.md, AGENTS.md (layout, suite, baseline).
+4. [ ] Browser check in the render harness (390 and 1280 px, light and dark).
+5. [ ] Content (gitignored, not committed): module-02/module.json l10 and the
+   build gain "widget": "force-curve-check"; the lesson-text change drafted for
+   the owner (EDITS-pending.md edit 34), not applied.
+
+Not done without the owner's OK: push, import.
