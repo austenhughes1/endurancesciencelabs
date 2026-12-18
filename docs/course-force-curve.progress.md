@@ -73,5 +73,8 @@ and can put their rows in the sheet's Step rate tab.
    draft of the lesson-text change for the owner: three sentences, edit 35 in
    courses-content (not applied).
 
-Left: the owner's OK to push (merge into main, `git push origin main`), and on
-the draft; with the text, an import of l10 (1 write) after the push.
+LIVE 2026-12-18 (owner: "yes push it, apply the three sentences and import"):
+main fast-forwarded to 60b1ed8 and pushed, Pages built, the five changed course
+files checked live byte for byte; the three sentences applied and l10 imported
+(1 write, a second plan 0 ops). Left: the owner tries the sheet on the live
+lesson.
