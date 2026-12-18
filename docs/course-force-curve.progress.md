@@ -38,3 +38,27 @@ the five changed course files checked live byte for byte; then imported from Nod
 (2 writes: l10 and the module-02 doc, 0 deletes; a second plan had 0 ops).
 Left: the owner tries the tool on the live lesson. Not seen on the live site by me
 (no admin browser session); the harness check above is the browser check.
+
+## Spreadsheet and graph (2026-12-18)
+
+Owner, 2026-12-18: "Don't we want the spreadsheet and graph tool in here too".
+The first request was for the sums to be done in the page; check mode still sent
+the learner to their own spreadsheet. Branch `feat/force-curve-sheet`.
+
+Design: one sheet inside the tool with two tabs (Curve, Step rate). The learner
+pastes the digitized points into it once; the page reads its points from the
+columns the learner picks (time, vertical, forward-and-back, its time), so the
+two paste boxes go. Formulas read like Excel's. A graph under the grid: one
+column across, up to three up, each in its own panel on one x axis. Answers
+can be typed or point at a cell (=G48). Part 2's cards keep their row boxes
+and can put their rows in the sheet's Step rate tab.
+
+1. [ ] Engine: courses/lib/sheet.js (parse, compute in dependency order, shift,
+   fill, paste, display) + courses/sheet.test.js, in npm test.
+2. [ ] Sheet view: courses/sheet.js (grid, editing, point mode, fill handle,
+   copy/paste, undo, graph) + CSS.
+3. [ ] Lesson 10 tool on the sheet: points from the sheet's columns, answers from
+   cells, Part 2 rows into the sheet, old saves (vert/fore text) moved into the sheet.
+4. [ ] Browser check in the render harness (390 and 1280, light and dark).
+5. [ ] Docs (docs/courses.md, AGENTS.md) and a draft of the lesson-text change
+   for the owner (the opening still says "a computer with a spreadsheet").
