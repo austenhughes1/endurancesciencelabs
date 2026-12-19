@@ -5,7 +5,7 @@
 //
 //   node shared/run-dynamics-format.test.js
 //
-// fmtPace and fmtDur live in run-dynamics-data.js, which node can require.
+// fmtPace, fmtDur and fmtTenths live in run-dynamics-data.js, which node can require.
 // ════════════════════════════════════════════════════════════════
 'use strict';
 var fs = require('fs'), vm = require('vm'), path = require('path');
@@ -40,6 +40,19 @@ section('fmtDur rounds to whole minutes before splitting', function () {
   eq('5400', lib.fmtDur(5400), '1h 30m');
   eq('90', lib.fmtDur(90), '2m');
   eq('0', lib.fmtDur(0), '0m');
+});
+
+section('fmtTenths: total time to the tenth, rounded before splitting', function () {
+  eq('2525.3', lib.fmtTenths(2525.3), '42:05.3');
+  eq('2525.34', lib.fmtTenths(2525.34), '42:05.3');
+  eq('2525.36', lib.fmtTenths(2525.36), '42:05.4');
+  eq('59.96 carries to the minute', lib.fmtTenths(59.96), '1:00.0');
+  eq('3599.96 carries to the hour', lib.fmtTenths(3599.96), '1:00:00.0');
+  eq('3920', lib.fmtTenths(3920), '1:05:20.0');
+  eq('pads seconds', lib.fmtTenths(605.5), '10:05.5');
+  eq('0', lib.fmtTenths(0), '0:00.0');
+  eq('null', lib.fmtTenths(null), '–');
+  eq('NaN', lib.fmtTenths(NaN), '–');
 });
 
 console.log(checks + ' checks, ' + failures + ' failed');

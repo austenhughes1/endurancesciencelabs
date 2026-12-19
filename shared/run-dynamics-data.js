@@ -82,6 +82,9 @@ function ymd(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'
 function dayEnd(d){ var e=new Date(d); e.setHours(23,59,59,999); return e; }
 function fmtPace(s){ if(s==null) return '–'; var t=Math.round(s), mm=Math.floor(t/60), ss=t%60; return mm+':'+String(ss).padStart(2,'0'); }
 function fmtDur(s){ var t=Math.round(s/60), h=Math.floor(t/60), mm=t%60; return h>0?h+'h '+mm+'m':mm+'m'; }
+// Total time to the tenth, as a watch shows it: "42:05.3", "1:05:20.0"; rounds to tenths before splitting.
+function fmtTenths(s){ if(s==null||!isFinite(s)) return '–'; var t=Math.round(Math.max(0,s)*10), h=Math.floor(t/36000), m=Math.floor(t%36000/600), x=t%600;
+  return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(Math.floor(x/10)).padStart(2,'0')+'.'+(x%10); }
 // User-facing dates (ISO stays in date inputs only): "Aug 10, 2025"; a span drops what its ends
 // share — "Aug 10 – 28, 2025", "Mar 3 – Apr 20, 2026", "Dec 25, 2025 – Jan 3, 2026".
 function fmtDay(ts){ var d=new Date(ts); return MONTHS[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear(); }
@@ -876,6 +879,7 @@ var RunData = {
   dayEnd: dayEnd,
   fmtPace: fmtPace,
   fmtDur: fmtDur,
+  fmtTenths: fmtTenths,
   fmtDay: fmtDay,
   fmtSpan: fmtSpan,
   fmtMD: fmtMD,

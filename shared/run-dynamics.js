@@ -2744,7 +2744,7 @@ function renderPodBody(){
       date:'<th scope="row"><button type="button" class="rdx-pod-open" data-act="pod-open" data-uid="'+key+'" data-f="'+f+'">'+esc(fmtDay(r.startTs))+'<span class="rdx-pod-clock">'+esc(podClock(r.startTs))+'</span></button></th>',
       who:'<td class="rdx-pod-txt">'+esc(podName(r.uid))+'</td>',
       type:'<td class="rdx-pod-txt">'+podType(r.type)+'</td>',
-      dist:'<td>'+podMi(r.distM)+'</td>', time:'<td>'+(r.durSec?RunData.fmtDur(r.durSec):'–')+'</td>',
+      dist:'<td>'+podMi(r.distM)+'</td>', time:'<td>'+(r.durSec?RunData.fmtTenths(r.durSec):'–')+'</td>',
       pace:'<td>'+fmtPace(podPaceSec(r.durSec,r.distM))+'</td>',
       gct:'<td>'+podNum(r.gctL,0)+' / '+podNum(r.gctR,0)+'</td>', cad:'<td>'+podNum(r.cad,0)+'</td>',
       sym:'<td>'+podNum(r.sym,1)+'</td>', flight:'<td>'+podNum(r.flight,1)+'</td>', score:'<td>'+podNum(r.score,1)+'</td>',
@@ -2818,7 +2818,7 @@ function renderPodDetail(el){
       (d.title?'<p class="rdx-pod-run-sub">'+esc(d.title)+'</p>':'')+
       garminCredit([{ source:'garmin', deviceName:d.deviceName }], true)+'</div>'+
     '<div class="rdx-tiles rdx-pod-tiles">'+
-      tile('Distance',podMi(d.distM),'mi')+tile('Time',d.durSec?esc(RunData.fmtDur(d.durSec)):'–')+tile('Pace',fmtPace(podPaceSec(d.durSec,d.distM)),'/mi')+
+      tile('Distance',podMi(d.distM),'mi')+tile('Time',d.durSec?esc(RunData.fmtTenths(d.durSec)):'–')+tile('Pace',fmtPace(podPaceSec(d.durSec,d.distM)),'/mi')+
       tile('Pod GCT L / R',podNum(p.gctL,0)+' / '+podNum(p.gctR,0),'ms')+tile('Pod cadence',podNum(p.cad,0),'spm')+
       tile('GCT balance',podNum(p.sym,1),'% left')+tile('Flight',podNum(p.flight,1),'% of step')+tile('Form Score',podNum(p.score,1))+
     '</div>'+
