@@ -173,6 +173,29 @@ section('readings left out: impossible contact, or one foot out of line with its
   eq('even then, a foot past a whole step is left out', pm.podOutliers([240, 240, 340], [236, 236, 236], [180, 180, 180], [400, 400, 400]), [null, null, 'L']);
 });
 
+section('readings left out second by second: one foot out of line, not both together', function () {
+  // Made-up: 80 s at 190 spm and 4.5 m/s, L about 185 and R about 170; then
+  // from second 50 a faster stretch, both feet 25 % shorter at once; then walking.
+  var L = [], R = [], C = [], V = [];
+  for (var i = 0; i < 90; i++) {
+    var fast = i >= 50 && i < 80, walk = i >= 80;
+    L.push(walk ? 420 : Math.round((185 + i % 4) * (fast ? 0.75 : 1)));
+    R.push(walk ? 300 : Math.round((170 + i % 3) * (fast ? 0.75 : 1)));
+    C.push(walk ? 110 : 190); V.push(walk ? 130 : 450);
+  }
+  R[10] = 120;   // a stride at the toe-off floor
+  R[20] = 430;   // toe-off found late
+  R[25] = 0;     // no plausible stride that second
+  L[30] = 262;   // a single high second on the left
+  var outs = pm.podSecondOutliers(L, R, C, V);
+  var hit = []; outs.forEach(function (o, i) { if (o) hit.push(i + ':' + o); });
+  eq('the seconds and feet left out', hit, ['10:R', '20:R', '30:L']);
+  eq('both feet 25 % shorter together, right at the change: kept', outs.slice(48, 56), [null, null, null, null, null, null, null, null]);
+  eq('an empty second is not counted', outs[25], null);
+  eq('walking is left as recorded', outs.slice(80), new Array(10).fill(null));
+  eq('fewer than ten neighbours: no check', pm.podSecondOutliers([185, 185, 120], [170, 170, 170], [190, 190, 190], [450, 450, 450]), [null, null, null]);
+});
+
 var DOC = {
   activityId: '9001', startTs: 1800000000000, subType: 'treadmill_running', title: 'Made-up intervals',
   deviceName: 'Forerunner 000', distM: 1500, durSec: 30, step: 5, n: 6, series: SERIES,

@@ -124,8 +124,10 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
 firestore.rules.txt the Firestore rules, kept as text
 storage.rules.txt   the Cloud Storage rules (deny every client), kept as text
 scripts/            register-coros-client.js (the owner runs it once),
-                    backfill-pod-runs.js (marks series docs stored before hasPod;
-                    the owner runs it against es-form-labs)
+                    backfill-pod-runs.js (marks series docs stored before hasPod and
+                    brings stale pod summaries up to date; the owner runs it against
+                    es-form-labs), clean-pod-run.js (one pod run's series cleaned
+                    second by second from its .fit file; the owner runs it)
 docs/               design notes
 ```
 
@@ -236,6 +238,7 @@ course-grade runs 157, course-validate 151, course-import 81.
 2026-12-19, pod run time to the tenth: shared/run-dynamics-format runs 27.
 2026-12-19, pod cadence in the lap table: functions/pod-metrics runs 70.
 2026-12-19, pod readings left out: functions/pod-metrics runs 83, functions/pod-runs 57.
+2026-12-19, one pod run cleaned second by second: functions/pod-metrics runs 88, functions/pod-runs 69.
 
 ## Conventions
 

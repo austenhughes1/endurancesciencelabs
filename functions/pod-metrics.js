@@ -137,6 +137,49 @@ function podOutliers(L, R, cad, speed) {
   return out;
 }
 
+// The same idea one second at a time, for a run's records (the data field
+// writes each second's mean of the pod's strides): while running, one foot's
+// value is left out when it is under SEC_LO or over SEC_HI times the median
+// of its own values in the running seconds within SEC_WIN either side (at
+// least SEC_MIN_NEAR of them), unless the other foot moved the same way,
+// within SEC_TOGETHER, as at a change of pace. Catches what a 5-second bin
+// hides, such as a lone stride at the firmware's 120 ms toe-off floor.
+// Used by scripts/clean-pod-run.js; the series the inbox worker stores is
+// not cleaned this way.
+const SEC_WIN = 15;
+const SEC_MIN_NEAR = 10;
+const SEC_LO = 0.8;
+const SEC_HI = 1.25;
+const SEC_TOGETHER = 0.1;
+
+// L, R: per record, ms (null or 0 for none); cad spm; speed cm/s. Per record:
+// "L", "R" or "LR" for the feet left out, else null.
+function podSecondOutliers(L, R, cad, speed) {
+  const len = L.length, run = [], v = { L: [], R: [] };
+  for (let i = 0; i < len; i++) {
+    run.push(running(n(cad[i]), n(speed[i])));
+    v.L.push(n(L[i]) > 0 ? L[i] : null);
+    v.R.push(n(R[i]) > 0 ? R[i] : null);
+  }
+  const ratio = (f, i) => {
+    if (!run[i] || v[f][i] == null) return null;
+    const w = [];
+    for (let k = Math.max(0, i - SEC_WIN); k <= Math.min(len - 1, i + SEC_WIN); k++) {
+      if (k !== i && run[k] && v[f][k] != null) w.push(v[f][k]);
+    }
+    return w.length >= SEC_MIN_NEAR ? v[f][i] / median(w) : null;
+  };
+  const out = new Array(len).fill(null);
+  for (let i = 0; i < len; i++) {
+    const rL = ratio("L", i), rR = ratio("R", i);
+    const off = (x) => x != null && (x < SEC_LO || x > SEC_HI);
+    const together = rL != null && rR != null && Math.abs(rL / rR - 1) < SEC_TOGETHER;
+    const dropL = off(rL) && !together, dropR = off(rR) && !together;
+    out[i] = dropL && dropR ? "LR" : dropL ? "L" : dropR ? "R" : null;
+  }
+  return out;
+}
+
 // Per bin, from the stored series: the pod's GCT (mean of both feet), flight
 // % and ms with where each flight value came from ("pod" or "field"), pod and
 // Garmin GCT balance, and the stored Form Score. Unrounded. Pod GCT left out
@@ -282,5 +325,5 @@ function row(uid, doc, pod) {
 
 module.exports = {
   RUN_MIN_CAD, RUN_MIN_SPEED_CMS, OUT_WIN, OUT_BAL_PTS, OUT_FOOT_PCT, flightPct, flightMs, flightFromSwing, symmetryPct, podGct, running,
-  hasPodValues, podOutliers, derive, summary, podFields, runType, lapTypeName, lapRows, detail, row,
+  hasPodValues, podOutliers, podSecondOutliers, derive, summary, podFields, runType, lapTypeName, lapRows, detail, row,
 };

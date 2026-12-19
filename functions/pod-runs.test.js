@@ -252,6 +252,34 @@ section('the backfill marks docs stored before the flag and brings old summaries
   eq('a file doc with its series omitted', patchFor(run(1, { series: null })), { hasPod: false });
 });
 
+section('clean-pod-run: one run cleaned second by second, only when the file matches what is stored', async function () {
+  var cp = require('../scripts/clean-pod-run');
+  // Made-up: 60 one-second records at 190 spm and 4.5 m/s; second 22 has a right
+  // stride at the toe-off floor.
+  var t0 = Date.UTC(2026, 0, 5, 15, 0, 0), records = [];
+  for (var i = 0; i < 60; i++) {
+    records.push({ timestamp: new Date(t0 + i * 1000).toISOString(), cadence: 95, enhanced_speed: 4.5,
+      pod_gct_l: 185 + i % 3, pod_gct_r: i === 22 ? 120 : i >= 40 && i < 45 ? 0 : 170 + i % 2, pod_cad: 190, pod_src: 3, 'Flight Time': 67 });
+  }
+  var data = { records: records, laps: [], sessions: [{ sport: 'running', total_timer_time: 60, total_distance: 270 }] };
+  var c = cp.cleanFit('9100', data);
+  eq('seconds left out', c.seconds, { L: 0, R: 1 });
+  eq('the raw rebuild keeps the low second', c.raw.series.podGctR[4], Math.round((170 + 171 + 120 + 171 + 170) / 5));
+  eq('the cleaned bin is the mean of the other four', c.cleaned.series.podGctR[4], Math.round((170 + 171 + 171 + 170) / 4));
+  eq('the left foot is untouched', c.cleaned.series.podGctL, c.raw.series.podGctL);
+  eq('a bin with no right reading keeps no field Flight Time either (Pod runs would fall back to it)', [c.raw.series.swingPct[8], c.cleaned.series.podGctR[8], c.cleaned.series.swingPct[8]], [6700, null, null]);
+  eq('elsewhere the field\'s Flight Time stays', c.cleaned.series.swingPct[7], 6700);
+  var stored = { step: c.raw.step, n: c.raw.n, series: c.raw.series, hasPod: true, pod: pm.summary(c.raw.series) };
+  var r = cp.patchFor(stored, c, 1234);
+  eq('what it writes', Object.keys(r.patch), ['series.podGctL', 'series.podGctR', 'series.swingPct', 'pod', 'podCleaned']);
+  eq('the new summary is the cleaned series\'', r.patch.pod, pm.summary(Object.assign({}, c.raw.series, { podGctL: c.cleaned.series.podGctL, podGctR: c.cleaned.series.podGctR, swingPct: c.cleaned.series.swingPct })));
+  eq('podCleaned', [r.patch.podCleaned.at, r.patch.podCleaned.seconds, r.patch.podCleaned.rule], [1234, { L: 0, R: 1 }, cp.RULE]);
+  eq('refuses a doc already cleaned', cp.patchFor(Object.assign({}, stored, { podCleaned: { at: 1 } }), c, 1).refuse, 'already cleaned');
+  var other = JSON.parse(JSON.stringify(stored)); other.series.podGctR[0] = 999;
+  eq('refuses when the file does not rebuild the stored series', cp.patchFor(other, c, 1).refuse, 'the file does not rebuild the stored pod series');
+  eq('refuses a doc without a series', cp.patchFor({ step: 5, n: 0, series: null }, c, 1).refuse, 'no stored series for this activity');
+});
+
 section('both are callable with CORS', async function () {
   eq('options', [pr.listPodRuns.opts, pr.getPodRun.opts], [{ cors: true }, { cors: true }]);
 });

@@ -231,6 +231,26 @@ left out has no balance, pod GCT or flight (not the field's Flight Time
 either: it comes from the same reading); pod cadence is kept. The summary's
 `dropped` ({ L, R }, bins) feeds a note under the run's tiles.
 
+A 5-second bin hides a lone bad stride: one at the firmware's 120 ms toe-off
+floor moves a bin about 6 %. The race above, read second by second from its
+.fit file, had 58 right-pod seconds at 120–135 ms in bins the rule kept (the
+left pod 2), spread over the whole run. `scripts/clean-pod-run.js` cleans one
+stored run from its file: `podSecondOutliers` leaves out a foot's second
+under 80 % or over 125 % of its median over 15 s either side, unless the
+other foot moved with it (a change of pace), while running; the field's
+Flight Time goes too in those seconds and in every second where a pod had
+no plausible stride (it is worked out from the same values, and in a burst
+read 8–27 % against about 41 %). The bins are rebuilt as the inbox worker
+builds them, the summary is worked out again and the doc gets `podCleaned`
+(when, the rule, seconds per foot); `garminPodData` keeps the raw values.
+It refuses unless the file rebuilds the stored pod series exactly, so a doc
+already cleaned or a different file is left alone; a new push of the same
+activity from Garmin rebuilds the doc from the raw file. The series the
+inbox worker stores is not cleaned this way. The owner runs it, counts
+first, then `--apply`:
+
+    cd functions && GOOGLE_CLOUD_PROJECT=es-form-labs node ../scripts/clean-pod-run.js <activityId> <file.fit> [--apply]
+
 ### Pod .fit files kept from imports
 
 Every Training Analysis import also keeps the `.fit` file of each activity
