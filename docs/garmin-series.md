@@ -192,9 +192,11 @@ The maths (`functions/pod-metrics.js`, pinned in `pod-metrics.test.js`):
   running gates, a 180-second window, the best stretch of each kind of
   running as 100), with GCT in its own source's units. 5-second bins can't
   reproduce that, so a bin without a stored score stays empty.
-- Averages are the mean of the bins that have each value. A lap's flight % is
-  the mean of the bins whose middle falls between its start and the next
-  lap's.
+- Averages are the mean of the bins that have each value. A lap's flight %
+  and pod cadence are the means of the bins whose middle falls between its
+  start and the next lap's. The lap table shows that cadence, not Garmin's
+  lap cadence; like the run's pod cadence, it counts every bin with a value,
+  walking included.
 
 ### Pod .fit files kept from imports
 

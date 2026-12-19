@@ -2834,10 +2834,10 @@ function podLapTable(d){
   var laps=d.laps||[];
   if(!laps.length) return '<p class="rdx-note">No laps were stored for this run.</p>';
   return '<div class="rdx-tablewrap"><table class="rdx-table rdx-pod-laps"><thead><tr><th scope="col">Lap</th><th scope="col" class="rdx-pod-txth">Type</th><th scope="col">Distance<span class="rdx-pod-u">mi</span></th>'+
-    '<th scope="col">Pace<span class="rdx-pod-u">/mi</span></th><th scope="col">Pod GCT<span class="rdx-pod-u">ms</span></th><th scope="col" title="As the data field wrote it for the lap">Form Score</th><th scope="col">Flight<span class="rdx-pod-u">% of step</span></th></tr></thead><tbody>'+
+    '<th scope="col">Pace<span class="rdx-pod-u">/mi</span></th><th scope="col">Pod GCT<span class="rdx-pod-u">ms</span></th><th scope="col">Pod cadence<span class="rdx-pod-u">spm</span></th><th scope="col" title="As the data field wrote it for the lap">Form Score</th><th scope="col">Flight<span class="rdx-pod-u">% of step</span></th></tr></thead><tbody>'+
     laps.map(function(l){ var t=POD_LAP[l.type];
       return '<tr><th scope="row">'+l.lap+'</th><td class="rdx-pod-txt">'+(t?'<span class="rdx-pod-lapsw '+t[1]+'"></span>'+t[0]:'–')+'</td><td>'+podMi(l.distM)+'</td><td>'+fmtPace(podPaceSec(l.durSec,l.distM))+'</td>'+
-        '<td>'+podNum(l.podGct,0)+'</td><td>'+podNum(l.formScore,1)+'</td><td>'+podNum(l.flight,1)+'</td></tr>'; }).join('')+
+        '<td>'+podNum(l.podGct,0)+'</td><td>'+podNum(l.cad,0)+'</td><td>'+podNum(l.formScore,1)+'</td><td>'+podNum(l.flight,1)+'</td></tr>'; }).join('')+
     '</tbody></table></div>';
 }
 // The charts' table view: each minute's mean (each stored bin when the series is coarser than a minute).

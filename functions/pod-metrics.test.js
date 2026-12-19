@@ -142,11 +142,14 @@ var DOC = {
   session: { avgHr: 150, formDrift: -1.2, repDrift: 0.4, recoveryDrift: null, easyDrift: 2.5 },
 };
 
-section('lap rows: window to the next lap, flight % from the bins in it', function () {
+section('lap rows: window to the next lap, flight % and pod cadence from the bins in it', function () {
   var laps = pm.lapRows(DOC, pm.derive(SERIES));
   var d = pm.derive(SERIES);
-  eq('lap 1', laps[0], { lap: 1, type: 'rep', startSec: 0, endSec: 10, durSec: 10, distM: 500, podGct: 245, formScore: 94.5,
+  eq('lap 1', laps[0], { lap: 1, type: 'rep', startSec: 0, endSec: 10, durSec: 10, distM: 500, podGct: 245, cad: 178, formScore: 94.5,
     flight: r1((d.flight[0] + d.flight[1]) / 2) });
+  eq('lap 2: pod cadence over every bin with one, the walking bin too (as the summary)', laps[1].cad, r1((110 + 178) / 2));
+  eq('lap 3: no pod cadence in its bins', laps[2].cad, null);
+  eq('a lap without a start has no cadence', pm.lapRows({ step: 5, laps: [{ durSec: 5 }] }, d)[0].cad, null);
   eq('lap 2: walking and the one-pod bin', [laps[1].type, laps[1].flight, laps[1].endSec], ['easy', 33, 20]);
   eq('lap 3 runs to the end of the series', [laps[2].type, laps[2].endSec, laps[2].flight], ['one', 30, 34]);
   eq('a lap without a start has no flight', pm.lapRows({ step: 5, laps: [{ durSec: 5 }] }, d)[0].flight, null);

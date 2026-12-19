@@ -234,6 +234,7 @@ course-grade runs 157, course-validate 151, course-import 81.
 2026-12-17, lesson 10's force curve check: courses/force-curve (after garmin-link) runs 107.
 2026-12-18, lesson 10's spreadsheet and graph: courses/sheet (after force-curve) runs 162.
 2026-12-19, pod run time to the tenth: shared/run-dynamics-format runs 27.
+2026-12-19, pod cadence in the lap table: functions/pod-metrics runs 70.
 
 ## Conventions
 

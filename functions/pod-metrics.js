@@ -140,8 +140,9 @@ function lapTypeName(t) {
 }
 
 // The laps under the charts: each lap's window runs from its start to the
-// next lap's (the last to the end of the series); its flight % is the mean
-// of the bins whose middle falls in it.
+// next lap's (the last to the end of the series); its flight % and pod
+// cadence are the means of the bins whose middle falls in it (the cadence
+// as the run's summary takes it, every bin with a value).
 function lapRows(doc, d) {
   const step = n(doc.step) || 5;
   const end = (d.len || 0) * step;
@@ -150,19 +151,20 @@ function lapRows(doc, d) {
     const start = n(l.startSec);
     const next = laps.slice(i + 1).map((x) => n(x.startSec)).find((x) => x != null);
     const stop = next != null ? next : end;
-    let fl = null;
+    let fl = null, cad = null;
     if (start != null) {
-      const vals = [];
+      const fv = [], cv = [];
       for (let k = 0; k < d.len; k++) {
         const mid = (k + 0.5) * step;
-        if (mid >= start && mid < stop) vals.push(d.flight[k]);
+        if (mid >= start && mid < stop) { fv.push(d.flight[k]); cv.push(d.cad[k]); }
       }
-      fl = round(mean(vals), 1);
+      fl = round(mean(fv), 1);
+      cad = round(mean(cv), 1);
     }
     return {
       lap: i + 1, type: lapTypeName(l.lapType), startSec: start, endSec: start == null ? null : stop,
       durSec: n(l.durSec), distM: n(l.distM),
-      podGct: n(l.lapPodGct), formScore: n(l.lapFormScore), flight: fl,
+      podGct: n(l.lapPodGct), cad, formScore: n(l.lapFormScore), flight: fl,
     };
   });
 }
