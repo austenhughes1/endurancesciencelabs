@@ -239,6 +239,7 @@ course-grade runs 157, course-validate 151, course-import 81.
 2026-12-19, pod cadence in the lap table: functions/pod-metrics runs 70.
 2026-12-19, pod readings left out: functions/pod-metrics runs 83, functions/pod-runs 57.
 2026-12-19, one pod run cleaned second by second: functions/pod-metrics runs 88, functions/pod-runs 69.
+2026-12-19, stride length in the pod lap table: shared/run-dynamics-data runs 835.
 
 ## Conventions
 

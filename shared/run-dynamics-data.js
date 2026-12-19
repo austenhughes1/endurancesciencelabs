@@ -82,6 +82,9 @@ function ymd(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'
 function dayEnd(d){ var e=new Date(d); e.setHours(23,59,59,999); return e; }
 function fmtPace(s){ if(s==null) return '–'; var t=Math.round(s), mm=Math.floor(t/60), ss=t%60; return mm+':'+String(ss).padStart(2,'0'); }
 function fmtDur(s){ var t=Math.round(s/60), h=Math.floor(t/60), mm=t%60; return h>0?h+'h '+mm+'m':mm+'m'; }
+// Stride length as the site uses the word (Garmin's): distance per step, m. From a
+// stretch's distance (m), time (s) and cadence (steps a minute); null without all three.
+function strideM(distM, durSec, spm){ return distM>0&&durSec>0&&spm>0 ? distM/(durSec*spm/60) : null; }
 // Total time to the tenth, as a watch shows it: "42:05.3", "1:05:20.0"; rounds to tenths before splitting.
 function fmtTenths(s){ if(s==null||!isFinite(s)) return '–'; var t=Math.round(Math.max(0,s)*10), h=Math.floor(t/36000), m=Math.floor(t%36000/600), x=t%600;
   return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(Math.floor(x/10)).padStart(2,'0')+'.'+(x%10); }
@@ -880,6 +883,7 @@ var RunData = {
   fmtPace: fmtPace,
   fmtDur: fmtDur,
   fmtTenths: fmtTenths,
+  strideM: strideM,
   fmtDay: fmtDay,
   fmtSpan: fmtSpan,
   fmtMD: fmtMD,

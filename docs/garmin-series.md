@@ -200,7 +200,10 @@ The maths (`functions/pod-metrics.js`, pinned in `pod-metrics.test.js`):
   between its start and the next lap's (the data field's own `lapPodGct` only
   for a lap without a start). The lap table shows that cadence, not Garmin's
   lap cadence; like the run's pod cadence, it counts every bin with a value,
-  walking included.
+  walking included. Its stride length (distance per step, as the site uses
+  the word) is worked out on the page (`RunData.strideM`): the lap's
+  distance ÷ (its time × that cadence ÷ 60), so it agrees with the pace and
+  cadence beside it.
 
 #### Readings left out
 

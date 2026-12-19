@@ -1058,5 +1058,14 @@ section('Strava sync: the athlete, or the real admin acting as them; never a coa
   same('signed out', L.syncActor('ath', { realUser: null, ADMIN_UID: 'adm' }), { real: null, admin: false, canSync: false });
 });
 
+section('Stride length: distance per step, from distance, time and cadence', function () {
+  // made-up lap: 1609.3 m in 6:00 at 180 spm -> 1080 steps
+  eq('a mile in 6:00 at 180 spm', D.strideM(1609.3, 360, 180).toFixed(3), (1609.3 / 1080).toFixed(3));
+  eq('5.31 m/s at 199 spm', D.strideM(531, 100, 199).toFixed(2), '1.60');
+  eq('no cadence', D.strideM(1000, 300, null), null);
+  eq('no time', D.strideM(1000, 0, 180), null);
+  eq('no distance (a treadmill lap without one)', D.strideM(0, 300, 180), null);
+});
+
 console.log('\n' + checks + ' checks, ' + failures + ' failed');
 if (failures) process.exit(1);

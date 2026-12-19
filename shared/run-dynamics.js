@@ -2774,6 +2774,7 @@ function podHowHTML(){
   return '<details class="rdx-more rdx-pod-how" data-ui="podMore"'+(UI.podMore?' open':'')+'><summary>How to read pod runs</summary><div class="rdx-more-body">'+
     '<p><b>Pod GCT</b> is ground contact time per foot from the foot pods, in ms. <b>GCT balance</b> is the left foot’s share of contact time, L ÷ (L + R) × 100: 50 is even, above 50 the left foot stays down longer.</p>'+
     '<p><b>Flight</b> is the share of each step with neither foot on the ground: 100 × (1 − GCT × cadence ÷ 60,000), from the pods’ GCT (both feet) and cadence while running. Where a pod value is missing, the data field’s own Flight Time is used instead, converted from its share of the stride to flight per step.</p>'+
+    '<p><b>Stride length</b> in the lap table is the distance covered per step, as Garmin uses the word: the lap’s distance ÷ its steps (its time × pod cadence ÷ 60), so it agrees with the lap’s pace and cadence.</p>'+
     '<p><b>Readings left out.</b> A pod sometimes misreads a step and reports far too long a contact. While running, one foot’s reading for a five-second stretch is left out when it’s longer than a whole step, or when it’s more than 20 % away from that foot’s readings in the half-minute around it and the balance with the other foot is more than 6 points off too. A change of pace moves both feet together, so it never counts. What’s left out isn’t in the averages, balance, flight, charts or laps; the pod’s cadence is kept.</p>'+
     '<p><b>Form Score</b> is the score the data field showed during the run. 100 is the best stretch of the same kind of running (reps, easy, or one kind) in that run, so it compares a run with itself, not with other runs. It is shown as the field recorded it and is not recalculated here.</p>'+
     '<p><b>Drifts</b> are the data field’s end-of-run trends in Form Score points: per 10 min of easy running, per 10 min of rep running (Form drift), per rep and per recovery. Below zero, form faded as the run went on.</p>'+
@@ -2845,10 +2846,10 @@ function podLapTable(d){
   var laps=d.laps||[];
   if(!laps.length) return '<p class="rdx-note">No laps were stored for this run.</p>';
   return '<div class="rdx-tablewrap"><table class="rdx-table rdx-pod-laps"><thead><tr><th scope="col">Lap</th><th scope="col" class="rdx-pod-txth">Type</th><th scope="col">Distance<span class="rdx-pod-u">mi</span></th>'+
-    '<th scope="col">Pace<span class="rdx-pod-u">/mi</span></th><th scope="col">Pod GCT<span class="rdx-pod-u">ms</span></th><th scope="col">Pod cadence<span class="rdx-pod-u">spm</span></th><th scope="col" title="As the data field wrote it for the lap">Form Score</th><th scope="col">Flight<span class="rdx-pod-u">% of step</span></th></tr></thead><tbody>'+
+    '<th scope="col">Pace<span class="rdx-pod-u">/mi</span></th><th scope="col">Pod GCT<span class="rdx-pod-u">ms</span></th><th scope="col">Pod cadence<span class="rdx-pod-u">spm</span></th><th scope="col" title="Distance per step: the lap’s distance ÷ (its time × pod cadence ÷ 60)">Stride length<span class="rdx-pod-u">m</span></th><th scope="col" title="As the data field wrote it for the lap">Form Score</th><th scope="col">Flight<span class="rdx-pod-u">% of step</span></th></tr></thead><tbody>'+
     laps.map(function(l){ var t=POD_LAP[l.type];
       return '<tr><th scope="row">'+l.lap+'</th><td class="rdx-pod-txt">'+(t?'<span class="rdx-pod-lapsw '+t[1]+'"></span>'+t[0]:'–')+'</td><td>'+podMi(l.distM)+'</td><td>'+fmtPace(podPaceSec(l.durSec,l.distM))+'</td>'+
-        '<td>'+podNum(l.podGct,0)+'</td><td>'+podNum(l.cad,0)+'</td><td>'+podNum(l.formScore,1)+'</td><td>'+podNum(l.flight,1)+'</td></tr>'; }).join('')+
+        '<td>'+podNum(l.podGct,0)+'</td><td>'+podNum(l.cad,0)+'</td><td>'+podNum(RunData.strideM(l.distM,l.durSec,l.cad),2)+'</td><td>'+podNum(l.formScore,1)+'</td><td>'+podNum(l.flight,1)+'</td></tr>'; }).join('')+
     '</tbody></table></div>';
 }
 // The charts' table view: each minute's mean (each stored bin when the series is coarser than a minute).
