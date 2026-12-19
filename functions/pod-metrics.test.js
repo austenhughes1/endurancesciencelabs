@@ -113,7 +113,7 @@ section('summary: the mean of the bins that have each value', function () {
   eq('score', s.score, r1((95 + 92.4 + 88 + 91) / 4));
   var sy = [0, 1, 2, 5].map(function (i) { return d.sym[i]; });
   eq('symmetry', s.sym, Math.round(sy.reduce(function (a, b) { return a + b; }, 0) / 4 * 100) / 100);
-  eq('an empty series', pm.summary({}), { gctL: null, gctR: null, cad: null, sym: null, flight: null, score: null });
+  eq('an empty series', pm.summary({}), { gctL: null, gctR: null, cad: null, sym: null, flight: null, score: null, dropped: { L: 0, R: 0 } });
 });
 
 section('podFields: hasPod on every file doc, the summary only with pod values', function () {
@@ -131,6 +131,48 @@ section('runType and lap types', function () {
   eq('lap types', [0, 1, 2, '1', null, '', 255, 'x'].map(pm.lapTypeName), ['easy', 'rep', 'one', 'rep', null, null, null, null]);
 });
 
+// Made-up: 30 bins at 180 spm (a step is 333 ms) and 4 m/s, L about 240 and R
+// about 237, then walking. Bin 5 has both feet past a whole step; bin 10 a burst
+// on the right pod; bin 11 the right foot past a whole step; bin 15 a low left
+// reading; bins 20-24 a faster stretch, both feet shorter together.
+var OUT = (function () {
+  var o = { podGctL: [], podGctR: [], podCad: [], speed: [], swingPct: [] };
+  for (var i = 0; i < 33; i++) {
+    var walk = i >= 30, fast = i >= 20 && i <= 24;
+    o.podGctL.push(walk ? 400 : fast ? 192 : 240 + i % 3);
+    o.podGctR.push(walk ? 300 : fast ? 189 : 236 + (i % 2) * 2);
+    o.podCad.push(walk ? 110 : 180);
+    o.speed.push(walk ? 130 : 400);
+    o.swingPct.push(6700);
+  }
+  o.podGctL[5] = 340; o.podGctR[5] = 338;
+  o.podGctR[10] = 330;
+  o.podGctR[11] = 345;
+  o.podGctL[15] = 170;
+  return o;
+})();
+
+section('readings left out: impossible contact, or one foot out of line with its neighbours', function () {
+  var outs = pm.podOutliers(OUT.podGctL, OUT.podGctR, OUT.podCad, OUT.speed);
+  var hit = []; outs.forEach(function (o, i) { if (o) hit.push(i + ':' + o); });
+  eq('the bins and feet left out', hit, ['5:LR', '10:R', '11:R', '15:L']);
+  eq('a faster stretch moves both feet: kept', outs.slice(19, 26), [null, null, null, null, null, null, null]);
+  eq('walking is left as recorded', outs.slice(30), [null, null, null]);
+  var d = pm.derive(OUT);
+  eq('the dropped foot is null, the other kept', [d.gctL[10], d.gctR[10], d.gctL[15], d.gctR[15]], [OUT.podGctL[10], null, null, OUT.podGctR[15]]);
+  eq('no balance, pod GCT or flight in a bin with a foot left out, not even the field\'s', [d.sym[10], d.gct[10], d.flight[10], d.flightSrc[10]], [null, null, null, null]);
+  eq('pod cadence is kept', d.cad[10], 180);
+  eq('counts per foot', d.dropped, { L: 2, R: 3 });
+  var s = pm.summary(OUT);
+  eq('the summary carries the counts', s.dropped, { L: 2, R: 3 });
+  var keptR = OUT.podGctR.filter(function (v, i) { return [5, 10, 11].indexOf(i) < 0; });
+  eq('averages skip what was left out', s.gctR, r1(keptR.reduce(function (a, b) { return a + b; }, 0) / keptR.length));
+  var shift = pm.podOutliers(OUT.podGctL.map(function (v, i) { return i === 10 ? 275 : v; }), OUT.podGctR.map(function (v, i) { return i === 10 ? 205 : v; }), OUT.podCad, OUT.speed);
+  eq('balance 7 points off, but each foot only about 14 % from its neighbours: kept', shift[10], null);
+  eq('a check needs four running neighbours', pm.podOutliers([240, 240, 170], [236, 236, 236], [180, 180, 180], [400, 400, 400]), [null, null, null]);
+  eq('even then, a foot past a whole step is left out', pm.podOutliers([240, 240, 340], [236, 236, 236], [180, 180, 180], [400, 400, 400]), [null, null, 'L']);
+});
+
 var DOC = {
   activityId: '9001', startTs: 1800000000000, subType: 'treadmill_running', title: 'Made-up intervals',
   deviceName: 'Forerunner 000', distM: 1500, durSec: 30, step: 5, n: 6, series: SERIES,
@@ -142,11 +184,13 @@ var DOC = {
   session: { avgHr: 150, formDrift: -1.2, repDrift: 0.4, recoveryDrift: null, easyDrift: 2.5 },
 };
 
-section('lap rows: window to the next lap, flight % and pod cadence from the bins in it', function () {
+section('lap rows: window to the next lap, pod GCT, flight % and pod cadence from the bins in it', function () {
   var laps = pm.lapRows(DOC, pm.derive(SERIES));
   var d = pm.derive(SERIES);
-  eq('lap 1', laps[0], { lap: 1, type: 'rep', startSec: 0, endSec: 10, durSec: 10, distM: 500, podGct: 245, cad: 178, formScore: 94.5,
+  eq('lap 1', laps[0], { lap: 1, type: 'rep', startSec: 0, endSec: 10, durSec: 10, distM: 500, podGct: r1(((250 + 240) / 2 + 240) / 2), cad: 178, formScore: 94.5,
     flight: r1((d.flight[0] + d.flight[1]) / 2) });
+  eq('lap pod GCT from the bins, not the field (the walking bin counts; a one-pod bin has none)', [laps[1].podGct, laps[2].podGct], [405, 231]);
+  eq('a lap without a start keeps the field\'s pod GCT', pm.lapRows({ step: 5, laps: [{ durSec: 5, lapPodGct: 250 }] }, d)[0].podGct, 250);
   eq('lap 2: pod cadence over every bin with one, the walking bin too (as the summary)', laps[1].cad, r1((110 + 178) / 2));
   eq('lap 3: no pod cadence in its bins', laps[2].cad, null);
   eq('a lap without a start has no cadence', pm.lapRows({ step: 5, laps: [{ durSec: 5 }] }, d)[0].cad, null);
@@ -162,8 +206,7 @@ section('detail: what the charts get', function () {
   eq('series keys', Object.keys(x.series), ['gctL', 'gctR', 'gctGarmin', 'cad', 'cadGarmin', 'sym', 'symGarmin', 'flight', 'flightMs', 'flightSrc', 'score', 'speed']);
   eq("Garmin's own GCT and cadence as references", [x.series.gctGarmin, x.series.cadGarmin], [SERIES.gct, SERIES.cadence]);
   eq('flight rounded to 0.1 %', x.series.flight, [r1(pm.flightPct(245, 176)), 28, null, 33, null, 34]);
-  eq('the stored summary wins when present', pm.detail(Object.assign({}, DOC, { pod: { score: 1 } })).pod, { score: 1 });
-  eq('else it is computed', x.pod, pm.summary(SERIES));
+  eq('the summary comes from the series, never the stored one', pm.detail(Object.assign({}, DOC, { pod: { score: 1 } })).pod, pm.summary(SERIES));
   eq('laps', x.laps.length, 3);
 });
 

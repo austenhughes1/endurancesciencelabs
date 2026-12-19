@@ -79,24 +79,89 @@ function hasPodValues(series) {
     series && Array.isArray(series[f]) && series[f].some((v) => n(v) != null));
 }
 
+// Pod GCT readings left out (docs/garmin-series.md, "Readings left out").
+// While running, one foot's value in a bin is left out when it can't be right:
+//  - that foot is on the ground for a whole step or longer (60000 / cadence
+//    ms), which leaves no flight in any step;
+//  - the bin's left share, L / (L + R), is more than OUT_BAL_PTS points from
+//    the median of the running bins within OUT_WIN either side. A change of
+//    pace moves both feet together; a bad reading moves one. The foot left
+//    out is the one farther, as a share, from the median of its own
+//    neighbours, and only when that is more than OUT_FOOT_PCT % (a real
+//    shift of 6 points moves each foot about 12 %; the pods' bad readings
+//    seen so far were 29 % to 142 % off). Needs OUT_MIN_NEAR such
+//    neighbours, else no check.
+// Pod cadence is kept: a pod that misreads toe-off still counts the steps.
+// Bins that aren't running (walking, standing) are left as recorded.
+const OUT_WIN = 6;
+const OUT_BAL_PTS = 6;
+const OUT_FOOT_PCT = 20;
+const OUT_MIN_NEAR = 4;
+
+function median(a) {
+  const b = a.slice().sort((x, y) => x - y);
+  const m = b.length >> 1;
+  return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+}
+// The median of a[k] over the running bins k within OUT_WIN of i, i itself
+// not counted; null with fewer than OUT_MIN_NEAR values.
+function nearMedian(a, i, run) {
+  const w = [];
+  for (let k = Math.max(0, i - OUT_WIN); k <= Math.min(a.length - 1, i + OUT_WIN); k++) {
+    if (k !== i && run[k] && a[k] != null) w.push(a[k]);
+  }
+  return w.length >= OUT_MIN_NEAR ? median(w) : null;
+}
+
+// Per bin: "L", "R" or "LR" for the feet whose pod GCT is left out, else null.
+function podOutliers(L, R, cad, speed) {
+  const len = L.length, out = new Array(len).fill(null), run = [], bal = [];
+  for (let i = 0; i < len; i++) {
+    run.push(running(cad[i], speed[i]));
+    bal.push(symmetryPct(L[i], R[i]));
+  }
+  for (let i = 0; i < len; i++) {
+    if (!run[i]) continue;
+    const stepMs = 60000 / cad[i];
+    let dropL = L[i] != null && L[i] >= stepMs, dropR = R[i] != null && R[i] >= stepMs;
+    if (!dropL && !dropR && bal[i] != null) {
+      const m = nearMedian(bal, i, run);
+      if (m != null && Math.abs(bal[i] - m) > OUT_BAL_PTS) {
+        const mL = nearMedian(L, i, run), mR = nearMedian(R, i, run);
+        const dL = mL ? Math.abs(L[i] / mL - 1) : 0, dR = mR ? Math.abs(R[i] / mR - 1) : 0;
+        if (Math.max(dL, dR) * 100 > OUT_FOOT_PCT) { if (dR >= dL) dropR = true; else dropL = true; }
+      }
+    }
+    out[i] = dropL && dropR ? "LR" : dropL ? "L" : dropR ? "R" : null;
+  }
+  return out;
+}
+
 // Per bin, from the stored series: the pod's GCT (mean of both feet), flight
 // % and ms with where each flight value came from ("pod" or "field"), pod and
-// Garmin GCT balance, and the stored Form Score. Unrounded.
+// Garmin GCT balance, and the stored Form Score. Unrounded. Pod GCT left out
+// (podOutliers) is null in gctL / gctR and in everything made from it; such a
+// bin has no flight either, as the field's Flight Time comes from the same
+// reading. dropped counts the bins left out per foot.
 function derive(series) {
   const s = series || {};
   let len = 0;
   for (const f of Object.keys(s)) if (Array.isArray(s[f])) len = Math.max(len, s[f].length);
-  const L = arr(s, "podGctL", len), R = arr(s, "podGctR", len), cad = arr(s, "podCad", len);
+  const rawL = arr(s, "podGctL", len), rawR = arr(s, "podGctR", len), cad = arr(s, "podCad", len);
   const speed = arr(s, "speed", len), swing = arr(s, "swingPct", len), bal = arr(s, "gctBalL", len);
   const score = arr(s, "formScore", len);
-  const out = { len, gct: [], flight: [], flightMs: [], flightSrc: [], sym: [], symGarmin: [], score: [] };
+  const outs = podOutliers(rawL, rawR, cad, speed);
+  const L = rawL.map((v, i) => (outs[i] && outs[i].includes("L") ? null : v));
+  const R = rawR.map((v, i) => (outs[i] && outs[i].includes("R") ? null : v));
+  const out = { len, gct: [], flight: [], flightMs: [], flightSrc: [], sym: [], symGarmin: [], score: [],
+    dropped: { L: outs.filter((o) => o && o.includes("L")).length, R: outs.filter((o) => o && o.includes("R")).length } };
   for (let i = 0; i < len; i++) {
     const g = podGct(L[i], R[i]);
     let fl = null, ms = null, src = null;
     if (g != null && cad[i] != null) {
       // Pod values present: flight from them while running, none otherwise.
       if (running(cad[i], speed[i])) { fl = flightPct(g, cad[i]); ms = flightMs(g, cad[i]); src = "pod"; }
-    } else if (swing[i] != null) {
+    } else if (swing[i] != null && !outs[i]) {
       fl = flightFromSwing(swing[i]); src = "field";
     }
     out.gct.push(g);
@@ -111,12 +176,14 @@ function derive(series) {
   return out;
 }
 
-// A run's averages for the table: the mean of the bins that have each value.
+// A run's averages for the table: the mean of the bins that have each value,
+// and how many bins had a foot's pod GCT left out.
 function summary(series) {
   const d = derive(series);
   return {
     gctL: round(mean(d.gctL), 1), gctR: round(mean(d.gctR), 1), cad: round(mean(d.cad), 1),
     sym: round(mean(d.sym), 2), flight: round(mean(d.flight), 1), score: round(mean(d.score), 1),
+    dropped: d.dropped,
   };
 }
 
@@ -140,9 +207,10 @@ function lapTypeName(t) {
 }
 
 // The laps under the charts: each lap's window runs from its start to the
-// next lap's (the last to the end of the series); its flight % and pod
-// cadence are the means of the bins whose middle falls in it (the cadence
-// as the run's summary takes it, every bin with a value).
+// next lap's (the last to the end of the series); its pod GCT, flight % and
+// pod cadence are the means of the bins whose middle falls in it (as the
+// run's summary takes them, readings left out not counted). A lap without a
+// start keeps the pod GCT the data field wrote for it.
 function lapRows(doc, d) {
   const step = n(doc.step) || 5;
   const end = (d.len || 0) * step;
@@ -151,20 +219,21 @@ function lapRows(doc, d) {
     const start = n(l.startSec);
     const next = laps.slice(i + 1).map((x) => n(x.startSec)).find((x) => x != null);
     const stop = next != null ? next : end;
-    let fl = null, cad = null;
+    let gct = n(l.lapPodGct), fl = null, cad = null;
     if (start != null) {
-      const fv = [], cv = [];
+      const gv = [], fv = [], cv = [];
       for (let k = 0; k < d.len; k++) {
         const mid = (k + 0.5) * step;
-        if (mid >= start && mid < stop) { fv.push(d.flight[k]); cv.push(d.cad[k]); }
+        if (mid >= start && mid < stop) { gv.push(d.gct[k]); fv.push(d.flight[k]); cv.push(d.cad[k]); }
       }
+      gct = round(mean(gv), 1);
       fl = round(mean(fv), 1);
       cad = round(mean(cv), 1);
     }
     return {
       lap: i + 1, type: lapTypeName(l.lapType), startSec: start, endSec: start == null ? null : stop,
       durSec: n(l.durSec), distM: n(l.distM),
-      podGct: n(l.lapPodGct), cad, formScore: n(l.lapFormScore), flight: fl,
+      podGct: gct, cad, formScore: n(l.lapFormScore), flight: fl,
     };
   });
 }
@@ -173,6 +242,8 @@ function roundAll(a, dp) { return a.map((v) => round(v, dp)); }
 
 // One run for the detail view: identity, the summary, the drifts, the chart
 // series (bin k starts k × step seconds after the first record) and the laps.
+// The summary is worked out from the series, not taken from the doc, so the
+// tiles always follow the charts and the current rules.
 function detail(doc) {
   const s = doc.series || {};
   const d = derive(s);
@@ -181,7 +252,7 @@ function detail(doc) {
     activityId: String(doc.activityId), startTs: n(doc.startTs), type: runType(doc.subType),
     title: doc.title || "", deviceName: doc.deviceName || null,
     distM: n(doc.distM), durSec: n(doc.durSec), step: n(doc.step) || 5, n: d.len,
-    pod: doc.pod || summary(s),
+    pod: summary(s),
     drifts: drifts(ses),
     series: {
       gctL: d.gctL, gctR: d.gctR, gctGarmin: arr(s, "gct", d.len),
@@ -210,6 +281,6 @@ function row(uid, doc, pod) {
 }
 
 module.exports = {
-  RUN_MIN_CAD, RUN_MIN_SPEED_CMS, flightPct, flightMs, flightFromSwing, symmetryPct, podGct, running,
-  hasPodValues, derive, summary, podFields, runType, lapTypeName, lapRows, detail, row,
+  RUN_MIN_CAD, RUN_MIN_SPEED_CMS, OUT_WIN, OUT_BAL_PTS, OUT_FOOT_PCT, flightPct, flightMs, flightFromSwing, symmetryPct, podGct, running,
+  hasPodValues, podOutliers, derive, summary, podFields, runType, lapTypeName, lapRows, detail, row,
 };

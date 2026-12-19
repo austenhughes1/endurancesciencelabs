@@ -2774,6 +2774,7 @@ function podHowHTML(){
   return '<details class="rdx-more rdx-pod-how" data-ui="podMore"'+(UI.podMore?' open':'')+'><summary>How to read pod runs</summary><div class="rdx-more-body">'+
     '<p><b>Pod GCT</b> is ground contact time per foot from the foot pods, in ms. <b>GCT balance</b> is the left foot’s share of contact time, L ÷ (L + R) × 100: 50 is even, above 50 the left foot stays down longer.</p>'+
     '<p><b>Flight</b> is the share of each step with neither foot on the ground: 100 × (1 − GCT × cadence ÷ 60,000), from the pods’ GCT (both feet) and cadence while running. Where a pod value is missing, the data field’s own Flight Time is used instead, converted from its share of the stride to flight per step.</p>'+
+    '<p><b>Readings left out.</b> A pod sometimes misreads a step and reports far too long a contact. While running, one foot’s reading for a five-second stretch is left out when it’s longer than a whole step, or when it’s more than 20 % away from that foot’s readings in the half-minute around it and the balance with the other foot is more than 6 points off too. A change of pace moves both feet together, so it never counts. What’s left out isn’t in the averages, balance, flight, charts or laps; the pod’s cadence is kept.</p>'+
     '<p><b>Form Score</b> is the score the data field showed during the run. 100 is the best stretch of the same kind of running (reps, easy, or one kind) in that run, so it compares a run with itself, not with other runs. It is shown as the field recorded it and is not recalculated here.</p>'+
     '<p><b>Drifts</b> are the data field’s end-of-run trends in Form Score points: per 10 min of easy running, per 10 min of rep running (Form drift), per rep and per recovery. Below zero, form faded as the run went on.</p>'+
     '</div></details>';
@@ -2823,12 +2824,22 @@ function renderPodDetail(el){
       tile('GCT balance',podNum(p.sym,1),'% left')+tile('Flight',podNum(p.flight,1),'% of step')+tile('Form Score',podNum(p.score,1))+
     '</div>'+
     (drifts.length?'<p class="rdx-note rdx-pod-drifts">'+drifts.join(' · ')+'</p>':'')+
+    podDroppedNote(p.dropped)+
     (lapLeg?'<div class="rdx-legend rdx-pod-lapleg">'+lapLeg+'</div>':'')+
     '<div class="rdx-pod-charts" id="podCharts"></div>'+
     '<h4 class="rdx-pod-sub-hd">Laps</h4>'+podLapTable(d)+
     '<details class="rdx-more" data-ui="podMin"'+(UI.podMin?' open':'')+'><summary>Values per minute</summary><div class="rdx-more-body">'+podMinuteTable(d)+'</div></details>'+
     podHowHTML();
   renderPodCharts();
+}
+// "17 five-second readings from the right pod were left out …", or '' when none were (pod-metrics.js podOutliers).
+function podDroppedNote(dr){
+  dr=dr||{}; var parts=[];
+  if(dr.L>0) parts.push(dr.L+' from the left pod'); if(dr.R>0) parts.push(dr.R+' from the right pod');
+  if(!parts.length) return '';
+  var total=(dr.L||0)+(dr.R||0);
+  return '<p class="rdx-note">'+(total===1?'One five-second reading':total+' five-second readings')+' ('+parts.join(' and ')+') '+(total===1?'was':'were')+
+    ' left out: contact times no running step allows. They aren’t in the averages, balance, flight, charts or laps. See “How to read pod runs”.</p>';
 }
 function podLapTable(d){
   var laps=d.laps||[];

@@ -239,11 +239,15 @@ section('getPodRun: one run for the charts', async function () {
   eq('missing arguments', (await call(pr.getPodRun, 'ath-a', { uid: 'ath-a' })).err, 'invalid-argument');
 });
 
-section('the backfill marks only docs stored before the flag', async function () {
+section('the backfill marks docs stored before the flag and brings old summaries up to date', async function () {
   var patchFor = require('../scripts/backfill-pod-runs').patchFor;
   eq('a pod run', patchFor(run(1, {})), { hasPod: true, pod: pm.summary(POD_SERIES) });
   eq('a run without pod values', patchFor(run(1, { series: { hr: [140] } })), { hasPod: false });
-  eq('already marked', [patchFor(run(1, { hasPod: true })), patchFor(run(1, { hasPod: false }))], [null, null]);
+  var now = pm.summary(POD_SERIES), shuffled = {};
+  Object.keys(now).reverse().forEach(function (k) { shuffled[k] = now[k]; });
+  eq('marked, summary current (in any key order)', [patchFor(run(1, { hasPod: true, pod: now })), patchFor(run(1, { hasPod: true, pod: shuffled }))], [null, null]);
+  eq('marked, summary from before readings were left out', patchFor(run(1, { hasPod: true, pod: { gctL: 1, gctR: 1, cad: 1, sym: 1, flight: 1, score: 1 } })), { pod: now });
+  eq('marked not a pod run', patchFor(run(1, { hasPod: false })), null);
   eq('a summary only', patchFor({ fromFile: false }), null);
   eq('a file doc with its series omitted', patchFor(run(1, { series: null })), { hasPod: false });
 });

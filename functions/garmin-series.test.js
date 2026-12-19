@@ -381,7 +381,7 @@ section('hasPod and the pod summary (Training Analysis Pod runs)', function () {
   ];
   var pod = gs.buildSeriesDoc(item(), { records: podRecs });
   eq('a pod run is flagged', pod.hasPod, true);
-  eq('with its averages', pod.pod, { gctL: 245, gctR: 240, cad: 178, sym: 50.51, flight: 28.1, score: 93.5 });   // flight: (28.13 + 28.0) / 2
+  eq('with its averages', pod.pod, { gctL: 245, gctR: 240, cad: 178, sym: 50.51, flight: 28.1, score: 93.5, dropped: { L: 0, R: 0 } });   // flight: (28.13 + 28.0) / 2
   var strap = gs.buildSeriesDoc(item(), { records: [rec(0, { cadence: 88, stance_time: 250, 'Form Score': 90 })] });
   eq('the data field with a strap only: not a pod run, no summary', [strap.hasPod, 'pod' in strap, strap.series.formScore], [false, false, [9000]]);
   var plain = gs.buildSeriesDoc(item(), { records: [rec(0, { heart_rate: 140 })] });

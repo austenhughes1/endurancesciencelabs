@@ -163,7 +163,7 @@ SDK can't read only some of its fields. Two callables in
 | Callable | Input | Returns |
 |---|---|---|
 | `listPodRuns` | `uid?`, `from?`, `to?` (ms; default the last 90 days) | `{ rows, multi, athletes }`. With `uid`, that athlete's pod runs. Without, the caller's own, plus a coach's athletes' or, for the admin, every Garmin-linked athlete's; `multi` and `athletes` then drive the athlete column and filter. Rows only: it reads a projection with no series arrays. |
-| `getPodRun` | `uid`, `activityId` | `pod-metrics.js` `detail`: the charted series, the summary, the drifts and the laps, never the whole doc |
+| `getPodRun` | `uid`, `activityId` | `pod-metrics.js` `detail`: the charted series, the summary (worked out from the series), the drifts and the laps, never the whole doc |
 
 The admin acting as an athlete passes that athlete's `uid`; the callable sees
 the admin's real sign-in and lets it through as admin. On their own
@@ -173,7 +173,10 @@ the admin's real sign-in and lets it through as admin. On their own
 A doc stored before `hasPod` is still listed: `listPodRuns` reads the pod
 series of every unmarked doc that carries the data field's session keys
 and computes its summary. `scripts/backfill-pod-runs.js` (counts only, or
-`--apply`) marks those docs once so lists stop reading their series.
+`--apply`) marks those docs once so lists stop reading their series. It also
+rewrites a pod run's stored `pod` summary when its series gives a different
+one now, as after a change to the maths below: the list shows the stored
+summary, while `getPodRun` always works the summary out from the series.
 
 The maths (`functions/pod-metrics.js`, pinned in `pod-metrics.test.js`):
 
@@ -192,11 +195,41 @@ The maths (`functions/pod-metrics.js`, pinned in `pod-metrics.test.js`):
   running gates, a 180-second window, the best stretch of each kind of
   running as 100), with GCT in its own source's units. 5-second bins can't
   reproduce that, so a bin without a stored score stays empty.
-- Averages are the mean of the bins that have each value. A lap's flight %
-  and pod cadence are the means of the bins whose middle falls between its
-  start and the next lap's. The lap table shows that cadence, not Garmin's
+- Averages are the mean of the bins that have each value. A lap's pod GCT,
+  flight % and pod cadence are the means of the bins whose middle falls
+  between its start and the next lap's (the data field's own `lapPodGct` only
+  for a lap without a start). The lap table shows that cadence, not Garmin's
   lap cadence; like the run's pod cadence, it counts every bin with a value,
   walking included.
+
+#### Readings left out
+
+A pod sometimes misreads a step and reports far too long a contact: a run on
+2026-12-19 had 17 bins where one pod read 230–412 ms against about 168 ms
+around them, at about 200 spm, with the other foot steady. The firmware takes
+toe-off as the largest jolt in the plantar-flexion lobe, so a late jolt (a
+loose pod is one guess) stretches the contact; its plausibility flag passes
+anything up to 500 ms. `podOutliers` leaves out one foot's pod GCT in a
+running bin when:
+
+- it is a whole step or longer (≥ 60000 ÷ `podCad` ms), which leaves no
+  flight in any step; or
+- the bin's GCT balance is more than `OUT_BAL_PTS` (6) points from the median
+  of the running bins within `OUT_WIN` (6) bins either side (at least 4 of
+  them), and the foot farther, as a share, from its own neighbours' median is
+  more than `OUT_FOOT_PCT` (20 %) from it. That foot is the one left out. A
+  change of pace moves both feet together and leaves the balance where it
+  was; a real 6-point shift moves each foot about 12 %, while every bad
+  reading seen was 29 % or more off.
+
+Checked on six of the owner's runs (the race above, two track sessions, a
+cool-down, a fast 5 km and one with a few minutes of pod data): the race
+loses its 17 bins (right foot 179.9 → 168.0 ms, balance 51.1 → 52.3 %), two
+runs lose 3 and 4 single-foot bursts, three lose nothing; no ordinary bin
+was caught. Walking and standing bins are left as recorded. A bin with a foot
+left out has no balance, pod GCT or flight (not the field's Flight Time
+either: it comes from the same reading); pod cadence is kept. The summary's
+`dropped` ({ L, R }, bins) feeds a note under the run's tiles.
 
 ### Pod .fit files kept from imports
 
