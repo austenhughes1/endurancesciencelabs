@@ -240,6 +240,8 @@ course-grade runs 157, course-validate 151, course-import 81.
 2026-12-19, pod readings left out: functions/pod-metrics runs 83, functions/pod-runs 57.
 2026-12-19, one pod run cleaned second by second: functions/pod-metrics runs 88, functions/pod-runs 69.
 2026-12-19, stride length in the pod lap table: shared/run-dynamics-data runs 835.
+2026-12-20, lesson 10 starts with a real step (a lesson's widgetData): courses/force-curve runs 123,
+course-validate 160, course-import 86.
 
 ## Conventions
 

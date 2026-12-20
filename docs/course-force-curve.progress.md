@@ -115,5 +115,10 @@ repo): module-02/data/l10-example.json, named by the lesson's widgetData.
    all, the write-up too. The button puts A:C back and keeps D onward; Undo
    takes it back. A save with no points gets the example and its settings; a
    save with its own sheet is kept. Nothing wider than the screen.
-5. [ ] Docs, AGENTS.md; draft of the lesson-text changes (steps 1 and 2, Part 2,
-   the write-up, the build task, the "digitized" question) for the owner.
+5. [x] Docs (docs/courses.md "Widgets" and "Force curve check"), AGENTS.md
+   baseline; draft of the lesson-text changes for the owner: edit 36,
+   courses-content/module-02-lesson-10-example-draft.md (not applied).
+
+Left: the owner's OK on the draft and to push (`git push origin main`); then
+apply the draft and import Module 2 only (import-course.js on the module-02
+folder, so another session's Module 3 work isn't written).

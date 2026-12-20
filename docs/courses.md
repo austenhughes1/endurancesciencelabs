@@ -261,6 +261,17 @@ give step time, flight time, duty factor, half-sine peak force in body weights
 step time shows "No flight phase: the half-sine model does not apply." Also
 `metric-table` and `force-curve-check` (below). Any other id shows "not available yet".
 
+A lesson can give its widget data to start from: `"widgetData":
+"data/l10-example.json"` in its module.json entry names a JSON file in the
+module folder. The validator wants an object with no list directly inside a
+list (Firestore can't store one), at most 200 KB and with the lesson's text
+under 900 KB; a lesson with widgetData but no widget is a warning. The import
+stores it as the lesson doc's `widgetData` (only lessons that have it get the
+field), and app.js hands it to the widget as `ctx.data`. Course content is
+self-contained (owner, 20 Dec 2026: a lesson never needs outside data or
+tools), so data a lesson's exercise needs comes this way, credited when it is
+published data.
+
 ### Metric table
 
 The owner's request (15 Dec 2026): the build lesson's table of a wearable's
@@ -324,7 +335,35 @@ arithmetic (suite `courses/force-curve.test.js`). Named by lesson l10 and the
 module's build. Since 18 Dec 2026 ("Don't we want the spreadsheet and graph
 tool in here too") the tool has its own spreadsheet and graph (Sheet, below),
 so the sums can be done in the page as well as in the learner's own
-spreadsheet.
+spreadsheet. Since 20 Dec 2026 ("We want to have data already in there for
+them", then "Everything in this course should be self-contiained") the sheet
+starts with a real step, and Part 3 holds the write-up.
+
+- **The example** is lesson l10's widgetData,
+  `module-02/data/l10-example.json` in the course content, read by
+  `CourseForceCurve.example()`: each tab's cells as tab-separated text,
+  settings (time, force, mass, step, flip, columns), Part 2's rows, rate column
+  and starting rates per card, a graph per tab, and a credit with links. Only
+  what's well formed is kept. The step is one contact from Fukuchi, Fukuchi &
+  Duarte (2017), PeerJ 5:e3298, data at figshare 10.6084/m9.figshare.4543435,
+  CC BY 4.0: runner RBDS008 (69 kg, rearfoot), 3.5 m/s on an instrumented
+  treadmill, 300 Hz, samples 8136 to 8216 of `RBDS008runT35forces.txt` (Fy
+  vertical, Fx forward-and-back, braking negative), times turned into ms.
+  Step time 370 ms, the trial's average over 79 steps. With the tool's sums:
+  change in vertical speed 1.018 m/s, starting speed -0.509 (simple) or
+  -0.671 m/s (exact), sink 4.9 or 6.6 cm, impulse 0.1% over body weight x
+  step time, braking 0.226 and push-off 0.226 m/s. The Step rate tab has
+  Heiderscheit's two points (A:B) and Lieberman's table (D:F), drawn as dots
+  with the fitted line.
+- **When it's used.** With nothing saved, or a save with no points (its
+  settings then follow the example's), the tool starts from it. A save with
+  its own sheet, or the old vert and fore text, keeps that. The credit sits
+  above the sheet with "Put the example step back", which puts the example's
+  columns (A to C) of the Curve tab back and the curve's settings with them,
+  as one change that the sheet's Undo takes back; the learner's own columns,
+  the Step rate tab, Part 2, the answers and the write-up stay.
+- **Part 3, the write-up**: one text box for what lesson 10 asks the learner
+  to write, at most 20,000 characters, saved as `notes`.
 
 - **Part 1 input.** The points are on the sheet's Curve tab. It starts with
   the headings Time, Vertical force and Forward-and-back force in A1:C1, and
@@ -387,8 +426,8 @@ spreadsheet.
   palette validator on each theme's panel (dark #02b49d / #f36027, light
   #088776 / #ce4606); gray is the theme's muted text colour.
 - **Saved** in `courseState.builds["module-02/l10"]`: `{ widget, cols, time,
-  force, mass, step, flip, start, ans, checked, shown, fits: { a, b }, sheet,
-  savedAt }`, everything as typed. `cols` is `{ time, vert, fore, foreTime }`,
+  force, mass, step, flip, start, ans, checked, shown, fits: { a, b }, notes,
+  sheet, savedAt }`, everything as typed. `cols` is `{ time, vert, fore, foreTime }`,
   column letters. Each fit is `{ rows, cut, col, by, checked, shown }`, where
   `by` maps a rate column ("0" or "1") to `{ ref, rate, pct }`. `sheet` is
   `{ tabs: [{ name, cells }], active, graphs }`: `cells` is the tab's cells as
