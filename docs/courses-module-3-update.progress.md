@@ -14,10 +14,12 @@ from the build's drafts would undo it. The update is worked on a copy,
 
 ## Order
 
-- [ ] (a) the source's changes found: lessons 1, 2, 3, 6, 7 and 10, six questions, the
+- [x] (a) the source's changes found: lessons 1, 2, 3, 6, 7 and 10, six questions, the
       module file; what Module 3 already has from the same paper
-- [ ] (b) every new claim checked against the paper, every number worked out again in code
-- [ ] (c) drafts in the voice of Module 2, with the questions on their own ids and numbers
+- [x] (b) every new claim checked against the paper, every number worked out again in code
+      (our own simulation for the planar runs)
+- [ ] (c) drafts: all eleven lessons in the voice of Module 2 (owner, 2026-12-20: "Whole
+      module"), the update folded in, the questions on their own ids and numbers
 - [ ] (d) checks: validator, numbers, render harness, a reader who has not seen the key
 - [ ] (e) drafts to the owner
 - [ ] (f) on the owner's OK: into the import folder, then import
