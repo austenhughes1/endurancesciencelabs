@@ -24,6 +24,8 @@ from the build's drafts would undo it. The update is worked on a copy,
       module-03/` the questions (six new ones, our own numbers, worked out in code), the module
       file and the equation sheet (its wording too, plus a no-flight hop and Blickhan's 1.7 rule).
       Each draft read against the paper where it adds a claim; the checker finds nothing lost
-- [ ] (d) checks: validator, numbers, render harness, a reader who has not seen the key
-- [ ] (e) drafts to the owner
+- [x] (d) checks: validator (0 errors, 0 warnings), the new answers worked out again from their
+      prompts, 44 renders clean, and a reader who had not seen the key (all six right; its points
+      checked against the papers and applied where they held)
+- [x] (e) drafts to the owner, 2026-12-20: `update-2026-12-20/DRAFTS.md`; edit 37 in EDITS-pending
 - [ ] (f) on the owner's OK: into the import folder, then import
