@@ -1,0 +1,23 @@
+# Courses: Module 3 update of 19 December, progress
+
+Owner, 2026-12-20: "I just downloaded an update for module 3", then "you can use the zip
+file too just don't start on module 4 yet".
+
+Content is private, so this file says only what stage the work is at. The download is in
+`courses-content/update-2026-12-20/` (git-ignored): `ledger/` the source ledger, `zip/` the
+source's course folder as delivered. Module 4 in it is not touched.
+
+The base is the import folder, `courses-content/running-mechanics/module-03`, not the
+Modules 2 and 3 build: edit 33 changed the import folder after that build, so rebuilding
+from the build's drafts would undo it. The update is worked on a copy,
+`courses-content/update-2026-12-20/work/`, until the owner has read the drafts.
+
+## Order
+
+- [ ] (a) the source's changes found: lessons 1, 2, 3, 6, 7 and 10, six questions, the
+      module file; what Module 3 already has from the same paper
+- [ ] (b) every new claim checked against the paper, every number worked out again in code
+- [ ] (c) drafts in the voice of Module 2, with the questions on their own ids and numbers
+- [ ] (d) checks: validator, numbers, render harness, a reader who has not seen the key
+- [ ] (e) drafts to the owner
+- [ ] (f) on the owner's OK: into the import folder, then import
