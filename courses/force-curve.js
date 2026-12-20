@@ -3,15 +3,18 @@
 //
 // The "force-curve-check" widget (docs/courses.md, "Force curve check"):
 // Module 2's build lesson. A spreadsheet with a graph (courses/sheet.js),
-// tabs Curve and Step rate: the learner pastes the digitized points into it
-// and does the sums there, or in their own spreadsheet, then types in what
-// they got (or =D48, pointing at a cell) and checks it. The page reads the
-// points from the columns the learner names. Then they can open the page's
+// tabs Curve and Step rate. The lesson gives the tool an example to start
+// from (ctx.data, the lesson's widgetData: one real step and both studies'
+// tables, with its settings and a credit), so nothing outside the page is
+// needed; a learner can paste their own points over it. They do the sums in
+// the sheet, type in what they got (or =D48, pointing at a cell) and check
+// it. The page reads the points from the columns the learner names. Then they can open the page's
 // own numbers: a summary, the two steady-running checks, the first slice
 // worked out step by step, the charts and every column (with a CSV download).
 // Part 2's two studies get a card each: rows of step rate and braking, a
 // straight line, and where it comes to 10% less braking, checked the same
-// way; a card can put its rows in the Step rate tab.
+// way; a card can put its rows in the Step rate tab. Part 3 is the lesson's
+// write-up, a text box saved with the rest.
 //
 // Nothing here reads runs. Everything typed is saved with the learner's
 // course progress (courseState.builds["module-02/l10"]), as typed; each tab's
@@ -20,7 +23,7 @@
 // (the vert and fore boxes' text) are moved into the Curve tab.
 // The arithmetic is courses/lib/force-curve.js and courses/lib/sheet.js.
 //
-// ctx: { saved, save(make, statusEl, now) } from app.js.
+// ctx: { data, saved, save(make, statusEl, now) } from app.js.
 // ════════════════════════════════════════════════════════════════
 (function () {
 'use strict';
@@ -30,6 +33,7 @@ var S = window.CourseSheet;
 var MINUS = '−';
 var TABS = ['Curve', 'Step rate'];
 var SHEET_MAX = 700000;   // characters of saved cells; the progress document holds 1 MiB
+var NOTES_MAX = 20000;    // characters of the write-up
 var seq = 0;
 
 function esc(s) { return esLabs.escapeHtml(s == null ? '' : String(s)); }
@@ -70,22 +74,45 @@ var ANSWERS = [
 ];
 var FITS = [
   { id: 'a', title: 'Heiderscheit et al. 2011', rateCols: null,
-    hint: 'This study gives step rate as a change from normal. Enter normal as 100 and 5% quicker as 105, and start from 100.' },
+    hint: 'This study gives step rate as a change from normal: normal is 100 and 5% quicker is 105, and you start from 100.' },
   { id: 'b', title: 'Lieberman et al. 2015', rateCols: ['Asked for', 'Measured'],
-    hint: 'Paste all three columns of the table (asked for, measured, braking), then choose which step rates the line uses.' }
+    hint: 'Its rows are the table’s three columns: asked for, measured and braking. Choose which step rates the line uses.' }
 ];
 
 function defaults() {
   var fits = {};
   FITS.forEach(function (f) { fits[f.id] = { rows: '', cut: '10', col: 1, by: {}, checked: false, shown: false }; });
   return { widget: 'force-curve-check', cols: { time: 'A', vert: 'B', fore: 'C', foreTime: 'A' }, time: 'ms', force: 'bw', mass: '', step: '', flip: false,
-    start: 'simple', ans: {}, checked: false, shown: false, fits: fits };
+    start: 'simple', ans: {}, checked: false, shown: false, fits: fits, notes: '' };
+}
+// The lesson's example as the sheet's tabs, or null when it has none.
+function exampleTabs(ex) {
+  if (!ex || !TABS.some(function (n) { return ex.tabs[n]; })) return null;
+  return TABS.map(function (name) { return { name: name, cells: JSON.parse(JSON.stringify(ex.tabs[name] || [])) }; });
+}
+// The example's settings and columns into st.
+function useSettings(st, ex) {
+  ['time', 'force', 'mass', 'step'].forEach(function (k) { if (ex.settings[k] !== undefined) st[k] = ex.settings[k]; });
+  if (typeof ex.settings.flip === 'boolean') st.flip = ex.settings.flip;
+  if (ex.cols) st.cols = JSON.parse(JSON.stringify(ex.cols));
+}
+// Part 2's rows, cut and starting rates into each card that has no rows.
+function useFits(st, ex) {
+  FITS.forEach(function (f) {
+    var e = ex.fits[f.id], d = st.fits[f.id];
+    if (!e || String(d.rows || '').trim()) return;
+    if (e.rows !== undefined) d.rows = e.rows;
+    if (e.col !== undefined) d.col = e.col;
+    if (e.cut !== undefined) d.cut = e.cut;
+    Object.keys(e.by).forEach(function (c) { d.by[c] = d.by[c] || { ref: '', rate: '', pct: '' }; d.by[c].ref = e.by[c]; });
+    d.checked = false;
+  });
 }
 function colOk(v, blank) { return typeof v === 'string' && (/^[A-Z]$/.test(v) || (blank && v === '')); }
 // The sheet as saved, or, from a save before there was one, the two boxes'
 // points put in the Curve tab: three columns as pasted, or each curve with its
 // own time column (A and B, D and E).
-function restoreSheet(saved) {
+function restoreSheet(saved, ex) {
   var sv = saved && saved.sheet;
   if (sv && Array.isArray(sv.tabs)) {
     var graphs = {};
@@ -97,7 +124,9 @@ function restoreSheet(saved) {
     }), active: sv.active === 1 ? 1 : 0, graphs: graphs, cols: null };
   }
   var cells = [['Time', 'Vertical force', 'Forward-and-back force']], cols = null;
-  if (saved && (String(saved.vert || '').trim() || String(saved.fore || '').trim())) {
+  var hasOld = saved && (String(saved.vert || '').trim() || String(saved.fore || '').trim()), exTabs = hasOld ? null : exampleTabs(ex);
+  if (exTabs) return { tabs: exTabs, active: 0, graphs: JSON.parse(JSON.stringify(ex.graphs)), cols: null, fromExample: true };
+  if (hasOld) {
     var pv = L.parseRows(saved.vert || ''), pf = L.parseRows(saved.fore || '');
     if (!String(saved.fore || '').trim() && pv.rows.some(function (r) { return r.length >= 3; })) {
       pv.rows.forEach(function (r) { cells.push([String(r[0]), String(r[1]), r.length >= 3 ? String(r[2]) : '']); });
@@ -118,6 +147,7 @@ function restore(saved) {
   ['time', 'force', 'mass', 'step', 'start'].forEach(function (k) { if (typeof saved[k] === 'string') st[k] = saved[k]; });
   if (saved.cols) ['time', 'vert', 'fore', 'foreTime'].forEach(function (k) { if (colOk(saved.cols[k], k === 'fore')) st.cols[k] = saved.cols[k]; });
   st.flip = !!saved.flip; st.checked = !!saved.checked; st.shown = !!saved.shown;
+  if (typeof saved.notes === 'string') st.notes = saved.notes.slice(0, NOTES_MAX);
   if (saved.ans) ANSWERS.forEach(function (a) { if (typeof saved.ans[a.key] === 'string') st.ans[a.key] = saved.ans[a.key]; });
   FITS.forEach(function (f) {
     var s = saved.fits && saved.fits[f.id], d = st.fits[f.id];
@@ -411,8 +441,11 @@ function download(name, text) {
 
 // ── the widget ────────────────────────────────────────────────────
 function mount(host, ctx) {
-  var id = 'crs-fc-' + (++seq), st = restore(ctx.saved), init = restoreSheet(ctx.saved);
+  var ex = L.example(ctx.data);
+  var id = 'crs-fc-' + (++seq), st = restore(ctx.saved), init = restoreSheet(ctx.saved, ex);
   if (init.cols) st.cols = init.cols;
+  // Nothing saved, or a save with no points: the example, with its settings.
+  if (init.fromExample) { useSettings(st, ex); useFits(st, ex); }
   var M = null, sh = null, live = false, sig = '', tooBig = false;
 
   function seg(name, items, on) {
@@ -462,10 +495,18 @@ function mount(host, ctx) {
   host.innerHTML =
     '<section class="crs-widget crs-fc" aria-labelledby="' + id + '-t">' +
       '<h2 class="crs-widget-title" id="' + id + '-t">Work it out here</h2>' +
-      '<p class="crs-widget-sub">Paste your digitized points into the sheet and do the sums there, or in your own spreadsheet if you’d rather. Then type in what you got, or point at the cell it’s in, and check it. Once you’ve checked, you can open the page’s own numbers: every column, the charts and both steady-running checks.</p>' +
+      '<p class="crs-widget-sub">' + (ex ? 'Do the sums in the sheet, on the real step it starts with.' : 'Paste your points into the sheet and do the sums there.') +
+        ' Then type in what you got, or point at the cell it’s in, and check it. Once you’ve checked, you can open the page’s own numbers: every column, the charts and both steady-running checks.</p>' +
 
       '<h3 class="crs-fc-h">The sheet</h3>' +
-      '<p class="esl-small crs-fc-hint">There’s a tab for each part. On Curve, put time, vertical force and forward-and-back force in columns A, B and C, under the headings in row 1, and start your own columns at D. If your points are somewhere else, say where under Part 1. The graph under the sheet draws any column against another.</p>' +
+      '<p class="esl-small crs-fc-hint">' + (ex
+        ? 'There’s a tab for each part. Curve starts with one real step in columns A to C, and the settings under Part 1 match it. Start your own columns at D. Step rate has both studies’ tables. The graph under the sheet draws any column against another.'
+        : 'There’s a tab for each part. On Curve, put time, vertical force and forward-and-back force in columns A, B and C, under the headings in row 1, and start your own columns at D. If your points are somewhere else, say where under Part 1. The graph under the sheet draws any column against another.') + '</p>' +
+      (ex && ex.credit ? '<p class="esl-small crs-fc-credit">' + esc(ex.credit.text) + ex.credit.links.map(function (l) {
+        return ' <a class="esl-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
+      }).join(' ·') + '</p>' : '') +
+      (ex ? '<div class="crs-actions crs-fc-exrow"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="example">Put the example step back</button>' +
+        '<span class="esl-small" data-part="exnote" role="status"></span></div>' : '') +
       '<div data-part="sheet"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 1: your curve</h3>' +
@@ -480,8 +521,8 @@ function mount(host, ctx) {
         '<div class="esl-field crs-fc-num"><label class="esl-label" for="' + id + '-step">Step time <span class="esl-unit">ms, if you know it</span></label>' +
           '<input class="esl-input esl-input--sm" id="' + id + '-step" data-in="step" inputmode="decimal" autocomplete="off" value="' + esc(st.step) + '" aria-describedby="' + id + '-step-h"></div>' +
       '</div>' +
-      '<p class="esl-small crs-fc-hint" id="' + id + '-mass-h">For a curve in newtons, use the runner’s mass from the paper. For one in body weights, any mass works.</p>' +
-      '<p class="esl-small crs-fc-hint" id="' + id + '-step-h">The step time comes from the paper, or from 60,000 ÷ steps per minute. The exact starting speed and the first check need it.</p>' +
+      '<p class="esl-small crs-fc-hint" id="' + id + '-mass-h">For a curve in newtons, use the runner’s own mass. For one in body weights, any mass works.</p>' +
+      '<p class="esl-small crs-fc-hint" id="' + id + '-step-h">The step time is one contact and one flight: 60,000 ÷ steps per minute. The exact starting speed and the first check need it.</p>' +
       '<label class="crs-fc-check"><input type="checkbox" data-in="flip"' + (st.flip ? ' checked' : '') + '> Braking is drawn upward on this curve</label>' +
       '<div data-part="notes"></div>' +
 
@@ -505,6 +546,11 @@ function mount(host, ctx) {
       '<h3 class="crs-fc-h crs-fc-sec">Part 2: what would 10% less braking take?</h3>' +
       '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. You can work these out on the sheet’s Step rate tab, and an answer can be a cell there, like =B9.</p>' +
       FITS.map(fitCard).join('') +
+
+      '<h3 class="crs-fc-h crs-fc-sec">Part 3: your write-up</h3>' +
+      '<p class="esl-small crs-fc-hint" id="' + id + '-notes-h">For each study, what else changed at that rate and what the answer doesn’t tell you. Then your page on whether cutting braking is worth anything. It saves with the rest of the tool.</p>' +
+      '<div class="esl-field crs-fc-startf"><label class="esl-label" for="' + id + '-notes">Your write-up</label>' +
+        '<textarea class="esl-textarea crs-fc-writeup" id="' + id + '-notes" data-notes rows="12" maxlength="' + NOTES_MAX + '" aria-describedby="' + id + '-notes-h">' + esc(st.notes) + '</textarea></div>' +
 
       '<div class="crs-actions crs-fc-foot"><span class="esl-small crs-fc-res--bad" data-part="big" hidden>The sheet is too big to save, so the version saved last is kept. Clear some rows and it’ll save again.</span>' +
         '<span class="esl-small" data-part="status" role="status">' + (ctx.saved ? 'Saved' : 'Not saved yet') + '</span></div>' +
@@ -885,6 +931,31 @@ function mount(host, ctx) {
       drawFit(fc);
     });
   }
+  // The example's step back in its columns of the Curve tab (one change, so
+  // Undo takes it back), with the settings and columns that go with it. The
+  // learner's own columns, the Step rate tab, Part 2, the answers and the
+  // write-up stay as they are.
+  function putExample() {
+    var tabsEx = exampleTabs(ex);
+    if (!tabsEx || !ex.tabs[TABS[0]]) return;
+    live = false;
+    sh.showTab(0);
+    var n = sh.putColumns(0, tabsEx[0].cells);
+    live = true;
+    useSettings(st, ex);
+    q('[data-in="mass"]').value = st.mass;
+    q('[data-in="step"]').value = st.step;
+    q('[data-in="flip"]').checked = st.flip;
+    ['time', 'force'].forEach(function (name) {
+      q('[data-seg="' + name + '"]').querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-v') === st[name] ? 'true' : 'false'); });
+    });
+    colSig = '';
+    if (st.checked) staleResults();
+    recompute();
+    if (st.shown) drawReveal();
+    changed();
+    part('exnote').textContent = n ? 'The example step is back on the Curve tab, with its settings, and your own columns are as they were. The sheet’s Undo takes it back.' : 'The Curve tab already has the example step.';
+  }
   function staleResults() {
     if (!st.checked) return;
     st.checked = false;
@@ -893,6 +964,7 @@ function mount(host, ctx) {
   }
   host.addEventListener('input', function (e) {
     var t = e.target;
+    if (t.hasAttribute('data-notes')) { st.notes = t.value.slice(0, NOTES_MAX); changed(); return; }
     var inKey = t.getAttribute('data-in'), ansKey = t.getAttribute('data-ans'), fKey = t.getAttribute('data-f'), colKey = t.getAttribute('data-col');
     if (inKey || colKey) {
       if (colKey) st.cols[colKey] = t.value;
@@ -939,6 +1011,7 @@ function mount(host, ctx) {
     }
     var act = b.getAttribute('data-act');
     if (act === 'check') { st.checked = true; drawResults(); if (st.shown) drawReveal(); changed(); }
+    else if (act === 'example') putExample();
     else if (act === 'show') { st.shown = !st.shown; drawReveal(); changed(); }
     else if (act === 'csv-v') csv('v');
     else if (act === 'csv-f') csv('f');

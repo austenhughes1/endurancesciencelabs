@@ -99,10 +99,21 @@ repo): module-02/data/l10-example.json, named by the lesson's widgetData.
    lesson doc; app.js passes it to the widget as ctx.data;
    CourseForceCurve.example() reads it. force-curve 123 checks,
    course-validate 160, course-import 86.
-2. [ ] The tool starts from the example when nothing's saved; credit under
-   the sheet; "Put the example back"; Part 3, the write-up, saved.
-3. [ ] The example file in courses-content, validated.
-4. [ ] Harness check (390 and 1280, light and dark): a new learner, an old
-   save, the button, the write-up.
+2. [x] The tool starts from the example when nothing's saved (or a save has
+   no points; its settings then follow the example); credit above the sheet;
+   "Put the example step back" (columns A to C of Curve and the curve's
+   settings, one Undo; the learner's own columns stay); Part 3, the write-up,
+   saved (20,000 characters). Sheet API putColumns.
+3. [x] The example file in courses-content (module-02/data/l10-example.json,
+   3.8 KB), named by l10's widgetData; validator 0 errors, 0 warnings.
+4. [x] Harness check (390 and 1280, light and dark, real l10 via a small
+   patch; the full 5 MB patch is too big for the mock to keep across a reload):
+   126 steps, 0 page or console errors. Built in the sheet from the example:
+   5 of 5 answers match (change 1.018, start -0.5088, braking 0.2252, push-off
+   0.2257, difference 0.0005); Part 2 both cards match (Lieberman 90.87 and
+   7.533 from SLOPE/INTERCEPT on the prefilled Step rate tab). Reload restores
+   all, the write-up too. The button puts A:C back and keeps D onward; Undo
+   takes it back. A save with no points gets the example and its settings; a
+   save with its own sheet is kept. Nothing wider than the screen.
 5. [ ] Docs, AGENTS.md; draft of the lesson-text changes (steps 1 and 2, Part 2,
    the write-up, the build task, the "digitized" question) for the owner.

@@ -880,6 +880,23 @@ function mount(host, opts) {
       status();
       root.scrollIntoView({ block: 'start', behavior: esLabs.prefersReducedMotion && esLabs.prefersReducedMotion() ? 'auto' : 'smooth' });
     },
+    // rows put in from A1 of tab t, and every other cell in those columns
+    // cleared, as one change that Undo takes back. Columns to the right stay.
+    // Returns how many cells changed.
+    putColumns: function (t, rows) {
+      if (ed) commitEdit(0, 0, true);
+      var w = Math.max.apply(null, [0].concat(rows.map(function (x) { return x.length; }))), list = [];
+      tabs[t].cells.forEach(function (row, r) {
+        for (var c = 0; c < w && row && c < row.length; c++) {
+          var keep = rows[r] && rows[r][c] != null && String(rows[r][c]) !== '';
+          if (row[c] != null && String(row[c]) !== '' && !keep) list.push({ r: r, c: c, raw: '' });
+        }
+      });
+      rows.forEach(function (row, r) { row.forEach(function (v, c) { list.push({ r: r, c: c, raw: v }); }); });
+      var n = change(t, list);
+      if (n && t === act) { note = 'Put back ' + S.colName(0) + ' to ' + S.colName(w - 1) + '.'; status(); }
+      return n;
+    },
     // The first column from which `width` columns are empty all the way down.
     firstEmptyCols: function (t, width) {
       var cells = tabs[t].cells;

@@ -188,6 +188,9 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .crs-fc-colf { width:220px }
 .crs-fc-startf { margin-top:14px }
 .crs-fc-box { margin:10px 0 0 }
+.crs-fc-credit { margin:8px 0 10px; max-width:var(--w-prose); color:var(--muted2) }
+.crs-fc-exrow { margin:0 0 14px }
+.crs-fc-writeup { width:100%; min-height:240px; line-height:1.55 }
 .crs-fc-box + .crs-fc-box { margin-top:2px }
 .crs-fc-res { font:600 12px/1.45 var(--ui) }
 .crs-fc-res--ok { color:var(--good-ink) }
