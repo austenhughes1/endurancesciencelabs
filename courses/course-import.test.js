@@ -113,6 +113,20 @@ eq('second import: no ops', p2.ops.length, 0);
 eq('second import: all unchanged', [p2.course.status, p2.modules[0].status], ['unchanged', 'unchanged']);
 eq('second import: lessons unchanged', p2.modules[0].lessons.unchanged, ['l01', 'l02']);
 eq('second import: equations unchanged', p2.modules[0].equations.unchanged, ['pretend-step-time', 'pretend-weight', 'pretend-energy']);
+// A lesson's widgetData (made-up values) goes into that lesson's doc only.
+var WD = { tabs: { Curve: 'Time\tForce\n0\t0\n5\t400' }, settings: { mass: '60', time: 'ms' }, credit: { text: 'Made up.', links: [] } };
+var withWd = F.withJson(COURSE, 'module-00/module.json', function (d) { d.lessons[1].widgetData = 'data/l02-example.json'; })
+  .concat([{ path: 'practice-course/module-00/data/l02-example.json', text: JSON.stringify(WD, null, 2) }]);
+var wdDocs = I.docsFor(I.buildPackage(withWd)).modules[0];
+eq('widgetData: parsed into the lesson doc', wdDocs.lessons.l02.widgetData, WD);
+eq('widgetData: a lesson without it gets no field', 'widgetData' in wdDocs.lessons.l01, false);
+var pw = plan(withWd, store);
+eq('widgetData: the lesson and the module doc (its lesson list names the file)', pw.ops.map(function (o) { return o.type + ' ' + o.path; }).sort(),
+  ['set courses/practice-course/modules/module-00', 'set courses/practice-course/modules/module-00/lessons/l02']);
+var wdStore = apply(JSON.parse(JSON.stringify(store)), pw.ops);
+eq('widgetData: the same again changes nothing, whatever order Firestore keeps', plan(withWd, wdStore).ops.length, 0);
+var wdEdited = withWd.map(function (f) { return /l02-example\.json$/.test(f.path) ? { path: f.path, text: JSON.stringify(Object.assign({}, WD, { settings: { mass: '61', time: 'ms' } })) } : f; });
+eq('widgetData: a change to the file rewrites that lesson only', plan(wdEdited, wdStore).ops.map(function (o) { return o.path; }), ['courses/practice-course/modules/module-00/lessons/l02']);
 var eqEdited = F.withJson(COURSE, 'module-00/equations.json', function (d) { d.equations[1].title = 'Pretend weight, renamed'; d.equations.shift(); });
 var pe = plan(eqEdited, store);
 eq('edited equations: the module doc only', pe.ops.map(function (o) { return o.type + ' ' + o.path; }), ['set courses/practice-course/modules/module-00']);

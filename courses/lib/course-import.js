@@ -127,6 +127,11 @@ function docsFor(pkg) {
         widget: l.widget || null,
         bodyMd: String(m.files[l.file] || '').replace(/\r\n?/g, '\n')
       };
+      // Only when given, so lessons without it keep the doc they had.
+      var wd = l.widgetData && m.files[l.widgetData];
+      if (wd !== undefined && wd !== null && wd !== '') {
+        try { lessons[l.id].widgetData = JSON.parse(wd); } catch (e) { /* the validator reports it */ }
+      }
     });
     var questions = {};
     ((qd && qd.questions) || []).forEach(function (q, i) {

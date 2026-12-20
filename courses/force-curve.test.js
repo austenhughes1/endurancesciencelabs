@@ -195,5 +195,37 @@ eq('a percentage: 7.5 for 7.54', F.compare('pct', '7.5', 7.54).status, 'match');
 eq('a percentage: 9 for 7.54 is off', F.compare('pct', '9', 7.54).status, 'off');
 eq('no page value yet', F.compare('speed', '1', null).status, 'empty');
 
+// ── the lesson's example (made-up values) ─────────────────────────
+eq('nothing to start from', [F.example(null), F.example([]), F.example('x'), F.example({}), F.example({ tabs: { Curve: '  ' } })], [null, null, null, null, null]);
+var ex = F.example({
+  tabs: { Curve: 'Time (ms)\tVertical force (N)\tForward-and-back force (N)\r\n0\t0\t0\n5\t 400 \t-30\n10\t0\t0\n\n', 'Step rate': 'a\tb\n1\t2' },
+  settings: { time: 'ms', force: 'n', mass: 70, step: '350', flip: false, cols: { time: 'A', vert: 'B', fore: 'C', foreTime: 'A' } },
+  fits: { a: { rows: '100\t300\n105\t270\n', ref: { 1: '100' } }, b: { rows: 'x', col: 1, ref: { 0: '85', 1: 84.5, 2: '9' } }, c: 'no' },
+  graphs: { 'Step rate': { x: 1, ys: [2, 2.5, 40, 3, 4, 5], dots: 1, fit: true }, Curve: { x: -1, ys: [1] } },
+  credit: { text: ' Made-up step. ', links: [{ label: 'Data', url: 'https://example.org/d' }, { label: 'Bad', url: 'javascript:alert(1)' }, { label: '', url: 'https://example.org' }] }
+});
+eq('example: a tab as rows of cells, CRLF and blank end lines gone, cells trimmed', ex.tabs.Curve, [['Time (ms)', 'Vertical force (N)', 'Forward-and-back force (N)'], ['0', '0', '0'], ['5', '400', '-30'], ['10', '0', '0']]);
+eq('example: the other tab', ex.tabs['Step rate'], [['a', 'b'], ['1', '2']]);
+eq('example: settings as text', ex.settings, { time: 'ms', force: 'n', mass: '70', step: '350', flip: false });
+eq('example: the columns', ex.cols, { time: 'A', vert: 'B', fore: 'C', foreTime: 'A' });
+eq('example: a card’s rows and starting rate', ex.fits.a, { by: { 1: '100' }, rows: '100\t300\n105\t270' });
+eq('example: a rate column and both starting rates, nothing else', ex.fits.b, { by: { 0: '85', 1: '84.5' }, rows: 'x', col: 1 });
+eq('example: a card that isn’t an object is left out', ex.fits.c, undefined);
+eq('example: a graph keeps whole columns inside A to Z, three at most', ex.graphs['Step rate'], { x: 1, ys: [2, 3, 4], dots: true, fit: true });
+eq('example: a graph with no column across is left out', ex.graphs.Curve, undefined);
+eq('example: the credit keeps only real links', ex.credit, { text: 'Made-up step.', links: [{ label: 'Data', url: 'https://example.org/d' }] });
+var bad = F.example({ tabs: { Curve: '1\t2' }, settings: { time: 'min', force: 'kg', mass: '-3', step: 'soon', cols: { time: 'A', vert: 'BB', fore: 'C', foreTime: 'A' } } });
+eq('example: settings that aren’t allowed are left out', [bad.settings, bad.cols], [{}, null]);
+eq('example: no forward-and-back column is allowed', F.example({ settings: { cols: { time: 'A', vert: 'B', fore: '', foreTime: 'A' } }, tabs: { Curve: '1' } }).cols, { time: 'A', vert: 'B', fore: '', foreTime: 'A' });
+var wide = []; for (var wi = 0; wi < 30; wi++) wide.push('x' + wi);
+var tall = []; for (var ti = 0; ti < 1005; ti++) tall.push(String(ti));
+var big = F.example({ tabs: { Curve: wide.join('\t') + '\n' + new Array(2100).join('y'), 'Step rate': tall.join('\n') } });
+eq('example: at most 26 columns, 2,000 characters a cell and 1,000 rows', [big.tabs.Curve[0].length, big.tabs.Curve[1][0].length, big.tabs['Step rate'].length], [26, 2000, 1000]);
+eq('example: settings alone are something to start from', F.example({ settings: { mass: '60' } }).settings, { mass: '60' });
+// The example's curve goes through the same sums as a pasted one.
+var exRows = ex.tabs.Curve.slice(1).map(function (r) { return [Number(r[0]), Number(r[1])]; });
+var exV = F.vertical(F.points(exRows, 1, { time: 'ms', force: 'n', mass: 70 }), { mass: 70, start: 'simple' });
+close('example: the vertical change of the made-up step', exV.change, ((0 + 400) / 2 * 0.005 + 400 / 2 * 0.005) / 70 - g * 0.01, 1e-12);
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'force-curve: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);

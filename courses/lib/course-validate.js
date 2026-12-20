@@ -45,6 +45,8 @@ var METRIC_KINDS = ['pace'];
 var MAX_PAPER_BYTES = 40 * 1024 * 1024;
 // Firestore's limit is 1 MiB a document; leave room for the other fields.
 var MAX_LESSON_BYTES = 900000;
+// A lesson's widgetData is stored in its lesson doc too (docs/courses.md, "Widgets").
+var MAX_WIDGET_DATA_BYTES = 200000;
 
 function utf8Bytes(s) {
   if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s).length;
@@ -68,6 +70,30 @@ function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray
 function isStr(v) { return typeof v === 'string' && v.trim() !== ''; }
 function isNum(v) { return typeof v === 'number' && isFinite(v); }
 function isInt(v) { return isNum(v) && Math.floor(v) === v; }
+// Firestore stores no list directly inside a list.
+function nestedList(v) {
+  if (Array.isArray(v)) return v.some(function (x) { return Array.isArray(x) || nestedList(x); });
+  if (isObj(v)) return Object.keys(v).some(function (k) { return nestedList(v[k]); });
+  return false;
+}
+// A lesson's widgetData: a JSON file in the module folder that the lesson's
+// widget starts from, such as lesson 10's real force step. It goes into the
+// lesson doc, so it has to be an object Firestore can hold, and small.
+function checkWidgetData(c, f, mod, l, at) {
+  if (l.widgetData === undefined || l.widgetData === null) return;
+  var field = at + '.widgetData';
+  if (!isStr(l.widgetData) || !/\.json$/i.test(l.widgetData)) { c.err(f, field, 'must name a .json file in the module folder, for example data/l10-example.json'); return; }
+  var text = mod.files ? mod.files[l.widgetData] : undefined, df = mod.dir + '/' + l.widgetData;
+  if (text === undefined) { c.err(f, field, 'file "' + l.widgetData + '" is not in the module folder'); return; }
+  var d;
+  try { d = JSON.parse(text); } catch (e) { c.err(df, '(file)', 'not valid JSON: ' + e.message); return; }
+  if (!isObj(d)) c.err(df, '(file)', 'must be a JSON object');
+  else if (nestedList(d)) c.err(df, '(file)', 'has a list inside a list, which Firestore can\'t store; write rows as text');
+  var bytes = utf8Bytes(text), body = isStr(l.file) && mod.files ? mod.files[l.file] : undefined;
+  if (bytes > MAX_WIDGET_DATA_BYTES) c.err(df, '(file)', 'over 200 KB: too large to store with the lesson');
+  else if (body !== undefined && bytes + utf8Bytes(body) > MAX_LESSON_BYTES) c.err(df, '(file)', 'with the lesson\'s text, over 900 KB: too large to store');
+  if (!isStr(l.widget)) c.warn(f, field, 'the lesson names no widget, so nothing reads this');
+}
 function isUrl(v) { return typeof v === 'string' && /^https?:\/\/[^\s]+$/i.test(v); }
 
 // Required fields: kind is 'string' | 'number' | 'int' | 'bool' | 'array' | 'object'.
@@ -240,6 +266,7 @@ function validateModule(c, mod, courseInfo) {
     need(c, f, l, at, { file: 'string', title: 'string' });
     noEstimate(c, f, l, at, 'minutes');
     optional(c, f, l, at, 'widget', 'string');
+    checkWidgetData(c, f, mod, l, at);
     if (RESERVED_LESSON_IDS.indexOf(l.id) !== -1) c.err(f, at + '.id', '"' + l.id + '" is reserved; choose another lesson id');
     checkSourceRefs(l.sources, at + '.sources');
     if (isStr(l.file)) {

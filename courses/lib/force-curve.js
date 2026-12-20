@@ -288,11 +288,71 @@ function compare(kind, yours, page, alts) {
   return { status: 'off', note: how };
 }
 
+// ── the lesson's example ──────────────────────────────────────────
+// What the lesson gives the tool to start from (the lesson's widgetData, from
+// the course content; docs/courses.md, "Force curve check"): each tab's
+// cells as tab-separated text, the settings that go with the curve, Part 2's
+// rows and starting rates, a graph per tab, and a credit for the data. Only
+// what's well formed is kept, so a bad file gives the empty tool, never a
+// broken one. Returns null when there's nothing to start from.
+var EX_COLS = 26, EX_ROWS = 1000, EX_CELL = 2000;
+function str(v) { return typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : null; }
+function example(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  var out = { tabs: {}, settings: {}, cols: null, fits: {}, graphs: {}, credit: null }, any = false;
+  var tabs = data.tabs && typeof data.tabs === 'object' ? data.tabs : {};
+  Object.keys(tabs).forEach(function (name) {
+    var t = tabs[name];
+    if (typeof t !== 'string' || !t.trim()) return;
+    out.tabs[name] = t.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').slice(0, EX_ROWS).map(function (line) {
+      return line.split('\t').slice(0, EX_COLS).map(function (c) { return c.trim().slice(0, EX_CELL); });
+    });
+    any = true;
+  });
+  var s = data.settings && typeof data.settings === 'object' ? data.settings : {};
+  if (s.time === 'ms' || s.time === 's') out.settings.time = s.time;
+  if (s.force === 'bw' || s.force === 'n') out.settings.force = s.force;
+  ['mass', 'step'].forEach(function (k) { var v = str(s[k]); if (v !== null && isFinite(Number(v)) && Number(v) > 0) out.settings[k] = v; });
+  if (typeof s.flip === 'boolean') out.settings.flip = s.flip;
+  var cs = s.cols && typeof s.cols === 'object' ? s.cols : null;
+  function letter(v) { return typeof v === 'string' && /^[A-Z]$/.test(v); }
+  if (cs && letter(cs.time) && letter(cs.vert) && letter(cs.foreTime) && (cs.fore === '' || letter(cs.fore))) {
+    out.cols = { time: cs.time, vert: cs.vert, fore: cs.fore, foreTime: cs.foreTime };
+  }
+  var fits = data.fits && typeof data.fits === 'object' ? data.fits : {};
+  Object.keys(fits).forEach(function (fid) {
+    var f = fits[fid];
+    if (!f || typeof f !== 'object') return;
+    var d = { by: {} };
+    if (typeof f.rows === 'string' && f.rows.trim()) d.rows = f.rows.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    if (f.col === 0 || f.col === 1) d.col = f.col;
+    if (typeof f.cut === 'string' || typeof f.cut === 'number') d.cut = String(f.cut);
+    var ref = f.ref && typeof f.ref === 'object' ? f.ref : {};
+    Object.keys(ref).forEach(function (c) { var v = str(ref[c]); if ((c === '0' || c === '1') && v !== null) d.by[c] = v; });
+    if (d.rows || d.col !== undefined || Object.keys(d.by).length) { out.fits[fid] = d; any = true; }
+  });
+  var graphs = data.graphs && typeof data.graphs === 'object' ? data.graphs : {};
+  Object.keys(graphs).forEach(function (name) {
+    var g = graphs[name];
+    if (!g || typeof g !== 'object' || !(g.x >= 0 && g.x < EX_COLS)) return;
+    var ys = (Array.isArray(g.ys) ? g.ys : []).filter(function (c) { return c >= 0 && c < EX_COLS && Math.floor(c) === c; }).slice(0, 3);
+    out.graphs[name] = { x: Math.floor(g.x), ys: ys, dots: !!g.dots, fit: !!g.fit };
+  });
+  var c = data.credit;
+  if (c && typeof c === 'object' && typeof c.text === 'string' && c.text.trim()) {
+    out.credit = { text: c.text.trim(), links: (Array.isArray(c.links) ? c.links : []).filter(function (l) {
+      return l && typeof l.label === 'string' && l.label.trim() && typeof l.url === 'string' && /^https?:\/\/[^\s]+$/.test(l.url);
+    }).map(function (l) { return { label: l.label.trim(), url: l.url }; }) };
+  }
+  if (Object.keys(out.settings).length) any = true;
+  return any ? out : null;
+}
+
 var api = {
   G: G, RULE1_TOL: RULE1_TOL, RULE2_TOL: RULE2_TOL, MAX_ROWS: MAX_ROWS,
   parseRows: parseRows, points: points, runningTotal: runningTotal,
   vertical: vertical, foreAft: foreAft, warnings: warnings,
-  fitLine: fitLine, cutRate: cutRate, compare: compare
+  fitLine: fitLine, cutRate: cutRate, compare: compare, example: example
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseForceCurve = api;

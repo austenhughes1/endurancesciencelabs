@@ -222,14 +222,16 @@ function moduleProgress(cid, mod) {
     core: core.length
   };
 }
-// What a lesson's widget gets: whose runs to read, what it saved before
+// What a lesson's widget gets: whose runs to read, what the lesson gives it to
+// start from (its widgetData, from the course content), what it saved before
 // (courseState's builds, by module/lesson) and how to save. save() takes a
 // function that gives the data, read when the save goes out.
-function widgetCtx(cid, key) {
+function widgetCtx(cid, key, data) {
   var admin = isAdmin();
   return {
     uid: admin ? ADMIN_RUNS_UID : C.uid,
     testAccount: admin,
+    data: data || null,
     saved: stateMap(cid, 'builds')[key] || null,
     flush: flushAll,
     save: function (make, statusEl, now) {
@@ -759,7 +761,7 @@ function viewLesson(p, token) {
           (next ? '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid, next.id) + '">' + esc(next.title) + ' &rarr;</a>' : '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid) + '">Back to the module &rarr;</a>') +
         '</nav></div>';
       paint(token, html, function () {
-        if (widget) CourseWidgets.render(widget, document.getElementById('crs-widget-host'), widgetCtx(cid, key));
+        if (widget) CourseWidgets.render(widget, document.getElementById('crs-widget-host'), widgetCtx(cid, key, lesson.widgetData));
         var btn = document.getElementById('crs-mark');
         btn.addEventListener('click', function () {
           var on = btn.getAttribute('aria-pressed') !== 'true';

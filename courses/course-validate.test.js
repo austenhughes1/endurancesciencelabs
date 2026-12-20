@@ -253,6 +253,24 @@ eq('runner numbers nothing uses are warnings', [unusedRun.errors.length, unusedR
   'practice-course/module-00/equations.json: metrics[1]: pace_mi is not used by any derived quantity or from',
   'practice-course/module-00/equations.json: derived[0]: mass_kg is not used by any from']]);
 
+// ── A lesson's widgetData (made-up values) ──
+function withData(text, fn) {
+  var files = F.withJson(COURSE, 'module-00/module.json', function (d) { d.lessons[1].widgetData = 'data/l02-example.json'; if (fn) fn(d); });
+  if (text !== null) files.push({ path: 'practice-course/module-00/data/l02-example.json', text: text });
+  return files;
+}
+var wdOk = run(withData(JSON.stringify({ tabs: { Curve: 'Time\tForce\n0\t0' }, settings: { mass: '60' } })));
+eq('widgetData: a JSON object in the module folder is fine', [wdOk.errors.map(V.formatProblem), wdOk.warnings.map(V.formatProblem)], [[], []]);
+expect('widgetData: not a .json file', withData('{}', function (d) { d.lessons[1].widgetData = 'data/l02.txt'; }), 'module-00/module.json', 'lessons[1].widgetData', /must name a \.json file/);
+expect('widgetData: the file is missing', withData(null), 'module-00/module.json', 'lessons[1].widgetData', /is not in the module folder/);
+expect('widgetData: not JSON', withData('{ tabs: '), 'module-00/data/l02-example.json', '(file)', /not valid JSON/);
+expect('widgetData: a list, not an object', withData('[1, 2]'), 'module-00/data/l02-example.json', '(file)', /must be a JSON object/);
+expect('widgetData: a list inside a list', withData(JSON.stringify({ rows: [[0, 1], [2, 3]] })), 'module-00/data/l02-example.json', '(file)', /list inside a list/);
+expect('widgetData: a list inside a list, deeper down', withData(JSON.stringify({ a: { b: [{ c: [[1]] }] } })), 'module-00/data/l02-example.json', '(file)', /list inside a list/);
+expect('widgetData: too big', withData(JSON.stringify({ t: new Array(200002).join('x') })), 'module-00/data/l02-example.json', '(file)', /over 200 KB/);
+var wdNoWidget = run(withData('{}', function (d) { delete d.lessons[1].widget; }));
+eq('widgetData: without a widget it is a warning, not an error', [wdNoWidget.errors.length, wdNoWidget.warnings.map(V.formatProblem)], [0, ['practice-course/module-00/module.json: lessons[1].widgetData: the lesson names no widget, so nothing reads this']]);
+
 var one = run(qs(function (d) { d.questions[1].correct = 9; })).errors[0];
 eq('formatted problem: file, field and message', V.formatProblem(one), 'practice-course/module-00/questions.json: questions[1].correct: must be an option index from 0 to 2, not 9');
 

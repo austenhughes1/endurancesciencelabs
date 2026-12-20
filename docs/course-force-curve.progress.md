@@ -78,3 +78,31 @@ main fast-forwarded to 60b1ed8 and pushed, Pages built, the five changed course
 files checked live byte for byte; the three sentences applied and l10 imported
 (1 write, a second plan 0 ops). Left: the owner tries the sheet on the live
 lesson.
+
+## The sheet starts with a real step (2026-12-20)
+
+Owner, 2026-12-20: "We want to have data already in there for them on the
+spreadsheet tool", then "Yes. Build it. Everything in this course should be
+self-contiained, it should not require outside data or tools".
+
+Data: one contact from Fukuchi, Fukuchi & Duarte (2017), PeerJ 5:e3298, data
+at figshare 10.6084/m9.figshare.4543435, CC BY 4.0 (stated in the paper).
+Runner RBDS008 (rearfoot, 69 kg), 3.5 m/s, trial RBDS008runT35forces.txt,
+samples 8136 to 8216 at 300 Hz (81 readings, 266.7 ms). Step time 370 ms, the
+trial's average over 79 steps (162 steps a minute). With the tool's sums,
+impulse = 1.002 x body weight x step time, braking 0.226 and push-off
+0.226 m/s. The data lives in the course content (courses-content, never the
+repo): module-02/data/l10-example.json, named by the lesson's widgetData.
+
+1. [x] Content pipeline: a lesson's widgetData (a JSON file in the module
+   folder) validated (object, no list in a list, 200 KB) and stored in its
+   lesson doc; app.js passes it to the widget as ctx.data;
+   CourseForceCurve.example() reads it. force-curve 123 checks,
+   course-validate 160, course-import 86.
+2. [ ] The tool starts from the example when nothing's saved; credit under
+   the sheet; "Put the example back"; Part 3, the write-up, saved.
+3. [ ] The example file in courses-content, validated.
+4. [ ] Harness check (390 and 1280, light and dark): a new learner, an old
+   save, the button, the write-up.
+5. [ ] Docs, AGENTS.md; draft of the lesson-text changes (steps 1 and 2, Part 2,
+   the write-up, the build task, the "digitized" question) for the owner.
