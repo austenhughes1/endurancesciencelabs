@@ -119,6 +119,8 @@ repo): module-02/data/l10-example.json, named by the lesson's widgetData.
    baseline; draft of the lesson-text changes for the owner: edit 36,
    courses-content/module-02-lesson-10-example-draft.md (not applied).
 
-Left: the owner's OK on the draft and to push (`git push origin main`); then
-apply the draft and import Module 2 only (import-course.js on the module-02
-folder, so another session's Module 3 work isn't written).
+LIVE 2026-12-20 (owner: "yes"): main pushed at b04bbbf, Pages built, nine
+changed files checked live byte for byte; edit 36 applied and Module 2
+imported on its own (4 writes: the module doc, l10, m2-48, m2-27 retired; a
+second plan 0 ops, the whole course 0 ops). Left: the owner tries it on the
+live lesson.
