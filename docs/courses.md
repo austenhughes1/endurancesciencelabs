@@ -259,7 +259,7 @@ from the module's build). Known: `stride-calculator` (arithmetic in
 give step time, flight time, duty factor, half-sine peak force in body weights
 (and newtons with mass) and mean force over contact; contact time at or above
 step time shows "No flight phase: the half-sine model does not apply." Also
-`metric-table` and `force-curve-check` (below). Any other id shows "not available yet".
+`metric-table`, `force-curve-check` and `stride-build` (below). Any other id shows "not available yet".
 
 A lesson can give its widget data to start from: `"widgetData":
 "data/l10-example.json"` in its module.json entry names a JSON file in the
@@ -446,8 +446,9 @@ starts with a real step, and Part 3 holds the write-up.
 The spreadsheet in lesson 10's tool. `courses/lib/sheet.js` is the engine
 (pure, no DOM; suite `courses/sheet.test.js`), `courses/sheet.js` the grid and
 graph (`CourseSheetView.mount(host, { id, tabs, active, graphs, start, label,
-onChange, onCompute })`). Any widget can mount one; only the force curve check
-does now.
+onChange, onCompute })`). Any widget can mount one; the force curve check and
+the stride build do. `sh.putCells(tab, [{ r, c, raw }])` puts cells in as one
+change Undo takes back, leaving the rest.
 
 - **Size.** Columns A to Z, rows 1 to 1,000, 2,000 characters in a cell, per
   tab. Each tab is its own grid; the tool's are Curve and Step rate.
@@ -490,6 +491,51 @@ does now.
   active cell as `aria-activedescendant`. Arrows, Home, Page Up and Down,
   Ctrl+arrows to the edge of the data, Ctrl+Home to A1, Ctrl+A for the cells in
   use, Shift to extend, F2 to edit, Delete to clear.
+
+### Stride build
+
+Module 0's build lesson (lesson 7): `courses/stride-build.js`, checks in
+`courses/lib/stride-build.js` (pure, suite `courses/stride-build.test.js`).
+The stride calculator as above, and under it, "Build it yourself": a sheet
+(one tab, Stride) the learner writes the formulas in.
+
+- **The starting sheet** is the lesson's widgetData
+  (`module-00/data/l07-example.json`): `tabs.Stride`, rows tab-separated, one
+  a line; `graphs.Stride` (`x`, `ys`, `dots`, `fit`); `credit` (`text`,
+  `links` of `label` and `url`, http or https only). Its columns are Recording,
+  Mass (kg), Cadence, Contact (s), then the five the learner builds (Step (s),
+  Flight (s), Duty factor, Peak (BW), Peak (N)), then Measured (BW), the
+  treadmill's peak: short, so they fit the tool's 96 px cells. Rows 2 and 3 are
+  the lesson's two check cases; the rest are one runner of Fukuchi et al. 2017 (CC
+  BY 4.0) at 2.5, 3.5 and 4.5 m/s, worked out from the dataset's force files
+  the paper's way: 10 Hz low-pass (second order, forward and back), contact
+  while vertical force is above 20 N, the average of every step in the 30 s
+  trial. The graph starts as the estimate and the measured peak against
+  contact time, as dots. "Put the starting values back" puts back only the
+  cells the starting sheet fills (`sh.putCells`), as one change Undo takes
+  back; the learner's own columns and rows stay.
+- **The check** finds the columns by their headings in row 1 ("Step",
+  "Duty", "Peak … (BW)", "Peak … (N)", "Measured", and so on, long forms too), and
+  where a heading isn't there, by where the starting sheet puts it. Every row
+  below row 1 with a cadence or a contact time is checked against the stride
+  model, from that row's own inputs, so a row the learner adds (their own
+  watch's numbers) is checked too. A cell is right within 0.5%, close within
+  2% ("Did a number get rounded along the way?"), otherwise wrong, and a wrong
+  one is matched against the slips the page knows: steps per second, a stride
+  instead of a step, minutes; flight the wrong way round; duty factor over one
+  step, as a percentage, or of flight; the average over contact, no +1, π for
+  π/2, newtons in the body-weight column; no g, g = 10; and the right formula
+  on the learner's own wrong column before it. A row with only one input, a
+  contact time over 2 (milliseconds), a zero, or no flight (no peak to check)
+  gets a note instead. After the first check the results follow the sheet as
+  it changes.
+- **The page's numbers** (after "Show the page's numbers"): every checked
+  row's five numbers, the measured peak and how far the half-sine reads from
+  it, and the five formulas for row 2 in the columns in use.
+- **Saved** with the learner's progress, `courseState.builds["module-00/l07"]`:
+  `{ sheet: { tabs: [{ name: "Stride", cells: JSON string }], active, graphs },
+  checked, shown }`. A sheet over 700,000 characters isn't saved, and the page
+  says so.
 
 ## Equation sheet
 
@@ -632,5 +678,6 @@ it rules out; the sheet itself is not hidden during a test.
 `course-validate.test.js`, `course-import.test.js`, `course-formula.test.js`,
 `metric-table.test.js` (made-up runs), `force-curve.test.js` and
 `sheet.test.js` (made-up curves and the published Lieberman table),
+`stride-build.test.js` (the lesson's made-up check cases and others),
 against the made-up course in `courses/test-fixture/` (never real content). Papers in the tests are
 made-up bytes (`load.js` `paper()`), never a real paper.

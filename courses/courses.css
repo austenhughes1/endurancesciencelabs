@@ -243,8 +243,33 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .crs-fc-key { display:inline-block; width:12px; height:2px; margin-right:6px; vertical-align:middle; border-radius:1px; background:var(--fc-up) }
 .crs-fc-key--down { background:var(--fc-down) }
 .crs-fc-key--brake { background:var(--fc-brake) }
+
+/* Stride build (Module 0's build lesson): the calculator, then a sheet and its check */
+.crs-sb { margin-top:18px }
+.crs-sb .crs-sh { --sh-cell:96px }
+.crs-sb-h { margin:18px 0 8px; font:700 15px/1.4 var(--ui); color:var(--text) }
+.crs-sb-hint { margin:8px 0 0; max-width:var(--w-prose) }
+.crs-sb-credit { margin:8px 0 10px; max-width:var(--w-prose); color:var(--muted2) }
+.crs-sb-exrow { margin:0 0 4px }
+.crs-sb-checkrow { margin-top:16px }
+.crs-sb-sec { margin-top:24px; padding-top:18px; border-top:1px solid var(--border) }
+.crs-sb-res { margin-top:12px }
+.crs-sb-total { margin:14px 0 0; font:700 14px/1.45 var(--ui); color:var(--text) }
+.crs-sb-ok { color:var(--good-ink) }
+.crs-sb-bad { color:var(--warn-ink) }
+.crs-sb-cols { margin:10px 0 0; padding:0; list-style:none }
+.crs-sb-col + .crs-sb-col { margin-top:10px }
+.crs-sb-colhead { margin:0; font:600 13px/1.45 var(--ui); color:var(--text) }
+.crs-sb-ul { margin:4px 0 0; padding-left:18px; font:400 13px/1.55 var(--ui); color:var(--muted2) }
+.crs-sb-ul li + li { margin-top:4px }
+.esl-callout .crs-sb-ul { margin:0; color:inherit }
+.crs-sb-tw { margin-top:6px }
+.crs-sb-table tbody th { font-weight:500 }
+.crs-sb-ftable { margin-top:8px; width:auto }
+.crs-sb-ftable td, .crs-sb-ftable th { padding:6px 12px }
+.crs-sb-foot { justify-content:flex-end }
 @media (max-width:700px) {
-  .crs-fc { padding:16px 14px }
+  .crs-fc, .crs-sb { padding:16px 14px }
   .crs-fc-grid2, .crs-fc-ans { grid-template-columns:minmax(0, 1fr) }
   .crs-fc-num { width:auto; flex:1 1 140px }
   .crs-fc-colf { width:auto; flex:1 1 140px }
@@ -271,7 +296,8 @@ html[data-theme="light"] .crs-sh { --sh-line:#088776 }
 .crs-sh-grid thead th { position:sticky; top:0; z-index:4; font:600 11px/var(--sh-row) var(--ui); color:var(--muted2); text-align:center; background:var(--panel2); cursor:pointer; user-select:none }
 .crs-sh-grid tbody th { position:sticky; left:0; z-index:3; width:44px; min-width:44px; font:600 11px var(--ui); color:var(--muted2); text-align:center; background:var(--panel2); cursor:pointer; user-select:none }
 .crs-sh-grid thead th.crs-sh-corner { left:0; z-index:5; width:44px; min-width:44px }
-.crs-sh-grid th.crs-sh-hi { color:var(--text); background:var(--accent-wash-2) }
+/* the wash is see-through: laid over the header's own colour, so cells scrolled under a sticky header don't show */
+.crs-sh-grid th.crs-sh-hi { color:var(--text); background:linear-gradient(var(--accent-wash-2), var(--accent-wash-2)), var(--panel2) }
 .crs-sh-n { text-align:right }
 .crs-sh-b { text-align:center }
 .crs-sh-e { text-align:center; font-weight:700; color:var(--bad-ink) }

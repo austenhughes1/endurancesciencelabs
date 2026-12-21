@@ -13,11 +13,16 @@ page says which slip a wrong column looks like, then can show its own numbers an
 
 ## Order
 
-- [ ] (a) courses/lib/stride-build.js (pure) + courses/stride-build.test.js
-- [ ] (b) courses/stride-build.js (view), registered in widgets.js, scripts in courses/index.html, CSS
-- [ ] (c) docs/courses.md, AGENTS.md, package.json
-- [ ] (d) content: module-00/data/l07-example.json, module.json wiring (widget, widgetData,
+- [x] (a) courses/lib/stride-build.js (pure) + courses/stride-build.test.js
+- [x] (b) courses/stride-build.js (view), registered in widgets.js, scripts in courses/index.html, CSS
+- [x] (c) docs/courses.md, AGENTS.md, package.json
+- [x] (d) content: module-00/data/l07-example.json, module.json wiring (widget, widgetData,
       source); validator
-- [ ] (e) harness: phone and desktop, light and dark, a learner's steps, reload
+- [x] (e) harness: phone and desktop, light and dark, a learner's steps, reload
+      Done 2026-12-20: suite 83 checks; npm test exit 0; harness at 390 and 1280, light and
+      dark, 115 steps each (slips named, all 30 cells right, reload, put back, undo, the
+      calculator, a save with its own sheet): no page or console errors, nothing wider than
+      the screen. Fixed on the way: short headings (96 px cells), the sheet's highlighted
+      row numbers were see-through over scrolled cells (lesson 10's too).
 - [ ] (f) lesson text and build task drafted for the owner (not applied)
 - [ ] (g) on the owner's OK: apply, push, import Module 0 only

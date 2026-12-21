@@ -16,6 +16,7 @@
 //   sh.state()           -> { tabs: [{ name, cells }] (trimmed), active, graphs }, to save
 //   sh.result()          -> the last compute (courses/lib/sheet.js)
 //   sh.evalIn(tab, src), sh.headers(tab), sh.setBlock(tab, r, c, rows),
+//   sh.putColumns(tab, rows), sh.putCells(tab, [{ r, c, raw }]),
 //   sh.firstEmptyCols(tab, width), sh.showTab(i), sh.redraw()
 //
 // onChange is told when anything that's saved changes; it reads sh.state()
@@ -895,6 +896,14 @@ function mount(host, opts) {
       rows.forEach(function (row, r) { row.forEach(function (v, c) { list.push({ r: r, c: c, raw: v }); }); });
       var n = change(t, list);
       if (n && t === act) { note = 'Put back ' + S.colName(0) + ' to ' + S.colName(w - 1) + '.'; status(); }
+      return n;
+    },
+    // cells ({ r, c, raw }) put in on tab t, every other cell left as it is,
+    // as one change that Undo takes back. Returns how many cells changed.
+    putCells: function (t, list) {
+      if (ed) commitEdit(0, 0, true);
+      var n = change(t, list || []);
+      if (n && t === act) { note = n === 1 ? 'Put back 1 cell.' : 'Put back ' + n + ' cells.'; status(); }
       return n;
     },
     // The first column from which `width` columns are empty all the way down.

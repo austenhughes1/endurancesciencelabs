@@ -48,13 +48,16 @@ courses/            Courses (admin only): one hash-routed page (app.js), widgets
                     lesson 10: the learner's force-curve sums checked, then the page's
                     own; docs/courses.md, "Force curve check"), sheet.js (the
                     spreadsheet and graph in that tool; docs/courses.md, "Sheet"),
+                    stride-build.js (Module 0 lesson 7: the stride calculator and
+                    a sheet whose formulas are checked row by row; docs/courses.md,
+                    "Stride build"),
                     garmin-link.js (its
                     Connect Garmin Connect card; the coaching page finishes the link
                     and returns to the lesson; + .test.js),
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
-                    model, force-curve, sheet (the spreadsheet's formulas, fill and
-                    paste), course-formula: the equation sheet's expression reader and
+                    model, stride-build (its checks and slips), force-curve, sheet
+                    (the spreadsheet's formulas, fill and paste), course-formula: the equation sheet's expression reader and
                     its conversions from a runner's metrics;
                     pure, + .test.js beside it), test-fixture/ (a made-up
                     course). The equation sheet (#/{course}/equations) is each
@@ -136,7 +139,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty-seven suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty-eight suites, checks the v2 script tags; must exit 0
 ```
 
 The suites one by one:
@@ -189,6 +192,7 @@ node courses/metric-table.test.js
 node courses/garmin-link.test.js
 node courses/force-curve.test.js
 node courses/sheet.test.js
+node courses/stride-build.test.js
 node admin/overlay/overlay-lib.test.js
 ```
 
@@ -242,6 +246,7 @@ course-grade runs 157, course-validate 151, course-import 81.
 2026-12-19, stride length in the pod lap table: shared/run-dynamics-data runs 835.
 2026-12-20, lesson 10 starts with a real step (a lesson's widgetData): courses/force-curve runs 123,
 course-validate 160, course-import 86.
+2026-12-20, Module 0 lesson 7's sheet: courses/stride-build (after sheet) runs 83.
 
 ## Conventions
 
