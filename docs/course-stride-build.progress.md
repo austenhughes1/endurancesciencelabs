@@ -24,5 +24,6 @@ page says which slip a wrong column looks like, then can show its own numbers an
       calculator, a save with its own sheet): no page or console errors, nothing wider than
       the screen. Fixed on the way: short headings (96 px cells), the sheet's highlighted
       row numbers were see-through over scrolled cells (lesson 10's too).
-- [ ] (f) lesson text and build task drafted for the owner (not applied)
+- [x] (f) lesson text and build task drafted for the owner (not applied): edit 38,
+      courses-content/module-00-lesson-07-sheet-draft.md
 - [ ] (g) on the owner's OK: apply, push, import Module 0 only
