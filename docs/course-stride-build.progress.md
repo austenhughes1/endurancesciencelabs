@@ -26,4 +26,7 @@ page says which slip a wrong column looks like, then can show its own numbers an
       row numbers were see-through over scrolled cells (lesson 10's too).
 - [x] (f) lesson text and build task drafted for the owner (not applied): edit 38,
       courses-content/module-00-lesson-07-sheet-draft.md
-- [ ] (g) on the owner's OK: apply, push, import Module 0 only
+- [x] (g) on the owner's OK ("Yes", 2026-12-20): edit 38 applied as drafted; main fast-forwarded
+      to 51b8e45 and pushed, Pages built, six changed files checked live byte for byte; Module 0
+      imported on its own (2 writes: the module doc and l07; a second plan 0 ops, the whole
+      course 0 ops). Left: the owner tries it on the live lesson.
