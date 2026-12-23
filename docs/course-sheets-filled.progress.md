@@ -25,4 +25,4 @@ courses-content/sheets-filled-2026-12-23/.
 - [x] (d) content: generator for both full sheets, answer cells, lesson text drafts (edit 42)
 - [x] (e) harness: new user, old saves, guided walk, phone and desktop, light and dark
 - [x] (f) docs, AGENTS.md baseline, commit; report to the owner
-- [ ] (g) on the owner's OK: apply edit 42, push, import Modules 0 and 2
+- [x] (g) edit 42 applied, pushed (935eafb) and imported 2026-12-23: Module 0 and Module 2 alone, 2 writes each, re-plans 0 ops
