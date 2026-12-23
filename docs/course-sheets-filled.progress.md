@@ -19,7 +19,7 @@ courses-content/sheets-filled-2026-12-23/.
 
 - [x] (a) lib/sheet.js topUp: a newer starting sheet fills blank cells with its formulas when the
       save's sample data is intact; tests
-- [ ] (b) lesson 10: answer hints (what it is from the tool, the cell from the lesson's data),
+- [x] (b) lesson 10: answer hints (what it is from the tool, the cell from the lesson's data),
       the starting speed from the example's settings, wording for a filled sheet; tests
 - [ ] (c) lesson 7: wording for a filled sheet (the formulas box, Check my sheet); tests
 - [ ] (d) content: generator for both full sheets, answer cells, lesson text drafts (edit 42)

@@ -266,5 +266,12 @@ var bx = F.example({ tabs: { Curve: 'a' }, before: { Curve: { C1: ['Old', 5, ' '
 eq('before: per tab, real addresses with their texts only', bx.before, { Curve: { C1: ['Old'], F2: ['One', 'Two'] } });
 eq('before: none given is none', F.example({ tabs: { Curve: 'a' } }).before, {});
 
+// ── where each answer is, and the starting speed (made-up cells) ──
+var ax = F.example({ tabs: { Curve: 'a' }, settings: { start: 'exact' },
+  answers: { dvz: 'L2', 'a.rate': 'C6', 'b.pct': 'F13', sink: 'l8', jz: 'L0', net: 7, 'Bad key': 'A1', 'a.b.c': 'A1', brake: 'L11 ' } });
+eq('answers: real keys with real cell addresses only', ax.answers, { dvz: 'L2', 'a.rate': 'C6', 'b.pct': 'F13' });
+eq('answers: the starting speed the formulas use', [ax.settings.start, F.example({ tabs: { Curve: 'a' }, settings: { start: 'fast' } }).settings.start], ['exact', undefined]);
+eq('answers: none given is none', F.example({ tabs: { Curve: 'a' } }).answers, {});
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'force-curve: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);

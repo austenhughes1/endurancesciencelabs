@@ -7,10 +7,12 @@
 // from (ctx.data, the lesson's widgetData: one real step and both studies'
 // tables, with its settings and a credit), so nothing outside the page is
 // needed; a learner can paste their own points over it. It isn't a test: the
-// lesson's How to use this gives every formula and why, and the example's
-// guide puts the same formulas beside the sheet (and Part 2's beside the
-// cards). The learner points each answer box at its cell (=L2) and can check
-// it; the page reads the points from the columns the learner names. The
+// starting sheet has every formula in it already, the lesson's How to use
+// this says what each one does and why, and the example's guide lists them
+// beside the sheet (and Part 2's beside the cards). Each answer box says
+// what it's asking for and, from the example, which cell holds it; the
+// learner types the number or the cell (=L2) and can check it. The page
+// reads the points from the columns the learner names. The
 // page's own numbers open at any time: a summary, the two steady-running
 // checks, the first slice worked out step by step, the charts and every
 // column (with a CSV download).
@@ -66,27 +68,46 @@ function short(v, maxDp) {
 function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
 // The example's guide for one tab: the cells to type in, in order, as the
 // lesson's How to use this gives them. Empty when the example has none.
+// The example's formulas, cell by cell: a map of what's in the sheet.
 function guideBox(ex, tab, hint) {
   var rows = ex && ex.guide && ex.guide[tab];
   if (!rows || !rows.length) return '';
-  return '<details class="crs-fc-guide" open><summary class="crs-fc-guide-h">The formulas, cell by cell</summary>' +
+  return '<details class="crs-fc-guide"><summary class="crs-fc-guide-h">What’s in each cell of the ' + esc(tab) + ' tab</summary>' +
     '<table class="esl-table crs-fc-gtable"><tbody>' + rows.map(function (g) {
       return '<tr><th scope="row"><span class="crs-fc-gcell">' + esc(g.cell) + '</span> ' + esc(g.what) + '</th>' +
-        '<td><span class="esl-code">' + esc(g.type) + '</span>' + (g.fill ? ' <span class="crs-fc-gfill">then Fill down</span>' : '') + '</td></tr>';
+        '<td><span class="esl-code">' + esc(g.type) + '</span>' + (g.fill ? ' <span class="crs-fc-gfill">and in every row below</span>' : '') + '</td></tr>';
     }).join('') + '</tbody></table>' +
     '<p class="esl-small crs-fc-hint">' + hint + '</p></details>';
 }
 
 // ── what the learner types ────────────────────────────────────────
+// what: what the box is asking for, shown under it with the cell the
+// example has it in.
 var ANSWERS = [
-  { key: 'dvz', group: 'v', label: 'Change in vertical speed across contact', unit: 'm/s', kind: 'speed' },
-  { key: 'v0', group: 'v', label: 'Starting speed', unit: 'm/s', kind: 'speed' },
-  { key: 'sink', group: 'v', label: 'How far the body sank', unit: 'cm', kind: 'cm' },
-  { key: 'jz', group: 'v', label: 'Vertical impulse', unit: 'N·s', kind: 'impulse' },
-  { key: 'brake', group: 'f', label: 'Braking', unit: 'm/s', kind: 'speedSize' },
-  { key: 'push', group: 'f', label: 'Push-off', unit: 'm/s', kind: 'speedSize' },
-  { key: 'net', group: 'f', label: 'Push-off minus braking', unit: 'm/s', kind: 'diff' }
+  { key: 'dvz', group: 'v', label: 'Change in vertical speed across contact', unit: 'm/s', kind: 'speed',
+    what: 'How much the ground changed the body’s up-and-down speed, from landing to toe-off.' },
+  { key: 'v0', group: 'v', label: 'Starting speed', unit: 'm/s', kind: 'speed',
+    what: 'The body’s up-and-down speed as the foot lands, the one your sheet uses. It’s below zero, because the body’s moving down.' },
+  { key: 'sink', group: 'v', label: 'How far the body sank', unit: 'cm', kind: 'cm',
+    what: 'How far the body dropped from landing to its lowest point, before the ground pushed it back up.' },
+  { key: 'jz', group: 'v', label: 'Vertical impulse', unit: 'N·s', kind: 'impulse',
+    what: 'The whole vertical force added up over the contact. The first check compares it with body weight times step time.' },
+  { key: 'brake', group: 'f', label: 'Braking', unit: 'm/s', kind: 'speedSize',
+    what: 'How much forward speed the runner lost while the foot was braking, as a positive number.' },
+  { key: 'push', group: 'f', label: 'Push-off', unit: 'm/s', kind: 'speedSize',
+    what: 'How much forward speed the runner won back in push-off, as a positive number.' },
+  { key: 'net', group: 'f', label: 'Push-off minus braking', unit: 'm/s', kind: 'diff',
+    what: 'What’s left of push-off once braking is taken off. Close to zero means the runner held their speed: that’s the second check.' }
 ];
+// Part 2's two answers in each card.
+var FIT_WHAT = {
+  rate: 'The step rate where braking comes down by that much, read off the straight line through the study’s rows.',
+  pct: 'How much quicker that step rate is than the one you start from, as a percentage.'
+};
+// "It’s in L2 on the Curve tab: …", when the example says where.
+function cellHint(cell, tab) {
+  return cell ? ' It’s in ' + cell + ' on the ' + tab + ' tab. Type the number you see there, or =' + cell + ' so the box follows the cell.' : '';
+}
 var FITS = [
   { id: 'a', title: 'Heiderscheit et al. 2011', rateCols: null,
     hint: 'This study gives step rate as a change from normal: normal is 100 and 5% quicker is 105, and you start from 100.' },
@@ -107,7 +128,7 @@ function exampleTabs(ex) {
 }
 // The example's settings and columns into st.
 function useSettings(st, ex) {
-  ['time', 'force', 'mass', 'step'].forEach(function (k) { if (ex.settings[k] !== undefined) st[k] = ex.settings[k]; });
+  ['time', 'force', 'mass', 'step', 'start'].forEach(function (k) { if (ex.settings[k] !== undefined) st[k] = ex.settings[k]; });
   if (typeof ex.settings.flip === 'boolean') st.flip = ex.settings.flip;
   if (ex.cols) st.cols = JSON.parse(JSON.stringify(ex.cols));
 }
@@ -151,6 +172,7 @@ function restoreSheet(saved, ex) {
         var list = S.topUp(t.cells, exCells, { newer: newer, before: ex.before[t.name] });
         list.forEach(function (x) { while (t.cells.length <= x.r) t.cells.push([]); var row = t.cells[x.r]; while (row.length <= x.c) row.push(''); row[x.c] = x.raw; });
         if (t.name === TABS[0] && list.some(function (x) { return S.classify(x.raw).kind === 'number'; })) res.filled = true;
+        if (t.name === TABS[0] && list.some(function (x) { return S.classify(x.raw).kind === 'formula'; })) res.formulas = true;
         if (list.length && !graphs[t.name] && ex.graphs[t.name]) graphs[t.name] = JSON.parse(JSON.stringify(ex.graphs[t.name]));
       });
     }
@@ -479,6 +501,9 @@ function mount(host, ctx) {
   if (init.cols) st.cols = init.cols;
   // Nothing saved, or a save with no points: the example, with its settings.
   if (init.fromExample || init.filled) useSettings(st, ex);
+  // A save that's just had the example's formulas put in uses the example's
+  // starting speed, the one those formulas use.
+  else if (init.formulas && ex.settings.start) st.start = ex.settings.start;
   // A card with no rows always gets the study's rows back.
   if (ex) { useFits(st, ex); st.exSig = exSig(ex); }
   var M = null, sh = null, live = false, sig = '', tooBig = false;
@@ -491,15 +516,18 @@ function mount(host, ctx) {
   function answerField(a) {
     var fid = id + '-a-' + a.key;
     return '<div class="esl-field"><label class="esl-label" for="' + fid + '">' + esc(a.label) + ' <span class="esl-unit">' + esc(a.unit) + '</span></label>' +
-      '<input class="esl-input esl-input--sm" id="' + fid + '" data-ans="' + a.key + '" inputmode="decimal" autocomplete="off" value="' + esc(st.ans[a.key] || '') + '">' +
+      '<input class="esl-input esl-input--sm" id="' + fid + '" data-ans="' + a.key + '" inputmode="decimal" autocomplete="off" value="' + esc(st.ans[a.key] || '') + '" aria-describedby="' + fid + '-h">' +
+      '<p class="esl-small crs-fc-ahint" id="' + fid + '-h">' + esc(a.what + cellHint(ex && ex.answers[a.key], TABS[0])) + '</p>' +
       '<p class="crs-fc-resline" data-res="' + a.key + '" aria-live="polite"></p></div>';
   }
   function fitCard(f) {
     var d = st.fits[f.id], fid = id + '-f' + f.id, by = d.by[d.col] || {};
     function inp(name, label, unit, value) {
+      var answer = name === 'rate' || name === 'pct', hid = fid + '-' + name + '-h';
       return '<div class="esl-field"><label class="esl-label" for="' + fid + '-' + name + '">' + esc(label) + (unit ? ' <span class="esl-unit">' + esc(unit) + '</span>' : '') + '</label>' +
-        '<input class="esl-input esl-input--sm" id="' + fid + '-' + name + '" data-f="' + name + '" inputmode="decimal" autocomplete="off" value="' + esc(value || '') + '">' +
-        (name === 'rate' || name === 'pct' ? '<p class="crs-fc-resline" data-fres="' + name + '" aria-live="polite"></p>' : '') + '</div>';
+        '<input class="esl-input esl-input--sm" id="' + fid + '-' + name + '" data-f="' + name + '" inputmode="decimal" autocomplete="off" value="' + esc(value || '') + '"' + (answer ? ' aria-describedby="' + hid + '"' : '') + '>' +
+        (answer ? '<p class="esl-small crs-fc-ahint" id="' + hid + '">' + esc(FIT_WHAT[name] + cellHint(ex && ex.answers[f.id + '.' + name], TABS[1])) + '</p>' +
+          '<p class="crs-fc-resline" data-fres="' + name + '" aria-live="polite"></p>' : '') + '</div>';
     }
     return '<div class="crs-fc-fit" data-fit="' + f.id + '">' +
       '<h4 class="crs-fc-h4">' + esc(f.title) + '</h4><p class="esl-small crs-fc-hint">' + esc(f.hint) + '</p>' +
@@ -530,20 +558,21 @@ function mount(host, ctx) {
   host.innerHTML =
     '<section class="crs-widget crs-fc" aria-labelledby="' + id + '-t">' +
       '<h2 class="crs-widget-title" id="' + id + '-t">Work it out here</h2>' +
-      '<p class="crs-widget-sub">' + (ex ? 'The sheet already has the real step and both studies’ tables, so you can start on the sums straight away.' : 'Paste your points into the sheet and do the sums there.') +
-        ' How to use this, in the lesson above, takes you through every formula and says why it’s what it is' + (ex && ex.guide.Curve ? ', and the formulas are here too, next to the sheet' : '') +
-        '. If a number doesn’t match, the tool can find what’s off, and it can show you its own numbers at any time.</p>' +
+      '<p class="crs-widget-sub">' + (ex
+        ? 'The sheet already has the real step, both studies’ tables and every formula, all worked out. How to use this, in the lesson above, goes through each formula and says why it’s what it is. Under the sheet, each answer box says what it’s asking for and which cell has it.'
+        : 'Paste your points into the sheet and do the sums there. How to use this, in the lesson above, takes you through every formula and says why it’s what it is.') +
+        ' The tool can check your answers and show you its own numbers at any time.</p>' +
 
       '<h3 class="crs-fc-h">The sheet</h3>' +
       '<p class="esl-small crs-fc-hint">' + (ex
-        ? 'There’s a tab for each part. Curve starts with one real step in columns A to C, and the settings under Part 1 match it. Step rate has both studies’ tables. Where the lesson has you type, the cells to fill have headings or labels already. The graph under the sheet draws any column against another.'
+        ? 'There’s a tab for each part. Curve has one real step in columns A to C and the formulas that work it out from column D on, and the settings under Part 1 match it. Step rate has both studies’ tables and their formulas. Click any cell to see its formula in the bar above the grid. Change one and everything that uses it follows. The graph under the sheet draws any column against another.'
         : 'There’s a tab for each part. On Curve, put time, vertical force and forward-and-back force in columns A, B and C, under the headings in row 1, and start your own columns at D. If your points are somewhere else, say where under Part 1. The graph under the sheet draws any column against another.') + '</p>' +
       (ex && ex.credit ? '<p class="esl-small crs-fc-credit">' + esc(ex.credit.text) + ex.credit.links.map(function (l) {
         return ' <a class="esl-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
       }).join(' ·') + '</p>' : '') +
       (ex ? '<div class="crs-actions crs-fc-exrow"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="example">Put the example step back</button>' +
         '<span class="esl-small" data-part="exnote" role="status"></span></div>' : '') +
-      guideBox(ex, 'Curve', 'Type each one in its cell on the Curve tab and press Enter. Where it says <strong>then Fill down</strong>, click that cell and press <strong>Fill down</strong> under the sheet: it copies the formula down to the step’s last row and moves the row numbers as it goes.') +
+      guideBox(ex, 'Curve', 'Each one is already in its cell. Where it says <strong>and in every row below</strong>, the same formula goes down the column to the step’s last row, with its row numbers moved, so each row uses its own numbers.') +
       '<div data-part="sheet"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 1: your curve</h3>' +
@@ -564,7 +593,7 @@ function mount(host, ctx) {
       '<div data-part="notes"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Your answers</h3>' +
-      '<p class="esl-small crs-fc-hint">Point each box at the cell its answer is in on the Curve tab, like =L2, or type the number. Leave a box empty to skip it.</p>' +
+      '<p class="esl-small crs-fc-hint">' + (ex && Object.keys(ex.answers).length ? 'Under each box: what it’s asking for, and the cell on the Curve tab that has it. Type the number, or the cell, like =L2. Leave a box empty to skip it.' : 'Point each box at the cell its answer is in on the Curve tab, like =L2, or type the number. Leave a box empty to skip it.') + '</p>' +
       '<div class="esl-field crs-fc-startf"><span class="esl-label" id="' + id + '-start-l">The starting speed you used</span>' + seg('start', [['simple', 'Simple'], ['exact', 'Exact']], st.start) +
         '<p class="esl-small" data-part="startnote"></p></div>' +
       '<div class="crs-fc-ans">' +
@@ -581,8 +610,8 @@ function mount(host, ctx) {
       '</div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 2: what would 10% less braking take?</h3>' +
-      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. Work them out on the sheet’s Step rate tab, then point each answer at its cell there, like =C6.</p>' +
-      guideBox(ex, 'Step rate', 'Type each one in its cell on the Step rate tab and press Enter.') +
+      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. ' + (ex && Object.keys(ex.answers).length ? 'The sheet’s Step rate tab works both out, and each answer box says which cell has its number.' : 'Work them out on the sheet’s Step rate tab, then point each answer at its cell there, like =C6.') + '</p>' +
+      guideBox(ex, 'Step rate', 'Each one is already in its cell.') +
       FITS.map(fitCard).join('') +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 3: your write-up</h3>' +
@@ -983,7 +1012,7 @@ function mount(host, ctx) {
     q('[data-in="mass"]').value = st.mass;
     q('[data-in="step"]').value = st.step;
     q('[data-in="flip"]').checked = st.flip;
-    ['time', 'force'].forEach(function (name) {
+    ['time', 'force', 'start'].forEach(function (name) {
       q('[data-seg="' + name + '"]').querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-v') === st[name] ? 'true' : 'false'); });
     });
     colSig = '';
@@ -991,7 +1020,7 @@ function mount(host, ctx) {
     recompute();
     if (st.shown) drawReveal();
     changed();
-    part('exnote').textContent = n ? 'The example step is back on the Curve tab, with its settings, headings and labels, and your own formulas are as they were. The sheet’s Undo takes it back.' : 'The Curve tab already has the example step.';
+    part('exnote').textContent = n ? 'The example step is back on the Curve tab, with its settings, formulas, headings and labels. Anything you added in other cells is as it was. The sheet’s Undo takes it back.' : 'The Curve tab already has the example step.';
   }
   function staleResults() {
     if (!st.checked) return;

@@ -19,7 +19,8 @@
 //   cutRate(rows, ref, cut)            -> where the line is cut% below its value at ref
 //   warnings(rows, opts, vert, fore)   -> what the curve's own numbers suggest is wrong
 //   compare(kind, yours, page, alts)   -> { status, note }
-//   example(data)                      -> the lesson's starting sheet, settings, cards, guide
+//   example(data)                      -> the lesson's starting sheet, settings, cards, guide,
+//                                         and the cell each answer is in
 //   dataWidth(ex)                      -> how many columns from A the example's curve fills
 //   putBack(cells, exCells, width)     -> the cell changes that put the example back
 //
@@ -303,7 +304,7 @@ var EX_COLS = 26, EX_ROWS = 1000, EX_CELL = 2000;
 function str(v) { return typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : null; }
 function example(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-  var out = { tabs: {}, settings: {}, cols: null, fits: {}, graphs: {}, credit: null, guide: {}, before: {} }, any = false;
+  var out = { tabs: {}, settings: {}, cols: null, fits: {}, graphs: {}, credit: null, guide: {}, before: {}, answers: {} }, any = false;
   var tabs = data.tabs && typeof data.tabs === 'object' ? data.tabs : {};
   Object.keys(tabs).forEach(function (name) {
     var t = tabs[name];
@@ -316,6 +317,7 @@ function example(data) {
   var s = data.settings && typeof data.settings === 'object' ? data.settings : {};
   if (s.time === 'ms' || s.time === 's') out.settings.time = s.time;
   if (s.force === 'bw' || s.force === 'n') out.settings.force = s.force;
+  if (s.start === 'simple' || s.start === 'exact') out.settings.start = s.start;
   ['mass', 'step'].forEach(function (k) { var v = str(s[k]); if (v !== null && isFinite(Number(v)) && Number(v) > 0) out.settings[k] = v; });
   if (typeof s.flip === 'boolean') out.settings.flip = s.flip;
   var cs = s.cols && typeof s.cols === 'object' ? s.cols : null;
@@ -359,6 +361,13 @@ function example(data) {
     }).map(function (g) { return { cell: g.cell, what: g.what.trim().slice(0, 160), type: g.type.trim().slice(0, 300), fill: g.fill === true }; });
     if (rows.length) out.guide[name] = rows;
   });
+  // Where each answer is on the starting sheet, by the answer's key: Part 1's
+  // on the Curve tab (dvz: 'L2'), Part 2's cards' on the Step rate tab
+  // ('a.rate': 'C6'). The tool says so beside each answer box.
+  var ans = data.answers && typeof data.answers === 'object' && !Array.isArray(data.answers) ? data.answers : {};
+  Object.keys(ans).slice(0, 40).forEach(function (k) {
+    if (/^[a-z][a-zA-Z0-9]{0,11}(\.[a-z][a-zA-Z0-9]{0,11})?$/.test(k) && typeof ans[k] === 'string' && /^[A-Z][1-9][0-9]{0,2}$/.test(ans[k])) out.answers[k] = ans[k];
+  });
   var bf = data.before && typeof data.before === 'object' && !Array.isArray(data.before) ? data.before : {};
   Object.keys(bf).forEach(function (name) { var b = beforeOf(bf[name]); if (Object.keys(b).length) out.before[name] = b; });
   if (Object.keys(out.settings).length) any = true;
@@ -389,8 +398,9 @@ function dataWidth(ex) {
 // The changes ({ r, c, raw }) that put the example back on a tab: in its
 // first `width` columns, the example's cells, and anything else there
 // cleared (a longer curve pasted over it); further right, only the cells
-// the example fills (headings and labels), so the learner's own formulas
-// stay. One list, so the sheet's Undo takes it back in one go.
+// the example fills (its formulas, headings and labels), so whatever the
+// learner added elsewhere stays. One list, so the sheet's Undo takes it
+// back in one go.
 function putBack(cells, exCells, width) {
   var list = [];
   (cells || []).forEach(function (row, r) {

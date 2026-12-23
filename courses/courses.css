@@ -184,6 +184,7 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .crs-fc-ans fieldset { display:grid; gap:12px; align-content:start; min-width:0; margin:0; padding:0; border:0 }
 .crs-fc-legend { padding:0; margin-bottom:12px; font:700 13px/1.4 var(--ui); color:var(--text) }
 .crs-fc-resline { min-height:18px; margin:0 }
+.crs-fc-ahint { margin:0; max-width:var(--w-prose) }
 .crs-fc-eq { font:600 12px/1.45 var(--mono); font-variant-numeric:tabular-nums; color:var(--muted2) }
 .crs-fc-colf { width:220px }
 .crs-fc-startf { margin-top:14px }
