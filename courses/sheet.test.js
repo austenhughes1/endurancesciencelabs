@@ -298,6 +298,12 @@ eq('top up: the same starting sheet as last time fills no formulas, so a cleared
 eq('top up: a curve of the learner’s own over the sample gets no formulas', S.topUp([['Time (ms)', 'Force (N)', 'Twice (N)'], ['0', '12', ''], ['5', '20', '']], full, { newer: true }), []);
 ok('top up: a sample number typed another way still counts as the sample', S.topUp([['Time (ms)', 'Force (N)', 'Twice (N)'], ['0.0', '10.00', ''], ['5', '20', '=B3*2']], full, { newer: true }).length === 1);
 ok('top up: a save with no numbers gets the formulas with everything else', after([['Time']], S.topUp([['Time']], full, {}))[2][2] === '=B3*2');
+// A running total starts from a 0 in a formula column (made-up values).
+var total = [['t', 'F (N)', 'Sum (N·s)'], ['0', '10', '0'], ['5', '20', '=C2+B3*5'], ['10', '30', '=C3+B4*5']];
+var typed = [['t', 'F (N)', 'Sum (N·s)'], ['0', '10'], ['5', '20', '=C2+B3*5'], ['10', '30']];
+eq('top up: the starting 0 in a formula column goes in with the formulas', after(typed, S.topUp(typed, total, { newer: true })).map(function (r) { return r[2]; }), ['Sum (N·s)', '0', '=C2+B3*5', '=C3+B4*5']);
+eq('top up: a sample cell left empty is still the sample', S.topUp([['t', 'F (N)', 'Sum (N·s)'], ['0', ''], ['5', '20']], total, { newer: true }).map(function (x) { return S.addr(x.r, x.c); }), ['C2', 'C3', 'C4']);
+eq('top up: the sample’s own empty data cells stay empty', S.topUp([['t', 'F (N)', 'Sum (N·s)'], ['0', ''], ['5', '20']], total, { newer: true }).filter(function (x) { return x.c < 2; }), []);
 ok('signature: the same sheet, the same signature; another, another', S.signature(start) === S.signature(JSON.parse(JSON.stringify(start))) && S.signature(start) !== S.signature(old));
 ok('signature: short text', /^[0-9a-z]+\.[0-9a-z]+$/.test(S.signature(start)));
 
