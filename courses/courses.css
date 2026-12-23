@@ -265,6 +265,9 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .esl-callout .crs-sb-ul { margin:0; color:inherit }
 .crs-sb-tw { margin-top:6px }
 .crs-sb-table tbody th { font-weight:500 }
+.crs-sb-steps { margin:4px 0 14px; padding:14px 16px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-lg) }
+.crs-sb-steps-h { margin:0; font:700 14px/1.4 var(--ui); color:var(--text) }
+.crs-sb-steps .esl-table { background:var(--panel) }
 .crs-sb-ftable { margin-top:8px; width:auto }
 .crs-sb-ftable td, .crs-sb-ftable th { padding:6px 12px }
 .crs-sb-foot { justify-content:flex-end }

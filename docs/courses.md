@@ -497,7 +497,13 @@ change Undo takes back, leaving the rest.
 Module 0's build lesson (lesson 7): `courses/stride-build.js`, checks in
 `courses/lib/stride-build.js` (pure, suite `courses/stride-build.test.js`).
 The stride calculator as above, and under it, "Build it yourself": a sheet
-(one tab, Stride) the learner writes the formulas in.
+(one tab, Stride) the learner writes the formulas in. It isn't a test (the
+owner, 23 Dec 2026): the lesson's How to use this gives every column's
+formula and why, and the tool repeats them in a box above the sheet ("In row
+2, type:", the five formulas, then how to fill them down: E2 to I2 and Fill
+down, or on a phone one column at a time, since touch can't drag-select).
+"Check my sheet" is there for a learner whose numbers don't match the
+lesson's table.
 
 - **The starting sheet** is the lesson's widgetData
   (`module-00/data/l07-example.json`): `tabs.Stride`, rows tab-separated, one
@@ -531,7 +537,7 @@ The stride calculator as above, and under it, "Build it yourself": a sheet
   it changes.
 - **The page's numbers** (after "Show the page's numbers"): every checked
   row's five numbers, the measured peak and how far the half-sine reads from
-  it, and the five formulas for row 2 in the columns in use.
+  it. The formulas aren't repeated there: they're in the box above the sheet.
 - **Saved** with the learner's progress, `courseState.builds["module-00/l07"]`:
   `{ sheet: { tabs: [{ name: "Stride", cells: JSON string }], active, graphs },
   checked, shown }`. A sheet over 700,000 characters isn't saved, and the page

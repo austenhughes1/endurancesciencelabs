@@ -5,10 +5,12 @@
 // build lesson. The stride calculator as before, and under it a sheet
 // (courses/sheet.js) that starts with the lesson's check cases and real
 // treadmill recordings (ctx.data, the lesson's widgetData, with a credit), so
-// nothing outside the page is needed. The learner writes the formulas in
-// row 2, fills them down and checks them: every row against the stride
+// nothing outside the page is needed. It isn't a test: the lesson's How to
+// use this gives every formula and why, and the five are repeated beside
+// the sheet. The learner types them in row 2, fills them down, and can have
+// them checked (a help for typos): every row against the stride
 // model, and for a wrong column, the slip it looks like. Then they can open
-// the page's own numbers and formulas.
+// the page's own numbers.
 //
 // Nothing here reads runs. The sheet is saved with the learner's course
 // progress (courseState.builds["module-00/l07"]): its cells as one JSON
@@ -60,6 +62,17 @@ function restore(saved, ex) {
   return { cells: [HEAD.slice()], graph: null };
 }
 
+// The five formulas, as How to use this gives them, in the starting sheet's
+// columns (E to I), and how to copy them down.
+function steps() {
+  var cols = B.columns([]).cols, f = B.formulas(cols, 1);
+  return '<div class="crs-sb-steps"><p class="crs-sb-steps-h">In row 2, type:</p>' +
+    '<table class="esl-table crs-sb-table crs-sb-ftable"><tbody>' + B.OUTPUTS.map(function (o) {
+      return '<tr><th scope="row">' + B.colName(cols[o.key]) + '2 · ' + esc(cap(colWords(o))) + '</th><td><span class="esl-code">' + esc(f[o.key]) + '</span></td></tr>';
+    }).join('') + '</tbody></table>' +
+    '<p class="esl-small crs-sb-hint">Then select E2 to I2 and press <strong>Fill down</strong> under the sheet: it copies all five down to the last row with numbers in it. On a phone, tap E2 and press Fill down, then do the same for F2, G2, H2 and I2.</p></div>';
+}
+
 function mount(host, ctx) {
   var ex = B.example(ctx.data), init = restore(ctx.saved, ex);
   var st = { checked: !!(ctx.saved && ctx.saved.checked), shown: !!(ctx.saved && ctx.saved.shown) };
@@ -70,21 +83,22 @@ function mount(host, ctx) {
     '<section class="crs-widget crs-sb" aria-labelledby="' + id + '-t">' +
       '<h2 class="crs-widget-title" id="' + id + '-t">Build it yourself</h2>' +
       '<p class="crs-widget-sub">' + (ex
-        ? 'The sheet starts with the lesson’s two check cases and real treadmill recordings. Write the five formulas in row 2, from E2 to I2, fill them down to the last row, and check them.'
-        : 'Put a recording on each row (mass, cadence and contact time in seconds, in columns B to D), write the five formulas in row 2, from E2 to I2, fill them down, and check them.') +
-        ' Once you’ve checked, you can open the page’s own numbers and formulas.</p>' +
+        ? 'The sheet already has the numbers: the lesson’s two cases in rows 2 and 3, and three real treadmill recordings in rows 4 to 6. Columns E to I are where you build the calculation.'
+        : 'Put a recording on each row: mass, cadence, and contact time in seconds, in columns B to D. Columns E to I are where you build the calculation.') +
+        ' How to use this, in the lesson above, takes you through it a column at a time and says why each formula is what it is. The formulas are here too, so they’re next to the sheet.</p>' +
       (ex && ex.credit ? '<p class="esl-small crs-sb-credit">' + esc(ex.credit.text) + ex.credit.links.map(function (l) {
         return ' <a class="esl-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
       }).join(' ·') + '</p>' : '') +
       (ex ? '<div class="crs-actions crs-sb-exrow"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="example">Put the starting values back</button>' +
         '<span class="esl-small" data-part="exnote" role="status"></span></div>' : '') +
+      steps() +
       '<div data-part="sheet"></div>' +
       '<div class="crs-actions crs-sb-checkrow"><button type="button" class="esl-btn" data-act="check">Check my sheet</button>' +
         '<span class="esl-small" data-part="checkmsg" role="status"></span></div>' +
+      '<p class="esl-small crs-sb-hint">If your numbers don’t match the lesson’s table, this finds the column that’s off and says what most likely went wrong.</p>' +
       '<div data-part="results" aria-live="polite"></div>' +
       '<div class="crs-sb-sec">' +
         '<button type="button" class="esl-btn esl-btn--outline" data-act="show" aria-expanded="false" aria-controls="' + id + '-rev">Show the page’s numbers</button>' +
-        '<p class="esl-small crs-sb-hint" data-part="shownote">It’s worth checking your own first: once you’ve seen these, they’re hard to forget.</p>' +
         '<div id="' + id + '-rev" data-part="reveal" hidden></div>' +
       '</div>' +
       '<div class="crs-actions crs-sb-foot"><span class="esl-small crs-sb-bad" data-part="big" hidden>The sheet is too big to save, so the version saved last is kept. Clear some rows and it’ll save again.</span>' +
@@ -121,12 +135,12 @@ function mount(host, ctx) {
       return;
     }
     var good = c.of > 0 && c.right === c.of;
-    part('checkmsg').textContent = good ? 'All right.' : c.of ? 'See what to fix below.' : '';
+    part('checkmsg').textContent = good ? 'Everything matches.' : c.of ? 'What to change is below.' : '';
     var first = c.rows.filter(function (r) { return r.model; }).map(function (r) { return r.r; })[0];
     var blankAll = c.of > 0 && B.OUTPUTS.every(function (o) { var s = c.outputs[o.key]; return s.empty === s.of; });
     html += '<p class="crs-sb-total ' + (good ? 'crs-sb-ok' : '') + '">' + (good ? '&#10003; ' : '') +
       (blankAll ? 'Nothing in the five columns yet. Write the formulas in row ' + (first + 1) + ', then fill them down.'
-        : c.of ? (good ? 'All ' + c.of + ' ' + cellWord(c.of) + ' right.' : c.right + ' of ' + c.of + ' ' + cellWord(c.of) + ' right.') : 'Nothing to check yet.') + '</p>';
+        : c.of ? (good ? 'All ' + c.of + ' ' + cellWord(c.of) + ' match.' : c.right + ' of ' + c.of + ' ' + cellWord(c.of) + ' match.') : 'Nothing to check yet.') + '</p>';
 
     // Rows the page can't check, or can only partly check.
     var notes = [];
@@ -155,9 +169,9 @@ function mount(host, ctx) {
       if (s.text) lines.push(cap(rowList(by('text'))) + ' hold' + (s.text === 1 ? 's' : '') + ' text, not a number.');
       s.slips.forEach(function (g) { lines.push(cap(rowList(g.rows)) + ': ' + g.text); });
       var plain = c.rows.filter(function (r) { var x = r.cells[o.key]; return x && x.state === 'wrong' && !x.slip; }).map(function (r) { return r.r; });
-      if (plain.length) lines.push(cap(rowList(plain)) + (plain.length === 1 ? ' is' : ' are') + ' off, and not by a slip the page knows. Compare the formula with this lesson’s.');
+      if (plain.length) lines.push(cap(rowList(plain)) + (plain.length === 1 ? ' is' : ' are') + ' off, and not by a slip the page knows. Compare the formula with the one in How to use this.');
       return '<li class="crs-sb-col"><p class="crs-sb-colhead ' + (all ? 'crs-sb-ok' : '') + '">' + (all ? '&#10003; ' : '') + esc(name) + ': ' +
-        (all ? (s.of === 1 ? 'right.' : 'right in all ' + s.of + ' rows.') : s.right + ' of ' + s.of + ' right.') + '</p>' +
+        (all ? (s.of === 1 ? 'matches.' : 'matches in all ' + s.of + ' rows.') : s.right + ' of ' + s.of + ' match.') + '</p>' +
         (lines.length ? '<ul class="crs-sb-ul">' + lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</li>';
     }).join('') + '</ul>';
     el.innerHTML = html;
@@ -169,7 +183,7 @@ function mount(host, ctx) {
     var rows = c.rows.filter(function (r) { return r.model; });
     if (!rows.length) { el.innerHTML = '<p class="esl-small crs-sb-hint">There’s no row with a cadence and a contact time in seconds to work out yet.</p>'; return; }
     var plate = rows.some(function (r) { return r.plate !== null && r.model.peakBW !== null; });
-    var f = B.formulas(c.cols, 1), html = '';
+    var html = '';
     html += '<h3 class="crs-sb-h">The page’s numbers</h3>' +
       '<div class="esl-table-wrap crs-sb-tw"><table class="esl-table crs-sb-table"><thead><tr><th scope="col">Row</th><th scope="col">Recording</th>' +
       '<th scope="col" class="num">Step (s)</th><th scope="col" class="num">Flight (s)</th><th scope="col" class="num">Duty factor</th>' +
@@ -182,13 +196,6 @@ function mount(host, ctx) {
           (plate ? '<td class="num">' + (r.plate === null ? '—' : fmt(r.plate, 2)) + '</td><td class="num">' + (d === null ? '—' : (d < 0 ? fmt(-d, 0) + '% low' : fmt(d, 0) + '% high')) + '</td>' : '') + '</tr>';
       }).join('') + '</tbody></table></div>';
     if (rows.some(function (r) { return r.note === 'no-flight'; })) html += '<p class="esl-small crs-sb-hint">A dash under peak force: that row has no flight, so the half-sine model doesn’t apply.</p>';
-    html += '<h3 class="crs-sb-h">The formulas, in row 2</h3>' +
-      '<p class="esl-small crs-sb-hint">Fill them down and the sheet moves the row numbers for you.</p>' +
-      '<table class="esl-table crs-sb-table crs-sb-ftable"><tbody>' + B.OUTPUTS.map(function (o) {
-        var col = c.cols[o.key];
-        return '<tr><th scope="row">' + esc(cap(colWords(o))) + (col >= 0 ? ', ' + B.colName(col) + '2' : '') + '</th>' +
-          '<td>' + (f[o.key] ? '<span class="esl-code">' + esc(f[o.key]) + '</span>' : '—') + '</td></tr>';
-      }).join('') + '</tbody></table>';
     el.innerHTML = html;
   }
   function showReveal(on) {
@@ -197,7 +204,6 @@ function mount(host, ctx) {
     b.setAttribute('aria-expanded', on ? 'true' : 'false');
     b.textContent = on ? 'Hide the page’s numbers' : 'Show the page’s numbers';
     el.hidden = !on;
-    part('shownote').hidden = on || st.checked;
     if (on) reveal();
   }
 
@@ -217,7 +223,6 @@ function mount(host, ctx) {
     if (act === 'check') {
       st.checked = true;
       results();
-      part('shownote').hidden = true;
       changed();
     } else if (act === 'show') {
       showReveal(!st.shown);
@@ -233,7 +238,6 @@ function mount(host, ctx) {
   live = true;
   results();
   if (st.shown) showReveal(true);
-  else part('shownote').hidden = st.checked;
 }
 
 window.CourseStrideBuildView = { mount: mount };

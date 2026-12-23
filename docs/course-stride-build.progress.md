@@ -30,3 +30,12 @@ page says which slip a wrong column looks like, then can show its own numbers an
       to 51b8e45 and pushed, Pages built, six changed files checked live byte for byte; Module 0
       imported on its own (2 writes: the module doc and l07; a second plan 0 ops, the whole
       course 0 ops). Left: the owner tries it on the live lesson.
+
+## Guided (owner, 2026-12-23: "We aren't testing them; this all needs to be hand-held")
+
+- [x] (h) tool: formulas box above the sheet, no test wording, the reveal shows numbers
+      only; harness at 390 and 1280, light and dark, following the drafted text exactly
+- [x] (i) lesson text drafted (not applied): edit 39,
+      courses-content/module-00-lesson-07-guided-draft.md, a How to use this section with
+      each column's formula and why
+- [ ] (j) on the owner's OK: apply edit 39, push, import Module 0 only
