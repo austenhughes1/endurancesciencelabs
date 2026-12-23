@@ -32,4 +32,4 @@ with explanations about why"). Branch feat/force-curve-guided, off main at 58763
       headings and the learner's formulas; both lessons, 1280 dark and 390 light; the guided walk
       again (7 of 7, 4 of 4)
 - [x] (i) content drafted, not applied: edit 41, courses-content/sheet-headings-2026-12-23/
-- [ ] (j) on the owner's OK: apply edit 41, push, import Modules 0 and 2
+- [x] (j) edit 41 applied, pushed (522946a) and imported 2026-12-23: Module 0 and Module 2 alone, 2 writes each, re-plans 0 ops
