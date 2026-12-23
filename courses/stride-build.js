@@ -61,7 +61,7 @@ function restore(saved, ex) {
     // Topped up from the lesson's starting sheet: a sheet with nothing to
     // work on gets all of it, and a save from an earlier starting sheet its
     // new headings (S.topUp). The learner's numbers and formulas stay.
-    if (ex) S.topUp(cells, ex.cells, { labels: saved.exSig !== S.signature(ex.cells), before: ex.before }).forEach(function (x) {
+    if (ex) S.topUp(cells, ex.cells, { newer: saved.exSig !== S.signature(ex.cells), before: ex.before }).forEach(function (x) {
       while (cells.length <= x.r) cells.push([]);
       var row = cells[x.r];
       while (row.length <= x.c) row.push('');

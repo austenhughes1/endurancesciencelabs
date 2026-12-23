@@ -889,16 +889,27 @@ function used(cells) {
 // starting sheet has. A tab with no numbers in the columns where the
 // starting sheet has its numbers (rows after the first) has nothing to work
 // on yet, so every starting cell goes in where the tab's cell is empty or
-// only text. Otherwise, with opts.labels, the starting sheet's headings and
-// labels (its text cells) go in where the tab's cell is empty, or still
-// holds a text the starting sheet had there before (opts.before, by
-// address, like { C1: ['Old heading'] }). A learner's numbers and formulas
-// are never written over.
+// only text. Otherwise, with opts.newer (the starting sheet has changed
+// since the tab was last topped up), its headings and labels (its text
+// cells) go in where the tab's cell is empty, or still holds a text the
+// starting sheet had there before (opts.before, by address, like
+// { C1: ['Old heading'] }); and while the tab's numbers in those places are
+// still the starting sheet's own, its formulas go into the tab's empty
+// cells. A learner's numbers and formulas are never written over, and a
+// curve of their own over the sample gets no formulas made for the sample.
 function topUp(cells, exCells, opts) {
   opts = opts || {};
   cells = cells || []; exCells = exCells || [];
-  var before = opts.before || {}, dataCols = {}, list = [];
-  exCells.forEach(function (row, r) { if (r) (row || []).forEach(function (v, c) { if (classify(v).kind === 'number') dataCols[c] = true; }); });
+  var before = opts.before || {}, dataCols = {}, list = [], sample = true;
+  exCells.forEach(function (row, r) {
+    if (r) (row || []).forEach(function (v, c) {
+      var want = classify(v);
+      if (want.kind !== 'number') return;
+      dataCols[c] = true;
+      var have = classify(get(cells, r, c));
+      if (have.kind !== 'number' || have.value !== want.value) sample = false;
+    });
+  });
   var hasData = cells.some(function (row, r) { return r > 0 && (row || []).some(function (v, c) { return dataCols[c] && classify(v).kind === 'number'; }); });
   exCells.forEach(function (row, r) {
     (row || []).forEach(function (v, c) {
@@ -906,7 +917,8 @@ function topUp(cells, exCells, opts) {
       if (want.kind === 'blank' || get(cells, r, c) === raw) return;
       var was = (before[addr(r, c)] || []).indexOf(get(cells, r, c)) >= 0;
       if (!hasData ? have.kind === 'blank' || have.kind === 'text'
-          : opts.labels && want.kind === 'text' && (have.kind === 'blank' || (have.kind === 'text' && was))) list.push({ r: r, c: c, raw: raw });
+          : opts.newer && ((want.kind === 'text' && (have.kind === 'blank' || (have.kind === 'text' && was))) ||
+            (want.kind === 'formula' && have.kind === 'blank' && sample))) list.push({ r: r, c: c, raw: raw });
     });
   });
   return list;

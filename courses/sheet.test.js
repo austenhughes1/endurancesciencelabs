@@ -283,12 +283,21 @@ eq('top up: a tab with no numbers gets the whole starting sheet, its text headin
 ok('top up: the learner’s formula is kept', after(old, up)[1][3] === '=SUM(B2:B4)');
 // A sheet with the learner's own curve in it.
 var mine = [['t', 'Force (N)', '', '', ''], ['0', '0'], ['5', '30']];
-eq('top up: a tab with numbers gets nothing without labels', S.topUp(mine, start, {}), []);
-eq('top up: with labels, headings and labels go into empty cells only; numbers never', after(mine, S.topUp(mine, start, { labels: true })), [['t', 'Force (N)', '', 'Result', 'What it is'], ['0', '0', '', '', 'Total'], ['5', '30']]);
-eq('top up: an earlier starting heading is replaced, a learner’s own isn’t', after([['Old time', 'My force'], ['1', '2']], S.topUp([['Old time', 'My force'], ['1', '2']], start, { labels: true, before: { A1: ['Old time'], B1: ['Force'] } }))[0].slice(0, 2), ['Time (ms)', 'My force']);
-eq('top up: a tab that already matches needs nothing', S.topUp(start, start, { labels: true }), []);
-eq('top up: nothing to start from, nothing to do', [S.topUp([['a']], [], { labels: true }), S.topUp(null, null)], [[], []]);
-ok('top up: a number over text in a tab with numbers is never written', S.topUp([['x', 'y'], ['3', 'note']], [['x', 'y'], ['3', '4']], { labels: true }).length === 0);
+eq('top up: a tab with numbers gets nothing unless the starting sheet is newer', S.topUp(mine, start, {}), []);
+eq('top up: a newer one, headings and labels go into empty cells only; numbers never', after(mine, S.topUp(mine, start, { newer: true })), [['t', 'Force (N)', '', 'Result', 'What it is'], ['0', '0', '', '', 'Total'], ['5', '30']]);
+eq('top up: an earlier starting heading is replaced, a learner’s own isn’t', after([['Old time', 'My force'], ['1', '2']], S.topUp([['Old time', 'My force'], ['1', '2']], start, { newer: true, before: { A1: ['Old time'], B1: ['Force'] } }))[0].slice(0, 2), ['Time (ms)', 'My force']);
+eq('top up: a tab that already matches needs nothing', S.topUp(start, start, { newer: true }), []);
+eq('top up: nothing to start from, nothing to do', [S.topUp([['a']], [], { newer: true }), S.topUp(null, null)], [[], []]);
+ok('top up: a number over text in a tab with numbers is never written', S.topUp([['x', 'y'], ['3', 'note']], [['x', 'y'], ['3', '4']], { newer: true }).length === 0);
+// A starting sheet with its formulas in it (made-up values).
+var full = [['Time (ms)', 'Force (N)', 'Twice (N)'], ['0', '10', '=B2*2'], ['5', '20', '=B3*2']];
+var kept = [['Time (ms)', 'Force (N)', 'Twice (N)'], ['0', '10', '=B2+B2'], ['5', '20', '']];
+eq('top up: a newer one fills a save’s empty cells with its formulas while the sample’s there', S.topUp(kept, full, { newer: true }), [{ r: 2, c: 2, raw: '=B3*2' }]);
+eq('top up: a learner’s own formula stays', after(kept, S.topUp(kept, full, { newer: true }))[1][2], '=B2+B2');
+eq('top up: the same starting sheet as last time fills no formulas, so a cleared cell stays cleared', S.topUp(kept, full, {}), []);
+eq('top up: a curve of the learner’s own over the sample gets no formulas', S.topUp([['Time (ms)', 'Force (N)', 'Twice (N)'], ['0', '12', ''], ['5', '20', '']], full, { newer: true }), []);
+ok('top up: a sample number typed another way still counts as the sample', S.topUp([['Time (ms)', 'Force (N)', 'Twice (N)'], ['0.0', '10.00', ''], ['5', '20', '=B3*2']], full, { newer: true }).length === 1);
+ok('top up: a save with no numbers gets the formulas with everything else', after([['Time']], S.topUp([['Time']], full, {}))[2][2] === '=B3*2');
 ok('signature: the same sheet, the same signature; another, another', S.signature(start) === S.signature(JSON.parse(JSON.stringify(start))) && S.signature(start) !== S.signature(old));
 ok('signature: short text', /^[0-9a-z]+\.[0-9a-z]+$/.test(S.signature(start)));
 

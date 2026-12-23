@@ -141,13 +141,14 @@ function restoreSheet(saved, ex) {
     }), active: sv.active === 1 ? 1 : 0, graphs: graphs, cols: null };
     // Topped up from the lesson's starting sheet: a tab with nothing to work
     // on gets all of it, and a save from an earlier starting sheet its new
-    // headings and labels (S.topUp). The learner's numbers and formulas stay.
+    // headings and labels, and its formulas in empty cells while the sample
+    // is still there (S.topUp). The learner's numbers and formulas stay.
     if (ex) {
-      var labels = saved.exSig !== exSig(ex);
+      var newer = saved.exSig !== exSig(ex);
       res.tabs.forEach(function (t) {
         var exCells = ex.tabs[t.name];
         if (!exCells) return;
-        var list = S.topUp(t.cells, exCells, { labels: labels, before: ex.before[t.name] });
+        var list = S.topUp(t.cells, exCells, { newer: newer, before: ex.before[t.name] });
         list.forEach(function (x) { while (t.cells.length <= x.r) t.cells.push([]); var row = t.cells[x.r]; while (row.length <= x.c) row.push(''); row[x.c] = x.raw; });
         if (t.name === TABS[0] && list.some(function (x) { return S.classify(x.raw).kind === 'number'; })) res.filled = true;
         if (list.length && !graphs[t.name] && ex.graphs[t.name]) graphs[t.name] = JSON.parse(JSON.stringify(ex.graphs[t.name]));
