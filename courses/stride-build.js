@@ -5,12 +5,12 @@
 // build lesson. The stride calculator as before, and under it a sheet
 // (courses/sheet.js) that starts with the lesson's check cases and real
 // treadmill recordings (ctx.data, the lesson's widgetData, with a credit), so
-// nothing outside the page is needed. It isn't a test: the lesson's How to
-// use this gives every formula and why, and the five are repeated beside
-// the sheet. The learner types them in row 2, fills them down, and can have
-// them checked (a help for typos): every row against the stride
-// model, and for a wrong column, the slip it looks like. Then they can open
-// the page's own numbers.
+// nothing outside the page is needed. It isn't a test: the starting sheet
+// has the five formulas in every row already, the lesson's How to use this
+// says what each one does and why, and they're listed beside the sheet. A
+// learner who changes one, or adds a row of their own, can have the sheet
+// checked: every row against the stride model, and for a wrong column, the
+// slip it looks like. They can open the page's own numbers at any time.
 //
 // Nothing here reads runs. The sheet is saved with the learner's course
 // progress (courseState.builds["module-00/l07"]): its cells as one JSON
@@ -74,18 +74,23 @@ function restore(saved, ex) {
 }
 
 // The five formulas, as How to use this gives them, in the starting sheet's
-// columns (E to I), and how to copy them down.
-function steps() {
+// columns (E to I): what's in row 2 of a starting sheet, or, with none,
+// what to type there; and how to copy them down.
+function steps(filled) {
   var cols = B.columns([]).cols, f = B.formulas(cols, 1);
-  return '<div class="crs-sb-steps"><p class="crs-sb-steps-h">In row 2, type:</p>' +
+  return '<div class="crs-sb-steps"><p class="crs-sb-steps-h">' + (filled ? 'What’s in each column, in row 2:' : 'In row 2, type:') + '</p>' +
     '<table class="esl-table crs-sb-table crs-sb-ftable"><tbody>' + B.OUTPUTS.map(function (o) {
       return '<tr><th scope="row">' + B.colName(cols[o.key]) + '2 · ' + esc(cap(colWords(o))) + '</th><td><span class="esl-code">' + esc(f[o.key]) + '</span></td></tr>';
     }).join('') + '</tbody></table>' +
-    '<p class="esl-small crs-sb-hint">Then select E2 to I2 and press <strong>Fill down</strong> under the sheet: it copies all five down to the last row with numbers in it. On a phone, tap E2 and press Fill down, then do the same for F2, G2, H2 and I2.</p></div>';
+    (filled
+      ? '<p class="esl-small crs-sb-hint">Every row below has the same five, each using its own row’s numbers, so row 4’s step time is =60/C4. To add a recording of your own, type it in row 7, then select E6 to I6 and press <strong>Fill down</strong> under the sheet. On a phone, tap E6 and press Fill down, then do the same for F6, G6, H6 and I6.</p></div>'
+      : '<p class="esl-small crs-sb-hint">Then select E2 to I2 and press <strong>Fill down</strong> under the sheet: it copies all five down to the last row with numbers in it. On a phone, tap E2 and press Fill down, then do the same for F2, G2, H2 and I2.</p></div>');
 }
 
 function mount(host, ctx) {
   var ex = B.example(ctx.data), init = restore(ctx.saved, ex);
+  // Whether the starting sheet comes with its formulas (row 2, column E).
+  var full = !!(ex && ex.cells[1] && S.classify(ex.cells[1][4]).kind === 'formula');
   var st = { checked: !!(ctx.saved && ctx.saved.checked), shown: !!(ctx.saved && ctx.saved.shown) };
   var id = 'crs-sb-' + (++seq), sh = null, live = false, tooBig = false;
 
@@ -93,20 +98,21 @@ function mount(host, ctx) {
     '<div data-part="calc"></div>' +
     '<section class="crs-widget crs-sb" aria-labelledby="' + id + '-t">' +
       '<h2 class="crs-widget-title" id="' + id + '-t">Build it yourself</h2>' +
-      '<p class="crs-widget-sub">' + (ex
-        ? 'The sheet already has the numbers: the lesson’s two cases in rows 2 and 3, and three real treadmill recordings in rows 4 to 6. Columns E to I are where you build the calculation.'
-        : 'Put a recording on each row: mass, cadence, and contact time in seconds, in columns B to D. Columns E to I are where you build the calculation.') +
-        ' How to use this, in the lesson above, takes you through it a column at a time and says why each formula is what it is. The formulas are here too, so they’re next to the sheet.</p>' +
+      '<p class="crs-widget-sub">' + (full
+        ? 'The sheet already has everything in it: the lesson’s two cases in rows 2 and 3, three real treadmill recordings in rows 4 to 6, and the calculation, worked out, in columns E to I. How to use this, in the lesson above, goes through it a column at a time and says why each formula is what it is. Click any cell to see its formula in the bar above the grid.'
+        : ex ? 'The sheet already has the numbers: the lesson’s two cases in rows 2 and 3, and three real treadmill recordings in rows 4 to 6. Columns E to I are where you build the calculation. How to use this, in the lesson above, takes you through it a column at a time and says why each formula is what it is.'
+        : 'Put a recording on each row: mass, cadence, and contact time in seconds, in columns B to D. Columns E to I are where you build the calculation. How to use this, in the lesson above, takes you through it a column at a time and says why each formula is what it is.') +
+        ' The formulas are here too, so they’re next to the sheet.</p>' +
       (ex && ex.credit ? '<p class="esl-small crs-sb-credit">' + esc(ex.credit.text) + ex.credit.links.map(function (l) {
         return ' <a class="esl-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
       }).join(' ·') + '</p>' : '') +
-      (ex ? '<div class="crs-actions crs-sb-exrow"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="example">Put the starting values back</button>' +
+      (ex ? '<div class="crs-actions crs-sb-exrow"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="example">Put the starting sheet back</button>' +
         '<span class="esl-small" data-part="exnote" role="status"></span></div>' : '') +
-      steps() +
+      steps(full) +
       '<div data-part="sheet"></div>' +
       '<div class="crs-actions crs-sb-checkrow"><button type="button" class="esl-btn" data-act="check">Check my sheet</button>' +
         '<span class="esl-small" data-part="checkmsg" role="status"></span></div>' +
-      '<p class="esl-small crs-sb-hint">If your numbers don’t match the lesson’s table, this finds the column that’s off and says what most likely went wrong.</p>' +
+      '<p class="esl-small crs-sb-hint">' + (full ? 'If you change a formula or add a row of your own, this goes through every row and, for a column that’s off, says what most likely went wrong.' : 'If your numbers don’t match the lesson’s table, this finds the column that’s off and says what most likely went wrong.') + '</p>' +
       '<div data-part="results" aria-live="polite"></div>' +
       '<div class="crs-sb-sec">' +
         '<button type="button" class="esl-btn esl-btn--outline" data-act="show" aria-expanded="false" aria-controls="' + id + '-rev">Show the page’s numbers</button>' +
@@ -243,7 +249,7 @@ function mount(host, ctx) {
       var list = [];
       ex.cells.forEach(function (row, r) { row.forEach(function (v, c) { if (v !== '') list.push({ r: r, c: c, raw: v }); }); });
       var n = sh.putCells(0, list);
-      part('exnote').textContent = n ? (n === 1 ? 'Put back 1 cell. Undo takes it back.' : 'Put back ' + n + ' cells. Undo takes them back.') : 'The starting values are all there.';
+      part('exnote').textContent = n ? (n === 1 ? 'Put back 1 cell. Undo takes it back.' : 'Put back ' + n + ' cells. Undo takes them back.') : 'The starting sheet is all there.';
     }
   });
 

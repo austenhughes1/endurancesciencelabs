@@ -69,13 +69,14 @@ function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one +
 // The example's guide for one tab: the cells to type in, in order, as the
 // lesson's How to use this gives them. Empty when the example has none.
 // The example's formulas, cell by cell: a map of what's in the sheet.
-function guideBox(ex, tab, hint) {
+// Open, as what to type, when the example has no formulas yet.
+function guideBox(ex, tab, full, hint) {
   var rows = ex && ex.guide && ex.guide[tab];
   if (!rows || !rows.length) return '';
-  return '<details class="crs-fc-guide"><summary class="crs-fc-guide-h">What’s in each cell of the ' + esc(tab) + ' tab</summary>' +
+  return '<details class="crs-fc-guide"' + (full ? '' : ' open') + '><summary class="crs-fc-guide-h">' + (full ? 'What’s in each cell of the ' + esc(tab) + ' tab' : 'The formulas, cell by cell') + '</summary>' +
     '<table class="esl-table crs-fc-gtable"><tbody>' + rows.map(function (g) {
       return '<tr><th scope="row"><span class="crs-fc-gcell">' + esc(g.cell) + '</span> ' + esc(g.what) + '</th>' +
-        '<td><span class="esl-code">' + esc(g.type) + '</span>' + (g.fill ? ' <span class="crs-fc-gfill">and in every row below</span>' : '') + '</td></tr>';
+        '<td><span class="esl-code">' + esc(g.type) + '</span>' + (g.fill ? ' <span class="crs-fc-gfill">' + (full ? 'and in every row below' : 'then Fill down') + '</span>' : '') + '</td></tr>';
     }).join('') + '</tbody></table>' +
     '<p class="esl-small crs-fc-hint">' + hint + '</p></details>';
 }
@@ -507,6 +508,8 @@ function mount(host, ctx) {
   // A card with no rows always gets the study's rows back.
   if (ex) { useFits(st, ex); st.exSig = exSig(ex); }
   var M = null, sh = null, live = false, sig = '', tooBig = false;
+  // Whether the example comes with its formulas (D2 on the Curve tab).
+  var full = !!(ex && ex.tabs[TABS[0]] && ex.tabs[TABS[0]][1] && S.classify(ex.tabs[TABS[0]][1][3]).kind === 'formula');
 
   function seg(name, items, on) {
     return '<div class="esl-seg" role="group" aria-labelledby="' + id + '-' + name + '-l" data-seg="' + name + '">' + items.map(function (x) {
@@ -558,21 +561,24 @@ function mount(host, ctx) {
   host.innerHTML =
     '<section class="crs-widget crs-fc" aria-labelledby="' + id + '-t">' +
       '<h2 class="crs-widget-title" id="' + id + '-t">Work it out here</h2>' +
-      '<p class="crs-widget-sub">' + (ex
+      '<p class="crs-widget-sub">' + (full
         ? 'The sheet already has the real step, both studies’ tables and every formula, all worked out. How to use this, in the lesson above, goes through each formula and says why it’s what it is. Under the sheet, each answer box says what it’s asking for and which cell has it.'
+        : ex ? 'The sheet already has the real step and both studies’ tables, so you can start on the sums straight away. How to use this, in the lesson above, takes you through every formula and says why it’s what it is.'
         : 'Paste your points into the sheet and do the sums there. How to use this, in the lesson above, takes you through every formula and says why it’s what it is.') +
         ' The tool can check your answers and show you its own numbers at any time.</p>' +
 
       '<h3 class="crs-fc-h">The sheet</h3>' +
-      '<p class="esl-small crs-fc-hint">' + (ex
+      '<p class="esl-small crs-fc-hint">' + (full
         ? 'There’s a tab for each part. Curve has one real step in columns A to C and the formulas that work it out from column D on, and the settings under Part 1 match it. Step rate has both studies’ tables and their formulas. Click any cell to see its formula in the bar above the grid. Change one and everything that uses it follows. The graph under the sheet draws any column against another.'
+        : ex ? 'There’s a tab for each part. Curve starts with one real step in columns A to C, and the settings under Part 1 match it. Step rate has both studies’ tables. Where the lesson has you type, the cells to fill have headings or labels already. The graph under the sheet draws any column against another.'
         : 'There’s a tab for each part. On Curve, put time, vertical force and forward-and-back force in columns A, B and C, under the headings in row 1, and start your own columns at D. If your points are somewhere else, say where under Part 1. The graph under the sheet draws any column against another.') + '</p>' +
       (ex && ex.credit ? '<p class="esl-small crs-fc-credit">' + esc(ex.credit.text) + ex.credit.links.map(function (l) {
         return ' <a class="esl-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
       }).join(' ·') + '</p>' : '') +
       (ex ? '<div class="crs-actions crs-fc-exrow"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="example">Put the example step back</button>' +
         '<span class="esl-small" data-part="exnote" role="status"></span></div>' : '') +
-      guideBox(ex, 'Curve', 'Each one is already in its cell. Where it says <strong>and in every row below</strong>, the same formula goes down the column to the step’s last row, with its row numbers moved, so each row uses its own numbers.') +
+      guideBox(ex, 'Curve', full, full ? 'Each one is already in its cell. Where it says <strong>and in every row below</strong>, the same formula goes down the column to the step’s last row, with its row numbers moved, so each row uses its own numbers.'
+        : 'Type each one in its cell on the Curve tab and press Enter. Where it says <strong>then Fill down</strong>, click that cell and press <strong>Fill down</strong> under the sheet: it copies the formula down to the step’s last row and moves the row numbers as it goes.') +
       '<div data-part="sheet"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 1: your curve</h3>' +
@@ -611,7 +617,7 @@ function mount(host, ctx) {
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 2: what would 10% less braking take?</h3>' +
       '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. ' + (ex && Object.keys(ex.answers).length ? 'The sheet’s Step rate tab works both out, and each answer box says which cell has its number.' : 'Work them out on the sheet’s Step rate tab, then point each answer at its cell there, like =C6.') + '</p>' +
-      guideBox(ex, 'Step rate', 'Each one is already in its cell.') +
+      guideBox(ex, 'Step rate', full, full ? 'Each one is already in its cell.' : 'Type each one in its cell on the Step rate tab and press Enter.') +
       FITS.map(fitCard).join('') +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 3: your write-up</h3>' +
