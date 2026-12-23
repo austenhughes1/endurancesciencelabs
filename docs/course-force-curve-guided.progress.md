@@ -22,3 +22,14 @@ with explanations about why"). Branch feat/force-curve-guided, off main at 58763
       as drafted; main fast-forwarded to c5097ea and pushed, Pages built, four changed files checked
       live byte for byte; Module 2 imported on its own (2 writes; a second plan 0 ops, the whole
       course 0 ops). Left: the owner tries it on the live lesson.
+
+## Headings with units, saves topped up (owner, 2026-12-23: "Have the headers all filled in on the spreadsheet, with the header names and units. And ensure the sample data is always prefilled for a new user")
+
+- [x] (g) sheet: each column as wide as its row-1 heading (up to 260 px); `S.topUp` and `S.signature`
+      (suite 172); both tools top up a save on load and save `exSig`; Part 2's empty cards refilled;
+      `before` in both examples (force-curve 136, stride-build 86)
+- [x] (h) harness: no save, a save from before the sample (12-18 shape), a save with data, old
+      headings and the learner's formulas; both lessons, 1280 dark and 390 light; the guided walk
+      again (7 of 7, 4 of 4)
+- [x] (i) content drafted, not applied: edit 41, courses-content/sheet-headings-2026-12-23/
+- [ ] (j) on the owner's OK: apply edit 41, push, import Modules 0 and 2

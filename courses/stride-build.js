@@ -27,7 +27,8 @@
 var B = window.CourseStrideBuild;
 var MINUS = '−';
 var SHEET_MAX = 700000;   // characters of saved cells; the progress document holds 1 MiB
-var HEAD = ['Recording', 'Mass (kg)', 'Cadence', 'Contact (s)', 'Step (s)', 'Flight (s)', 'Duty factor', 'Peak (BW)', 'Peak (N)'];
+var HEAD = ['Recording', 'Mass (kg)', 'Cadence (steps/min)', 'Contact time (s)', 'Step time (s)', 'Flight time (s)', 'Duty factor (fraction)', 'Peak force (body weights)', 'Peak force (N)'];
+var S = window.CourseSheet;
 var DP = { step: 3, flight: 3, duty: 3, peakBW: 2, peakN: 0 };
 var seq = 0;
 
@@ -56,7 +57,17 @@ function restore(saved, ex) {
     var cells = [];
     try { cells = JSON.parse(typeof sv.tabs[0].cells === 'string' ? sv.tabs[0].cells : '[]'); } catch (e) { cells = []; }
     var g = Array.isArray(sv.graphs) ? sv.graphs[0] : null;
-    return { cells: Array.isArray(cells) ? cells : [], graph: g && typeof g === 'object' ? g : null };
+    cells = Array.isArray(cells) ? cells : [];
+    // Topped up from the lesson's starting sheet: a sheet with nothing to
+    // work on gets all of it, and a save from an earlier starting sheet its
+    // new headings (S.topUp). The learner's numbers and formulas stay.
+    if (ex) S.topUp(cells, ex.cells, { labels: saved.exSig !== S.signature(ex.cells), before: ex.before }).forEach(function (x) {
+      while (cells.length <= x.r) cells.push([]);
+      var row = cells[x.r];
+      while (row.length <= x.c) row.push('');
+      row[x.c] = x.raw;
+    });
+    return { cells: cells, graph: g && typeof g === 'object' ? g : (ex ? ex.graph : null) };
   }
   if (ex) return { cells: JSON.parse(JSON.stringify(ex.cells)), graph: ex.graph };
   return { cells: [HEAD.slice()], graph: null };
@@ -111,6 +122,7 @@ function mount(host, ctx) {
   // What's saved: the sheet's cells as one string, its graph, and the two flags.
   function snapshot() {
     var out = { checked: st.checked, shown: st.shown };
+    if (ex) out.exSig = S.signature(ex.cells);
     if (!sh) return out;
     var ss = sh.state(), cells = JSON.stringify(ss.tabs[0].cells);
     tooBig = cells.length > SHEET_MAX;
@@ -187,8 +199,8 @@ function mount(host, ctx) {
     html += '<h3 class="crs-sb-h">The page’s numbers</h3>' +
       '<div class="esl-table-wrap crs-sb-tw"><table class="esl-table crs-sb-table"><thead><tr><th scope="col">Row</th><th scope="col">Recording</th>' +
       '<th scope="col" class="num">Step (s)</th><th scope="col" class="num">Flight (s)</th><th scope="col" class="num">Duty factor</th>' +
-      '<th scope="col" class="num">Peak (BW)</th><th scope="col" class="num">Peak (N)</th>' +
-      (plate ? '<th scope="col" class="num">Measured (BW)</th><th scope="col" class="num">Half-sine reads</th>' : '') + '</tr></thead><tbody>' +
+      '<th scope="col" class="num">Peak force (BW)</th><th scope="col" class="num">Peak force (N)</th>' +
+      (plate ? '<th scope="col" class="num">Measured peak (BW)</th><th scope="col" class="num">Half-sine reads</th>' : '') + '</tr></thead><tbody>' +
       rows.map(function (r) {
         var m = r.model, d = B.reads(m.peakBW, r.plate);
         return '<tr><td class="num">' + (r.r + 1) + '</td><th scope="row">' + esc(r.label || '—') + '</th>' +

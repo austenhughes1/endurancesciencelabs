@@ -249,6 +249,8 @@ course-grade runs 157, course-validate 151, course-import 81.
 course-validate 160, course-import 86.
 2026-12-20, Module 0 lesson 7's sheet: courses/stride-build (after sheet) runs 83.
 2026-12-23, lesson 10 guided (its formulas beside the sheet): courses/force-curve runs 134.
+2026-12-23, headings with units, saves topped up from the starting sheet: courses/sheet runs 172,
+courses/force-curve 136, courses/stride-build 86.
 
 ## Conventions
 

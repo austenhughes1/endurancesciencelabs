@@ -476,7 +476,24 @@ the stride build do. `sh.putCells(tab, [{ r, c, raw }])` puts cells in as one
 change Undo takes back, leaving the rest.
 
 - **Size.** Columns A to Z, rows 1 to 1,000, 2,000 characters in a cell, per
-  tab. Each tab is its own grid; the tool's are Curve and Step rate.
+  tab. Each tab is its own grid; the tool's are Curve and Step rate. A column
+  is as wide as its heading in row 1 needs, up to 260 px (one style rule per
+  wide column, measured in the grid's font), so a heading and its unit can be
+  read; the rest are the widget's cell width (`--sh-cell`).
+- **A save and the starting sheet** (owner, 23 Dec 2026: "Have the headers all
+  filled in on the spreadsheet, with the header names and units. And ensure the
+  sample data is always prefilled for a new user"). `S.topUp(cells, exCells,
+  { labels, before })` gives a saved tab what the lesson's starting sheet has:
+  a tab with no numbers in the columns where the starting sheet has its numbers
+  gets all of it, in cells that are empty or only text; otherwise, with
+  `labels`, its headings and labels go into empty cells, or over a text the
+  starting sheet had there before (`before`, by address, from the example's
+  `before`). A learner's numbers and formulas are never written over. The
+  widgets run it on every load and save `exSig` (`S.signature` of the starting
+  sheet), so headings and labels are topped up once per starting sheet: one the
+  learner deletes stays deleted. The force curve check also puts the example's
+  settings back when the Curve tab was filled, and Part 2's cards get the
+  studies' rows whenever they have none.
 - **Formulas** read like Excel's: `+ - * / ^ %`, `&` for text, comparisons,
   A1 references with `$`, ranges (`B2:B48`, `B:B`) and another tab's cells
   (`'Step rate'!B2`). Precedence is Excel's (a minus sign binds tightest, so

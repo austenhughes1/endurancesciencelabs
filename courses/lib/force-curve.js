@@ -303,7 +303,7 @@ var EX_COLS = 26, EX_ROWS = 1000, EX_CELL = 2000;
 function str(v) { return typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : null; }
 function example(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-  var out = { tabs: {}, settings: {}, cols: null, fits: {}, graphs: {}, credit: null, guide: {} }, any = false;
+  var out = { tabs: {}, settings: {}, cols: null, fits: {}, graphs: {}, credit: null, guide: {}, before: {} }, any = false;
   var tabs = data.tabs && typeof data.tabs === 'object' ? data.tabs : {};
   Object.keys(tabs).forEach(function (name) {
     var t = tabs[name];
@@ -359,10 +359,24 @@ function example(data) {
     }).map(function (g) { return { cell: g.cell, what: g.what.trim().slice(0, 160), type: g.type.trim().slice(0, 300), fill: g.fill === true }; });
     if (rows.length) out.guide[name] = rows;
   });
+  var bf = data.before && typeof data.before === 'object' && !Array.isArray(data.before) ? data.before : {};
+  Object.keys(bf).forEach(function (name) { var b = beforeOf(bf[name]); if (Object.keys(b).length) out.before[name] = b; });
   if (Object.keys(out.settings).length) any = true;
   return any ? out : null;
 }
 var GUIDE_MAX = 60;
+// Earlier starting texts by address ({ C1: ['Old heading'] }), so a save
+// can have them replaced by the new ones.
+function beforeOf(b) {
+  var out = {};
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return out;
+  Object.keys(b).forEach(function (a) {
+    if (!/^[A-Z][1-9][0-9]{0,2}$/.test(a) || !Array.isArray(b[a])) return;
+    var l = b[a].filter(function (x) { return typeof x === 'string' && x.trim(); }).slice(0, 10).map(function (x) { return x.slice(0, 200); });
+    if (l.length) out[a] = l;
+  });
+  return out;
+}
 
 // How many columns from A the example's curve takes up: through the last
 // of its time and force columns, or all of its first tab when it names none.

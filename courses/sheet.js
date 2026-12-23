@@ -26,7 +26,7 @@
 'use strict';
 
 var S = window.CourseSheet;
-var COLS = S.MAX_COLS, MIN_ROWS = 40, MORE = 20;
+var COLS = S.MAX_COLS, MIN_ROWS = 40, MORE = 20, WIDE_MAX = 260;
 var MINUS = '−';
 var seq = 0;
 
@@ -180,7 +180,28 @@ function mount(host, opts) {
     grid.setAttribute('aria-rowcount', nRows + 1);
     paint();
   }
+  // Each column as wide as its heading in row 1 needs, up to WIDE_MAX, so a
+  // heading and its unit can be read: one style rule for each wide column.
+  var colStyle = document.createElement('style'), colSig = null, measure = null;
+  root.appendChild(colStyle);
+  function sizeCols() {
+    var head = (result && result.values[act] && result.values[act][0]) || [], texts = [];
+    for (var c = 0; c < COLS; c++) texts.push(typeof head[c] === 'string' ? head[c] : '');
+    var sig = act + '\u0002' + texts.join('\u0001');
+    if (sig === colSig) return;
+    colSig = sig;
+    var base = parseFloat(getComputedStyle(root).getPropertyValue('--sh-cell')) || 88, css = '';
+    if (!measure) { try { measure = document.createElement('canvas').getContext('2d'); } catch (e) { measure = null; } }
+    if (measure) measure.font = '400 12px ' + getComputedStyle(grid).fontFamily;
+    texts.forEach(function (t, c) {
+      if (!t) return;
+      var w = Math.min(WIDE_MAX, Math.ceil(measure ? measure.measureText(t).width : t.length * 7.3) + 16);
+      if (w > base) css += '#' + grid.id + ' td:nth-child(' + (c + 2) + '){width:' + w + 'px;min-width:' + w + 'px;max-width:' + w + 'px}';
+    });
+    colStyle.textContent = css;
+  }
   function paint() {
+    sizeCols();
     var vals = (result && result.values[act]) || [], tb = grid.tBodies[0];
     for (var r = 0; r < nRows; r++) {
       var row = vals[r], tr = tb.rows[r], prev = shown[r] || (shown[r] = []);

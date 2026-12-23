@@ -203,5 +203,13 @@ eq('example: a graph with a bad x is dropped', B.example({ tabs: { Stride: 'a' }
 eq('example: cells trimmed and capped', B.example({ tabs: { Stride: ' a \t' + new Array(3000).join('x') } }).cells[0].map(function (c) { return c.length; }), [1, 2000]);
 eq('example: 26 columns at most', B.example({ tabs: { Stride: 'a' + new Array(40).join('\tb') } }).cells[0].length, 26);
 
+// ── earlier starting headings, and the fuller headings found (made-up values) ──
+var bs = B.example({ tabs: { Stride: 'Recording\tMass (kg)' }, before: { Stride: { C1: ['Cadence'], Z9: ['x', 3], A0: ['no'] } } });
+eq('before: the Stride tab’s earlier texts, by real address', bs.before, { C1: ['Cadence'], Z9: ['x'] });
+eq('before: none given is none', B.example({ tabs: { Stride: 'a' } }).before, {});
+eq('columns: the headings with their units are found where they are',
+  B.columns(['Recording', 'Mass (kg)', 'Cadence (steps/min)', 'Contact time (s)', 'Step time (s)', 'Flight time (s)', 'Duty factor (fraction)', 'Peak force (body weights)', 'Peak force (N)', 'Measured peak (body weights)']).cols,
+  { label: 0, mass: 1, cadence: 2, contact: 3, step: 4, flight: 5, duty: 6, plate: 9, peakBW: 7, peakN: 8 });
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'stride-build: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);

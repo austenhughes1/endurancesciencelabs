@@ -127,16 +127,33 @@ function colOk(v, blank) { return typeof v === 'string' && (/^[A-Z]$/.test(v) ||
 // The sheet as saved, or, from a save before there was one, the two boxes'
 // points put in the Curve tab: three columns as pasted, or each curve with its
 // own time column (A and B, D and E).
+// Which starting sheet a save was last topped up from.
+function exSig(ex) { return S.signature(ex.tabs); }
 function restoreSheet(saved, ex) {
   var sv = saved && saved.sheet;
   if (sv && Array.isArray(sv.tabs)) {
     var graphs = {};
     (Array.isArray(sv.graphs) ? sv.graphs : []).forEach(function (g, k) { if (g && TABS[k]) graphs[TABS[k]] = g; });
-    return { tabs: TABS.map(function (name, k) {
+    var res = { tabs: TABS.map(function (name, k) {
       var t = sv.tabs.filter(function (x) { return x && x.name === name; })[0] || sv.tabs[k], cells = [];
       try { cells = JSON.parse(t && typeof t.cells === 'string' ? t.cells : '[]'); } catch (e) { cells = []; }
       return { name: name, cells: Array.isArray(cells) ? cells : [] };
     }), active: sv.active === 1 ? 1 : 0, graphs: graphs, cols: null };
+    // Topped up from the lesson's starting sheet: a tab with nothing to work
+    // on gets all of it, and a save from an earlier starting sheet its new
+    // headings and labels (S.topUp). The learner's numbers and formulas stay.
+    if (ex) {
+      var labels = saved.exSig !== exSig(ex);
+      res.tabs.forEach(function (t) {
+        var exCells = ex.tabs[t.name];
+        if (!exCells) return;
+        var list = S.topUp(t.cells, exCells, { labels: labels, before: ex.before[t.name] });
+        list.forEach(function (x) { while (t.cells.length <= x.r) t.cells.push([]); var row = t.cells[x.r]; while (row.length <= x.c) row.push(''); row[x.c] = x.raw; });
+        if (t.name === TABS[0] && list.some(function (x) { return S.classify(x.raw).kind === 'number'; })) res.filled = true;
+        if (list.length && !graphs[t.name] && ex.graphs[t.name]) graphs[t.name] = JSON.parse(JSON.stringify(ex.graphs[t.name]));
+      });
+    }
+    return res;
   }
   var cells = [['Time', 'Vertical force', 'Forward-and-back force']], cols = null;
   var hasOld = saved && (String(saved.vert || '').trim() || String(saved.fore || '').trim()), exTabs = hasOld ? null : exampleTabs(ex);
@@ -460,7 +477,9 @@ function mount(host, ctx) {
   var id = 'crs-fc-' + (++seq), st = restore(ctx.saved), init = restoreSheet(ctx.saved, ex);
   if (init.cols) st.cols = init.cols;
   // Nothing saved, or a save with no points: the example, with its settings.
-  if (init.fromExample) { useSettings(st, ex); useFits(st, ex); }
+  if (init.fromExample || init.filled) useSettings(st, ex);
+  // A card with no rows always gets the study's rows back.
+  if (ex) { useFits(st, ex); st.exSig = exSig(ex); }
   var M = null, sh = null, live = false, sig = '', tooBig = false;
 
   function seg(name, items, on) {

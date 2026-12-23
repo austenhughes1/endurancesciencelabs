@@ -273,5 +273,24 @@ close('the sheet’s sink is the tool’s', lr.values[0][n + 1][1], vert.paths.s
 eq('no loops in it', lr.loops, 0);
 ok('the summary row isn’t read as a point', S.pairs(lr, 0, 0, 1).skipped.indexOf(n + 1) >= 0);
 
+// ── topping up a saved tab from the starting sheet (made-up values) ──
+var start = [['Time (ms)', 'Force (N)', '', 'Result', 'What it is'], ['0', '0', '', '', 'Total'], ['5', '40'], ['10', '0']];
+function after(cells, list) { var out = cells.map(function (r) { return r.slice(); }); list.forEach(function (x) { while (out.length <= x.r) out.push([]); while (out[x.r].length <= x.c) out[x.r].push(''); out[x.r][x.c] = x.raw; }); return out; }
+// A sheet saved before the starting sheet had numbers: only its old headings and a formula.
+var old = [['Time', 'Vertical force'], ['', '', '', '=SUM(B2:B4)']];
+var up = S.topUp(old, start, {});
+eq('top up: a tab with no numbers gets the whole starting sheet, its text headings replaced', after(old, up), [['Time (ms)', 'Force (N)', '', 'Result', 'What it is'], ['0', '0', '', '=SUM(B2:B4)', 'Total'], ['5', '40'], ['10', '0']]);
+ok('top up: the learner’s formula is kept', after(old, up)[1][3] === '=SUM(B2:B4)');
+// A sheet with the learner's own curve in it.
+var mine = [['t', 'Force (N)', '', '', ''], ['0', '0'], ['5', '30']];
+eq('top up: a tab with numbers gets nothing without labels', S.topUp(mine, start, {}), []);
+eq('top up: with labels, headings and labels go into empty cells only; numbers never', after(mine, S.topUp(mine, start, { labels: true })), [['t', 'Force (N)', '', 'Result', 'What it is'], ['0', '0', '', '', 'Total'], ['5', '30']]);
+eq('top up: an earlier starting heading is replaced, a learner’s own isn’t', after([['Old time', 'My force'], ['1', '2']], S.topUp([['Old time', 'My force'], ['1', '2']], start, { labels: true, before: { A1: ['Old time'], B1: ['Force'] } }))[0].slice(0, 2), ['Time (ms)', 'My force']);
+eq('top up: a tab that already matches needs nothing', S.topUp(start, start, { labels: true }), []);
+eq('top up: nothing to start from, nothing to do', [S.topUp([['a']], [], { labels: true }), S.topUp(null, null)], [[], []]);
+ok('top up: a number over text in a tab with numbers is never written', S.topUp([['x', 'y'], ['3', 'note']], [['x', 'y'], ['3', '4']], { labels: true }).length === 0);
+ok('signature: the same sheet, the same signature; another, another', S.signature(start) === S.signature(JSON.parse(JSON.stringify(start))) && S.signature(start) !== S.signature(old));
+ok('signature: short text', /^[0-9a-z]+\.[0-9a-z]+$/.test(S.signature(start)));
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'sheet: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);

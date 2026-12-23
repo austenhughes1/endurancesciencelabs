@@ -13,9 +13,10 @@
 //
 // The columns are found by their headings in row 1, and where a heading
 // isn't there, by where the starting sheet puts them:
-//   A Recording · B Mass (kg) · C Cadence (steps a minute) · D Contact (s)
-//   E Step (s) · F Flight (s) · G Duty factor · H Peak (BW) · I Peak (N)
-//   J Measured (BW), the treadmill's peak, if there is one
+//   A Recording · B Mass (kg) · C Cadence (steps/min) · D Contact time (s)
+//   E Step time (s) · F Flight time (s) · G Duty factor (fraction)
+//   H Peak force (body weights) · I Peak force (N)
+//   J Measured peak (body weights), the treadmill's, if there is one
 // ════════════════════════════════════════════════════════════════
 (function (root) {
 'use strict';
@@ -219,7 +220,7 @@ function example(data) {
   if (typeof t !== 'string' || !t.trim()) return null;
   var out = { cells: t.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').slice(0, EX_ROWS).map(function (line) {
     return line.split('\t').slice(0, EX_COLS).map(function (c) { return c.trim().slice(0, EX_CELL); });
-  }), graph: null, credit: null };
+  }), graph: null, credit: null, before: beforeOf(data.before && data.before[TAB]) };
   var g = data.graphs && typeof data.graphs === 'object' ? data.graphs[TAB] : null;
   if (g && typeof g === 'object' && g.x >= 0 && g.x < EX_COLS && Math.floor(g.x) === g.x) {
     out.graph = { x: g.x, ys: (Array.isArray(g.ys) ? g.ys : []).filter(function (c) { return c >= 0 && c < EX_COLS && Math.floor(c) === c; }).slice(0, 3),
@@ -231,6 +232,19 @@ function example(data) {
       return x && typeof x.label === 'string' && x.label.trim() && typeof x.url === 'string' && /^https?:\/\/[^\s]+$/.test(x.url);
     }).map(function (x) { return { label: x.label.trim(), url: x.url }; }) };
   }
+  return out;
+}
+
+// Earlier starting texts by address ({ C1: ['Old heading'] }), so a save
+// can have them replaced by the new ones.
+function beforeOf(b) {
+  var out = {};
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return out;
+  Object.keys(b).forEach(function (a) {
+    if (!/^[A-Z][1-9][0-9]{0,2}$/.test(a) || !Array.isArray(b[a])) return;
+    var l = b[a].filter(function (x) { return typeof x === 'string' && x.trim(); }).slice(0, 10).map(function (x) { return x.slice(0, 200); });
+    if (l.length) out[a] = l;
+  });
   return out;
 }
 

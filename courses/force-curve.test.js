@@ -261,5 +261,10 @@ eq('put back: headings and labels back, the learner’s own formulas kept', appl
 ok('put back: nothing to the right of the data is cleared', pb.every(function (x) { return x.c < 3 || x.raw !== ''; }));
 eq('put back: a sheet that already matches needs only the same cells again', applied(applied(mine, pb), F.putBack(applied(mine, pb), exCells, 3)), applied(mine, pb));
 
+// ── earlier starting headings (made-up values) ─────────────────────
+var bx = F.example({ tabs: { Curve: 'a' }, before: { Curve: { C1: ['Old', 5, ' '], c1: ['x'], D1: 'not a list', E0: ['x'], F2: ['One', 'Two'] }, Empty: {}, List: [] } });
+eq('before: per tab, real addresses with their texts only', bx.before, { Curve: { C1: ['Old'], F2: ['One', 'Two'] } });
+eq('before: none given is none', F.example({ tabs: { Curve: 'a' } }).before, {});
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'force-curve: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);

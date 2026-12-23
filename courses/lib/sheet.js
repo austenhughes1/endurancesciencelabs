@@ -884,6 +884,40 @@ function used(cells) {
   });
   return { rows: rows, cols: cols };
 }
+// ── a saved tab and the lesson's starting sheet ───────────────────
+// The changes ({ r, c, raw }) that give a saved tab what the lesson's
+// starting sheet has. A tab with no numbers in the columns where the
+// starting sheet has its numbers (rows after the first) has nothing to work
+// on yet, so every starting cell goes in where the tab's cell is empty or
+// only text. Otherwise, with opts.labels, the starting sheet's headings and
+// labels (its text cells) go in where the tab's cell is empty, or still
+// holds a text the starting sheet had there before (opts.before, by
+// address, like { C1: ['Old heading'] }). A learner's numbers and formulas
+// are never written over.
+function topUp(cells, exCells, opts) {
+  opts = opts || {};
+  cells = cells || []; exCells = exCells || [];
+  var before = opts.before || {}, dataCols = {}, list = [];
+  exCells.forEach(function (row, r) { if (r) (row || []).forEach(function (v, c) { if (classify(v).kind === 'number') dataCols[c] = true; }); });
+  var hasData = cells.some(function (row, r) { return r > 0 && (row || []).some(function (v, c) { return dataCols[c] && classify(v).kind === 'number'; }); });
+  exCells.forEach(function (row, r) {
+    (row || []).forEach(function (v, c) {
+      var want = classify(v), have = classify(get(cells, r, c)), raw = String(v);
+      if (want.kind === 'blank' || get(cells, r, c) === raw) return;
+      var was = (before[addr(r, c)] || []).indexOf(get(cells, r, c)) >= 0;
+      if (!hasData ? have.kind === 'blank' || have.kind === 'text'
+          : opts.labels && want.kind === 'text' && (have.kind === 'blank' || (have.kind === 'text' && was))) list.push({ r: r, c: c, raw: raw });
+    });
+  });
+  return list;
+}
+// A short fingerprint of a starting sheet, so a save can say which one it
+// was last topped up from.
+function signature(x) {
+  var s = JSON.stringify(x === undefined ? null : x), h = 5381;
+  for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + '.' + s.length.toString(36);
+}
 // A copy with nothing after the last cell typed in, for saving.
 function trim(cells) {
   var u = used(cells), out = [];
@@ -921,7 +955,8 @@ var api = {
   shift: shift, normalize: normalize, complete: complete, toggleAbs: toggleAbs,
   fill: fill, copyDown: copyDown, fillExtent: fillExtent,
   parsePaste: parsePaste, display: display, general: general, explain: explain,
-  pairs: pairs, used: used, trim: trim, toCsv: toCsv, isErr: isErr
+  pairs: pairs, used: used, trim: trim, toCsv: toCsv, isErr: isErr,
+  topUp: topUp, signature: signature
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseSheet = api;
