@@ -38,4 +38,6 @@ page says which slip a wrong column looks like, then can show its own numbers an
 - [x] (i) lesson text drafted (not applied): edit 39,
       courses-content/module-00-lesson-07-guided-draft.md, a How to use this section with
       each column's formula and why
-- [ ] (j) on the owner's OK: apply edit 39, push, import Module 0 only
+- [x] (j) on the owner's OK ("yes", 2026-12-23): edit 39 applied as drafted; main fast-forwarded
+      to 12ebd72 and pushed, Pages built, three changed files checked live byte for byte; Module 0
+      imported on its own (2 writes; a second plan 0 ops, the whole course 0 ops)
