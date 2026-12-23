@@ -337,13 +337,25 @@ tool in here too") the tool has its own spreadsheet and graph (Sheet, below),
 so the sums can be done in the page as well as in the learner's own
 spreadsheet. Since 20 Dec 2026 ("We want to have data already in there for
 them", then "Everything in this course should be self-contiained") the sheet
-starts with a real step, and Part 3 holds the write-up.
+starts with a real step, and Part 3 holds the write-up. Since 23 Dec 2026
+("We aren't testing them; this all needs to be hand-held", said of Module 0
+lesson 7, then "do lesson 10 the same way") it isn't a test: the lesson's How
+to use this gives every formula, the cell it goes in and why, the starting
+sheet has a heading over every column to fill and a label beside every
+result, and the example's guide puts the same formulas next to the sheet and
+Part 2's cards. "Check my answers" stays as the way to find what's off, and
+the page's numbers open at any time.
 
 - **The example** is lesson l10's widgetData,
   `module-02/data/l10-example.json` in the course content, read by
   `CourseForceCurve.example()`: each tab's cells as tab-separated text,
   settings (time, force, mass, step, flip, columns), Part 2's rows, rate column
-  and starting rates per card, a graph per tab, and a credit with links. Only
+  and starting rates per card, a graph per tab, a credit with links, and a
+  `guide`: per tab, the cells How to use this fills, in its order, each with
+  `cell` (A1 to Z999), `what`, `type` (what to type) and `fill` (then Fill
+  down), at most 60 a tab. The tool shows a tab's guide as "The formulas, cell
+  by cell" (open; on a phone each row stacks, so a formula never wraps): the
+  Curve tab's above the sheet, the Step rate tab's above Part 2's cards. Only
   what's well formed is kept. The step is one contact from Fukuchi, Fukuchi &
   Duarte (2017), PeerJ 5:e3298, data at figshare 10.6084/m9.figshare.4543435,
   CC BY 4.0: runner RBDS008 (69 kg, rearfoot), 3.5 m/s on an instrumented
@@ -359,9 +371,22 @@ starts with a real step, and Part 3 holds the write-up.
   settings then follow the example's), the tool starts from it. A save with
   its own sheet, or the old vert and fore text, keeps that. The credit sits
   above the sheet with "Put the example step back", which puts the example's
-  columns (A to C) of the Curve tab back and the curve's settings with them,
-  as one change that the sheet's Undo takes back; the learner's own columns,
-  the Step rate tab, Part 2, the answers and the write-up stay.
+  data columns (A to C, through the last column its settings name;
+  `CourseForceCurve.dataWidth`) of the Curve tab back, clearing anything else
+  in them, and its headings and labels further right, without clearing
+  anything there (`putBack`), with the curve's settings, as one change that
+  the sheet's Undo takes back; the learner's own formulas, the Step rate tab,
+  Part 2, the answers and the write-up stay.
+- **The guided layout** (lesson 10's How to use this, edit 40), checked in the
+  sheet engine against the tool's own numbers: Curve D acceleration
+  `=(B2-69*9.81)/69`, E speed change and F height from a standing start (the
+  trapezoid rule, from 0 in row 2), G speed `=E2+$L$7`, H height in cm, I and J
+  the same for forward-and-back; L2 to L13 the results (change, contact,
+  flight, both starting speeds, the one used, sink `=-MIN(H2:H82)`, impulse
+  `=69*(L2+9.81*L3)`, body weight x step time, braking `=-MIN(J2:J82)`,
+  push-off, difference), labelled in M. Step rate: Heiderscheit in C5:C7
+  (interpolation), Lieberman in F8:F13 (SLOPE, INTERCEPT, the line at 84.5,
+  10% less, the rate, % quicker). The cells are 112 px so the headings fit.
 - **Part 3, the write-up**: one text box for what lesson 10 asks the learner
   to write, at most 20,000 characters, saved as `notes`.
 

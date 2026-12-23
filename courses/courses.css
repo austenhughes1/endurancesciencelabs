@@ -200,6 +200,22 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .crs-fc-tw .esl-table tbody th { font-weight:500 }
 .crs-fc-trh th { font:700 12px/1.4 var(--ui); color:var(--muted2); background:var(--panel2) }
 .crs-fc-rule { margin-top:10px }
+.crs-fc .crs-sh { --sh-cell:112px }
+.crs-fc-guide { margin:4px 0 14px; padding:12px 16px 14px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-lg) }
+.crs-fc-guide-h { font:700 14px/1.4 var(--ui); color:var(--text); cursor:pointer }
+.crs-fc-guide[open] .crs-fc-guide-h { margin-bottom:10px }
+.crs-fc-guide .esl-table { background:var(--panel) }
+.crs-fc-gtable th { font-weight:500; text-align:left }
+.crs-fc-gtable td .esl-code { white-space:nowrap }
+@media (max-width:600px) {
+  .crs-fc-gtable, .crs-fc-gtable tbody, .crs-fc-gtable tr, .crs-fc-gtable th, .crs-fc-gtable td { display:block }
+  .crs-fc-gtable th { padding:9px 12px 3px; border-bottom:0 }
+  .crs-fc-gtable td { padding:0 12px 9px }
+  .crs-fc-gtable tr { border-bottom:1px solid var(--border) }
+  .crs-fc-gtable tr:last-child { border-bottom:0 }
+}
+.crs-fc-gcell { display:inline-block; min-width:28px; font:700 12px/1.4 var(--mono); color:var(--text) }
+.crs-fc-gfill { display:inline-block; margin-left:4px; font:600 12px/1.4 var(--ui); color:var(--muted2); white-space:nowrap }
 .crs-fc-steps { margin:0; padding-left:20px; font:400 13px/1.65 var(--ui); color:var(--text) }
 .crs-fc-steps li + li { margin-top:6px }
 .crs-fc-scroll { max-height:340px; overflow:auto; margin-top:6px }

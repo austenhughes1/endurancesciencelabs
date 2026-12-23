@@ -6,11 +6,14 @@
 // tabs Curve and Step rate. The lesson gives the tool an example to start
 // from (ctx.data, the lesson's widgetData: one real step and both studies'
 // tables, with its settings and a credit), so nothing outside the page is
-// needed; a learner can paste their own points over it. They do the sums in
-// the sheet, type in what they got (or =D48, pointing at a cell) and check
-// it. The page reads the points from the columns the learner names. Then they can open the page's
-// own numbers: a summary, the two steady-running checks, the first slice
-// worked out step by step, the charts and every column (with a CSV download).
+// needed; a learner can paste their own points over it. It isn't a test: the
+// lesson's How to use this gives every formula and why, and the example's
+// guide puts the same formulas beside the sheet (and Part 2's beside the
+// cards). The learner points each answer box at its cell (=L2) and can check
+// it; the page reads the points from the columns the learner names. The
+// page's own numbers open at any time: a summary, the two steady-running
+// checks, the first slice worked out step by step, the charts and every
+// column (with a CSV download).
 // Part 2's two studies get a card each: rows of step rate and braking, a
 // straight line, and where it comes to 10% less braking, checked the same
 // way; a card can put its rows in the Step rate tab. Part 3 is the lesson's
@@ -61,6 +64,18 @@ function short(v, maxDp) {
   return fmt(r, (String(r).split('.')[1] || '').length);
 }
 function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+// The example's guide for one tab: the cells to type in, in order, as the
+// lesson's How to use this gives them. Empty when the example has none.
+function guideBox(ex, tab, hint) {
+  var rows = ex && ex.guide && ex.guide[tab];
+  if (!rows || !rows.length) return '';
+  return '<details class="crs-fc-guide" open><summary class="crs-fc-guide-h">The formulas, cell by cell</summary>' +
+    '<table class="esl-table crs-fc-gtable"><tbody>' + rows.map(function (g) {
+      return '<tr><th scope="row"><span class="crs-fc-gcell">' + esc(g.cell) + '</span> ' + esc(g.what) + '</th>' +
+        '<td><span class="esl-code">' + esc(g.type) + '</span>' + (g.fill ? ' <span class="crs-fc-gfill">then Fill down</span>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table>' +
+    '<p class="esl-small crs-fc-hint">' + hint + '</p></details>';
+}
 
 // ── what the learner types ────────────────────────────────────────
 var ANSWERS = [
@@ -495,18 +510,20 @@ function mount(host, ctx) {
   host.innerHTML =
     '<section class="crs-widget crs-fc" aria-labelledby="' + id + '-t">' +
       '<h2 class="crs-widget-title" id="' + id + '-t">Work it out here</h2>' +
-      '<p class="crs-widget-sub">' + (ex ? 'Do the sums in the sheet, on the real step it starts with.' : 'Paste your points into the sheet and do the sums there.') +
-        ' Then type in what you got, or point at the cell it’s in, and check it. Once you’ve checked, you can open the page’s own numbers: every column, the charts and both steady-running checks.</p>' +
+      '<p class="crs-widget-sub">' + (ex ? 'The sheet already has the real step and both studies’ tables, so you can start on the sums straight away.' : 'Paste your points into the sheet and do the sums there.') +
+        ' How to use this, in the lesson above, takes you through every formula and says why it’s what it is' + (ex && ex.guide.Curve ? ', and the formulas are here too, next to the sheet' : '') +
+        '. If a number doesn’t match, the tool can find what’s off, and it can show you its own numbers at any time.</p>' +
 
       '<h3 class="crs-fc-h">The sheet</h3>' +
       '<p class="esl-small crs-fc-hint">' + (ex
-        ? 'There’s a tab for each part. Curve starts with one real step in columns A to C, and the settings under Part 1 match it. Start your own columns at D. Step rate has both studies’ tables. The graph under the sheet draws any column against another.'
+        ? 'There’s a tab for each part. Curve starts with one real step in columns A to C, and the settings under Part 1 match it. Step rate has both studies’ tables. Where the lesson has you type, the cells to fill have headings or labels already. The graph under the sheet draws any column against another.'
         : 'There’s a tab for each part. On Curve, put time, vertical force and forward-and-back force in columns A, B and C, under the headings in row 1, and start your own columns at D. If your points are somewhere else, say where under Part 1. The graph under the sheet draws any column against another.') + '</p>' +
       (ex && ex.credit ? '<p class="esl-small crs-fc-credit">' + esc(ex.credit.text) + ex.credit.links.map(function (l) {
         return ' <a class="esl-link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label) + '</a>';
       }).join(' ·') + '</p>' : '') +
       (ex ? '<div class="crs-actions crs-fc-exrow"><button type="button" class="esl-btn esl-btn--outline esl-btn--sm" data-act="example">Put the example step back</button>' +
         '<span class="esl-small" data-part="exnote" role="status"></span></div>' : '') +
+      guideBox(ex, 'Curve', 'Type each one in its cell on the Curve tab and press Enter. Where it says <strong>then Fill down</strong>, click that cell and press <strong>Fill down</strong> under the sheet: it copies the formula down to the step’s last row and moves the row numbers as it goes.') +
       '<div data-part="sheet"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 1: your curve</h3>' +
@@ -527,7 +544,7 @@ function mount(host, ctx) {
       '<div data-part="notes"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Your answers</h3>' +
-      '<p class="esl-small crs-fc-hint">Type what you got, or = and the cell it’s in on the Curve tab, like =D48. Leave a box empty to skip it.</p>' +
+      '<p class="esl-small crs-fc-hint">Point each box at the cell its answer is in on the Curve tab, like =L2, or type the number. Leave a box empty to skip it.</p>' +
       '<div class="esl-field crs-fc-startf"><span class="esl-label" id="' + id + '-start-l">The starting speed you used</span>' + seg('start', [['simple', 'Simple'], ['exact', 'Exact']], st.start) +
         '<p class="esl-small" data-part="startnote"></p></div>' +
       '<div class="crs-fc-ans">' +
@@ -536,15 +553,16 @@ function mount(host, ctx) {
       '</div>' +
       '<div class="crs-actions"><button type="button" class="esl-btn" data-act="check">Check my answers</button>' +
         '<span class="esl-small" data-part="checkmsg" role="status"></span></div>' +
+      '<p class="esl-small crs-fc-hint">If a number doesn’t match the page’s, this says what most likely went wrong.</p>' +
 
       '<div class="crs-fc-sec">' +
         '<button type="button" class="esl-btn esl-btn--outline" data-act="show" aria-expanded="false" aria-controls="' + id + '-rev">Show the page’s numbers</button>' +
-        '<p class="esl-small crs-fc-hint" data-part="shownote">It’s worth checking your own first: once you’ve seen these, they’re hard to forget.</p>' +
         '<div id="' + id + '-rev" data-part="reveal" hidden></div>' +
       '</div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 2: what would 10% less braking take?</h3>' +
-      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. You can work these out on the sheet’s Step rate tab, and an answer can be a cell there, like =B9.</p>' +
+      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. Work them out on the sheet’s Step rate tab, then point each answer at its cell there, like =C6.</p>' +
+      guideBox(ex, 'Step rate', 'Type each one in its cell on the Step rate tab and press Enter.') +
       FITS.map(fitCard).join('') +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 3: your write-up</h3>' +
@@ -669,7 +687,6 @@ function mount(host, ctx) {
     var box = part('reveal'), btn = q('[data-act="show"]');
     btn.setAttribute('aria-expanded', st.shown ? 'true' : 'false');
     btn.textContent = st.shown ? 'Hide the page’s numbers' : 'Show the page’s numbers';
-    part('shownote').hidden = st.shown;
     box.hidden = !st.shown;
     if (!st.shown) { box.innerHTML = ''; return; }
     var v = ready(M.vert) ? M.vert : null, f = ready(M.fore) ? M.fore : null;
@@ -931,16 +948,16 @@ function mount(host, ctx) {
       drawFit(fc);
     });
   }
-  // The example's step back in its columns of the Curve tab (one change, so
-  // Undo takes it back), with the settings and columns that go with it. The
-  // learner's own columns, the Step rate tab, Part 2, the answers and the
-  // write-up stay as they are.
+  // The example's step back in its columns of the Curve tab, and its headings
+  // and labels further right (one change, so Undo takes it back), with the
+  // settings and columns that go with it. The learner's own formulas, the
+  // Step rate tab, Part 2, the answers and the write-up stay as they are.
   function putExample() {
     var tabsEx = exampleTabs(ex);
     if (!tabsEx || !ex.tabs[TABS[0]]) return;
     live = false;
     sh.showTab(0);
-    var n = sh.putColumns(0, tabsEx[0].cells);
+    var n = sh.putCells(0, L.putBack(sh.state().tabs[0].cells, tabsEx[0].cells, L.dataWidth(ex)));
     live = true;
     useSettings(st, ex);
     q('[data-in="mass"]').value = st.mass;
@@ -954,7 +971,7 @@ function mount(host, ctx) {
     recompute();
     if (st.shown) drawReveal();
     changed();
-    part('exnote').textContent = n ? 'The example step is back on the Curve tab, with its settings, and your own columns are as they were. The sheet’s Undo takes it back.' : 'The Curve tab already has the example step.';
+    part('exnote').textContent = n ? 'The example step is back on the Curve tab, with its settings, headings and labels, and your own formulas are as they were. The sheet’s Undo takes it back.' : 'The Curve tab already has the example step.';
   }
   function staleResults() {
     if (!st.checked) return;

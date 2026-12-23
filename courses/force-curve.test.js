@@ -227,5 +227,39 @@ var exRows = ex.tabs.Curve.slice(1).map(function (r) { return [Number(r[0]), Num
 var exV = F.vertical(F.points(exRows, 1, { time: 'ms', force: 'n', mass: 70 }), { mass: 70, start: 'simple' });
 close('example: the vertical change of the made-up step', exV.change, ((0 + 400) / 2 * 0.005 + 400 / 2 * 0.005) / 70 - g * 0.01, 1e-12);
 
+// ── the guide and putting the example back (made-up values) ───────
+var gx = F.example({ tabs: { Curve: 'Time (ms)\tForce (N)\tFwd (N)\tAccel\n0\t0\t0' },
+  settings: { cols: { time: 'A', vert: 'B', fore: 'C', foreTime: 'A' } },
+  guide: { Curve: [
+    { cell: 'D2', what: ' Acceleration ', type: ' =(B2-70*9.81)/70 ', fill: true },
+    { cell: 'E2', what: 'Nothing yet', type: '0' },
+    { cell: 'd2', what: 'lower case', type: '=1' }, { cell: 'AA2', what: 'past Z', type: '=1' }, { cell: 'D0', what: 'row 0', type: '=1' },
+    { cell: 'F2', what: '', type: '=1' }, { cell: 'F3', what: 'no formula', type: '  ' }, 'x', null,
+    { cell: 'G2', what: 'fill only when it is true', type: '=1', fill: 'yes' }
+  ], 'Step rate': 'not a list', Empty: [] } });
+eq('guide: each kept row trimmed, in order', gx.guide.Curve, [
+  { cell: 'D2', what: 'Acceleration', type: '=(B2-70*9.81)/70', fill: true },
+  { cell: 'E2', what: 'Nothing yet', type: '0', fill: false },
+  { cell: 'G2', what: 'fill only when it is true', type: '=1', fill: false }]);
+eq('guide: a tab that isn’t a list, or has nothing, is left out', [gx.guide['Step rate'], gx.guide.Empty], [undefined, undefined]);
+var many = []; for (var gi = 0; gi < 70; gi++) many.push({ cell: 'A' + (gi + 1), what: 'x', type: '=1' });
+eq('guide: at most ' + F.GUIDE_MAX + ' rows a tab, and long text cut', [F.example({ tabs: { Curve: '1' }, guide: { Curve: many } }).guide.Curve.length,
+  F.example({ tabs: { Curve: '1' }, guide: { Curve: [{ cell: 'A1', what: new Array(300).join('w'), type: new Array(400).join('t') }] } }).guide.Curve[0].what.length],
+  [F.GUIDE_MAX, 160]);
+eq('guide: none given is an empty guide', F.example({ tabs: { Curve: '1' } }).guide, {});
+eq('guide: a list where tabs go is no guide', F.example({ tabs: { Curve: '1' }, guide: [{ cell: 'A1', what: 'x', type: '=1' }] }).guide, {});
+eq('data width: through the last named column', [F.dataWidth(gx), F.dataWidth(F.example({ tabs: { Curve: '1' }, settings: { cols: { time: 'A', vert: 'B', fore: '', foreTime: 'A' } } })), F.dataWidth(null)], [3, 2, 0]);
+eq('data width: all of the first tab when no columns are named', F.dataWidth(F.example({ tabs: { Curve: 'a\tb\n1\t2\t3\t4' } })), 4);
+// The learner's sheet: a longer curve pasted over A to C, their own formulas
+// in D and F, the heading in D1 typed over.
+var mine = [['t', 'f', 'g', 'my head', '', ''], ['0', '1', '2', '=B2*2', '', '=D2'], ['5', '6', '7', '=B3*2'], ['9', '9', '9']];
+var exCells = [['t', 'f', 'g', 'Accel', '', 'Label'], ['0', '0', '0'], ['5', '4', '3']];
+var pb = F.putBack(mine, exCells, 3);
+function applied(cells, list) { var out = cells.map(function (r) { return r.slice(); }); list.forEach(function (x) { while (out.length <= x.r) out.push([]); while (out[x.r].length <= x.c) out[x.r].push(''); out[x.r][x.c] = x.raw; }); return out; }
+eq('put back: A to C as the example has them, the extra row cleared', applied(mine, pb).map(function (r) { return r.slice(0, 3); }), [['t', 'f', 'g'], ['0', '0', '0'], ['5', '4', '3'], ['', '', '']]);
+eq('put back: headings and labels back, the learner’s own formulas kept', applied(mine, pb).map(function (r) { return [3, 4, 5].map(function (c) { return r[c] || ''; }); }), [['Accel', '', 'Label'], ['=B2*2', '', '=D2'], ['=B3*2', '', ''], ['', '', '']]);
+ok('put back: nothing to the right of the data is cleared', pb.every(function (x) { return x.c < 3 || x.raw !== ''; }));
+eq('put back: a sheet that already matches needs only the same cells again', applied(applied(mine, pb), F.putBack(applied(mine, pb), exCells, 3)), applied(mine, pb));
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'force-curve: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);

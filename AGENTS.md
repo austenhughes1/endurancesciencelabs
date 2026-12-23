@@ -45,8 +45,9 @@ admin/testers/      Gear testers (admin only): the list of signups, and at #sign
 courses/            Courses (admin only): one hash-routed page (app.js), widgets.js,
                     metric-table.js (a lesson's table filled from the runner's synced
                     runs; docs/courses.md, "Metric table"), force-curve.js (Module 2
-                    lesson 10: the learner's force-curve sums checked, then the page's
-                    own; docs/courses.md, "Force curve check"), sheet.js (the
+                    lesson 10: a sheet with the real step and every formula beside it,
+                    the learner's answers checked on request, the page's own numbers;
+                    docs/courses.md, "Force curve check"), sheet.js (the
                     spreadsheet and graph in that tool; docs/courses.md, "Sheet"),
                     stride-build.js (Module 0 lesson 7: the stride calculator and
                     a sheet whose formulas are checked row by row; docs/courses.md,
@@ -247,6 +248,7 @@ course-grade runs 157, course-validate 151, course-import 81.
 2026-12-20, lesson 10 starts with a real step (a lesson's widgetData): courses/force-curve runs 123,
 course-validate 160, course-import 86.
 2026-12-20, Module 0 lesson 7's sheet: courses/stride-build (after sheet) runs 83.
+2026-12-23, lesson 10 guided (its formulas beside the sheet): courses/force-curve runs 134.
 
 ## Conventions
 

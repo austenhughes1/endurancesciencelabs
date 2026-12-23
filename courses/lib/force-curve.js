@@ -2,10 +2,11 @@
 // courses/lib/force-curve.js
 //
 // The "force-curve-check" widget's arithmetic (docs/courses.md, "Force curve
-// check"): Module 2's build lesson, done in the learner's own spreadsheet and
-// checked here. From digitized points of one contact it adds up force minus
-// body weight into vertical speed and speed into height (the trapezoid rule,
-// the same sums the lesson asks for), works out both starting speeds, the
+// check"): Module 2's build lesson, done in the tool's sheet, with the
+// lesson's How to use this giving every formula. From one contact's points
+// it adds up force minus body weight into vertical speed and speed into
+// height (the trapezoid rule, the same sums the lesson asks for), works out
+// both starting speeds, the
 // braking and push-off areas and the two steady-running checks; it fits the
 // straight line for Part 2; and it compares the learner's answers with its
 // own, naming the usual slips.
@@ -18,6 +19,9 @@
 //   cutRate(rows, ref, cut)            -> where the line is cut% below its value at ref
 //   warnings(rows, opts, vert, fore)   -> what the curve's own numbers suggest is wrong
 //   compare(kind, yours, page, alts)   -> { status, note }
+//   example(data)                      -> the lesson's starting sheet, settings, cards, guide
+//   dataWidth(ex)                      -> how many columns from A the example's curve fills
+//   putBack(cells, exCells, width)     -> the cell changes that put the example back
 //
 // Units inside: seconds, newtons, kilograms, m/s. g is 9.81, as in the lessons.
 // Pure. Browser: window.CourseForceCurve. Node: require('./force-curve.js').
@@ -299,7 +303,7 @@ var EX_COLS = 26, EX_ROWS = 1000, EX_CELL = 2000;
 function str(v) { return typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : null; }
 function example(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-  var out = { tabs: {}, settings: {}, cols: null, fits: {}, graphs: {}, credit: null }, any = false;
+  var out = { tabs: {}, settings: {}, cols: null, fits: {}, graphs: {}, credit: null, guide: {} }, any = false;
   var tabs = data.tabs && typeof data.tabs === 'object' ? data.tabs : {};
   Object.keys(tabs).forEach(function (name) {
     var t = tabs[name];
@@ -344,15 +348,55 @@ function example(data) {
       return l && typeof l.label === 'string' && l.label.trim() && typeof l.url === 'string' && /^https?:\/\/[^\s]+$/.test(l.url);
     }).map(function (l) { return { label: l.label.trim(), url: l.url }; }) };
   }
+  // The guide: per tab, the cells the lesson's How to use this fills, in
+  // order: the cell, what it is, what to type, and whether to fill it down.
+  var guide = data.guide && typeof data.guide === 'object' && !Array.isArray(data.guide) ? data.guide : {};
+  Object.keys(guide).forEach(function (name) {
+    var list = Array.isArray(guide[name]) ? guide[name] : [];
+    var rows = list.slice(0, GUIDE_MAX).filter(function (g) {
+      return g && typeof g === 'object' && typeof g.cell === 'string' && /^[A-Z][1-9][0-9]{0,2}$/.test(g.cell) &&
+        typeof g.type === 'string' && g.type.trim() && typeof g.what === 'string' && g.what.trim();
+    }).map(function (g) { return { cell: g.cell, what: g.what.trim().slice(0, 160), type: g.type.trim().slice(0, 300), fill: g.fill === true }; });
+    if (rows.length) out.guide[name] = rows;
+  });
   if (Object.keys(out.settings).length) any = true;
   return any ? out : null;
+}
+var GUIDE_MAX = 60;
+
+// How many columns from A the example's curve takes up: through the last
+// of its time and force columns, or all of its first tab when it names none.
+function dataWidth(ex) {
+  if (!ex) return 0;
+  if (ex.cols) return 1 + Math.max.apply(null, ['time', 'vert', 'fore', 'foreTime'].map(function (k) { return ex.cols[k] ? ex.cols[k].charCodeAt(0) - 65 : -1; }));
+  var t = ex.tabs.Curve || [];
+  return Math.max.apply(null, [0].concat(t.map(function (r) { return r.length; })));
+}
+// The changes ({ r, c, raw }) that put the example back on a tab: in its
+// first `width` columns, the example's cells, and anything else there
+// cleared (a longer curve pasted over it); further right, only the cells
+// the example fills (headings and labels), so the learner's own formulas
+// stay. One list, so the sheet's Undo takes it back in one go.
+function putBack(cells, exCells, width) {
+  var list = [];
+  (cells || []).forEach(function (row, r) {
+    for (var c = 0; c < width && row && c < row.length; c++) {
+      var want = exCells[r] && exCells[r][c] != null ? String(exCells[r][c]) : '';
+      if (row[c] != null && String(row[c]) !== '' && want === '') list.push({ r: r, c: c, raw: '' });
+    }
+  });
+  (exCells || []).forEach(function (row, r) {
+    row.forEach(function (v, c) { if (c < width || (v != null && String(v) !== '')) list.push({ r: r, c: c, raw: v == null ? '' : String(v) }); });
+  });
+  return list;
 }
 
 var api = {
   G: G, RULE1_TOL: RULE1_TOL, RULE2_TOL: RULE2_TOL, MAX_ROWS: MAX_ROWS,
   parseRows: parseRows, points: points, runningTotal: runningTotal,
   vertical: vertical, foreAft: foreAft, warnings: warnings,
-  fitLine: fitLine, cutRate: cutRate, compare: compare, example: example
+  fitLine: fitLine, cutRate: cutRate, compare: compare, example: example,
+  dataWidth: dataWidth, putBack: putBack, GUIDE_MAX: GUIDE_MAX
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseForceCurve = api;
