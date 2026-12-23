@@ -251,6 +251,8 @@ course-validate 160, course-import 86.
 2026-12-23, lesson 10 guided (its formulas beside the sheet): courses/force-curve runs 134.
 2026-12-23, headings with units, saves topped up from the starting sheet: courses/sheet runs 172,
 courses/force-curve 136, courses/stride-build 86.
+2026-12-23, sheets filled in, answer boxes say where to look: courses/sheet runs 181,
+courses/force-curve 139.
 
 ## Conventions
 

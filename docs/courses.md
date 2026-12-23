@@ -344,19 +344,35 @@ to use this gives every formula, the cell it goes in and why, the starting
 sheet has a heading over every column to fill and a label beside every
 result, and the example's guide puts the same formulas next to the sheet and
 Part 2's cards. "Check my answers" stays as the way to find what's off, and
-the page's numbers open at any time.
+the page's numbers open at any time. Since 23 Dec 2026 ("let's just have the
+spreadsheet fuly filled in ... For question with an answer input for numbers,
+have a hint that explains what the field is looking for, and what cel it is in
+the spreadsheet") the starting sheet comes with every formula in place, How to
+use this says what each cell holds and why, and every number answer box (Part
+1's seven, each card's two) has a line under it: what it's asking for (the
+tool's own words, `ANSWERS[].what` and `FIT_WHAT`) and the cell the example
+has it in ("It's in L2 on the Curve tab."). How to fill a box in, the number
+or the cell (`=L2`), is said once above them. The tool reads as filled in when
+the example's D2 holds a formula; with an example without its formulas it
+reads as before.
 
 - **The example** is lesson l10's widgetData,
   `module-02/data/l10-example.json` in the course content, read by
   `CourseForceCurve.example()`: each tab's cells as tab-separated text,
   settings (time, force, mass, step, flip, columns), Part 2's rows, rate column
   and starting rates per card, a graph per tab, a credit with links, and a
-  `guide`: per tab, the cells How to use this fills, in its order, each with
-  `cell` (A1 to Z999), `what`, `type` (what to type) and `fill` (then Fill
-  down), at most 60 a tab. The tool shows a tab's guide as "The formulas, cell
-  by cell" (open; on a phone each row stacks, so a formula never wraps): the
-  Curve tab's above the sheet, the Step rate tab's above Part 2's cards. Only
-  what's well formed is kept. The step is one contact from Fukuchi, Fukuchi &
+  `guide`: per tab, the cells How to use this goes through, in its order, each
+  with `cell` (A1 to Z999), `what`, `type` (the formula) and `fill` (it goes
+  down the column), at most 60 a tab. The tool shows a tab's guide as "What's
+  in each cell of the Curve tab" (closed; with an example without formulas,
+  "The formulas, cell by cell", open; on a phone each row stacks, so a formula
+  never wraps): the Curve tab's above the sheet, the Step rate tab's above
+  Part 2's cards. `answers` maps an answer box to its cell (`dvz: "L2"`,
+  `"a.rate": "C6"`: Part 1's on the Curve tab, a card's on Step rate), and
+  `settings.start` (simple or exact) is the starting speed the example's
+  formulas use. Only what's well formed is kept. The starting sheet itself is
+  built from the guide by `courses-content/sheets-filled-2026-12-23/mk-filled.js`
+  (each formula in its cell, the ones marked fill copied down to row 82). The step is one contact from Fukuchi, Fukuchi &
   Duarte (2017), PeerJ 5:e3298, data at figshare 10.6084/m9.figshare.4543435,
   CC BY 4.0: runner RBDS008 (69 kg, rearfoot), 3.5 m/s on an instrumented
   treadmill, 300 Hz, samples 8136 to 8216 of `RBDS008runT35forces.txt` (Fy
@@ -373,10 +389,10 @@ the page's numbers open at any time.
   above the sheet with "Put the example step back", which puts the example's
   data columns (A to C, through the last column its settings name;
   `CourseForceCurve.dataWidth`) of the Curve tab back, clearing anything else
-  in them, and its headings and labels further right, without clearing
-  anything there (`putBack`), with the curve's settings, as one change that
-  the sheet's Undo takes back; the learner's own formulas, the Step rate tab,
-  Part 2, the answers and the write-up stay.
+  in them, and its formulas, headings and labels further right, without
+  clearing anything else there (`putBack`), with the curve's settings, as one
+  change that the sheet's Undo takes back; whatever the learner added in other
+  cells, the Step rate tab, Part 2, the answers and the write-up stay.
 - **The guided layout** (lesson 10's How to use this, edit 40), checked in the
   sheet engine against the tool's own numbers: Curve D acceleration
   `=(B2-69*9.81)/69`, E speed change and F height from a standing start (the
@@ -483,17 +499,23 @@ change Undo takes back, leaving the rest.
 - **A save and the starting sheet** (owner, 23 Dec 2026: "Have the headers all
   filled in on the spreadsheet, with the header names and units. And ensure the
   sample data is always prefilled for a new user"). `S.topUp(cells, exCells,
-  { labels, before })` gives a saved tab what the lesson's starting sheet has:
+  { newer, before })` gives a saved tab what the lesson's starting sheet has:
   a tab with no numbers in the columns where the starting sheet has its numbers
   gets all of it, in cells that are empty or only text; otherwise, with
-  `labels`, its headings and labels go into empty cells, or over a text the
+  `newer`, its headings and labels go into empty cells, or over a text the
   starting sheet had there before (`before`, by address, from the example's
-  `before`). A learner's numbers and formulas are never written over. The
-  widgets run it on every load and save `exSig` (`S.signature` of the starting
-  sheet), so headings and labels are topped up once per starting sheet: one the
-  learner deletes stays deleted. The force curve check also puts the example's
-  settings back when the Curve tab was filled, and Part 2's cards get the
-  studies' rows whenever they have none.
+  `before`), and, while the tab's data is still the sample (in the columns
+  where the starting sheet has numbers and no formulas, each cell the same
+  number or empty), its calculation goes into the tab's empty cells: the
+  formulas and the numbers in formula columns (a running total's starting 0).
+  A learner's numbers and formulas are never written over, and a curve of
+  their own gets no formulas made for the sample. The widgets run it on every
+  load and save `exSig` (`S.signature` of the starting sheet), so a save is
+  topped up once per starting sheet: a heading or formula the learner deletes
+  stays deleted. The force curve check also puts the example's settings back
+  when the Curve tab was filled, takes the example's starting speed when its
+  formulas went in, and Part 2's cards get the studies' rows whenever they
+  have none.
 - **Formulas** read like Excel's: `+ - * / ^ %`, `&` for text, comparisons,
   A1 references with `$`, ranges (`B2:B48`, `B:B`) and another tab's cells
   (`'Step rate'!B2`). Precedence is Excel's (a minus sign binds tightest, so
@@ -539,13 +561,16 @@ change Undo takes back, leaving the rest.
 Module 0's build lesson (lesson 7): `courses/stride-build.js`, checks in
 `courses/lib/stride-build.js` (pure, suite `courses/stride-build.test.js`).
 The stride calculator as above, and under it, "Build it yourself": a sheet
-(one tab, Stride) the learner writes the formulas in. It isn't a test (the
-owner, 23 Dec 2026): the lesson's How to use this gives every column's
-formula and why, and the tool repeats them in a box above the sheet ("In row
-2, type:", the five formulas, then how to fill them down: E2 to I2 and Fill
+(one tab, Stride) with the calculation in it. It isn't a test (the owner,
+23 Dec 2026), and since the same day the starting sheet has the five formulas
+in every row ("let's just have the spreadsheet fuly filled in"): the lesson's
+How to use this says what each column does and why, and the tool repeats the
+formulas in a box above the sheet ("What's in each column, in row 2:", then
+how to add a row of one's own: type it in row 7, select E6 to I6 and Fill
 down, or on a phone one column at a time, since touch can't drag-select).
-"Check my sheet" is there for a learner whose numbers don't match the
-lesson's table.
+"Check my sheet" is there for a learner who changes a formula or adds a row.
+With a starting sheet without formulas (E2 not a formula) the box reads "In
+row 2, type:" as before.
 
 - **The starting sheet** is the lesson's widgetData
   (`module-00/data/l07-example.json`): `tabs.Stride`, rows tab-separated, one
@@ -559,9 +584,9 @@ lesson's table.
   the paper's way: 10 Hz low-pass (second order, forward and back), contact
   while vertical force is above 20 N, the average of every step in the 30 s
   trial. The graph starts as the estimate and the measured peak against
-  contact time, as dots. "Put the starting values back" puts back only the
-  cells the starting sheet fills (`sh.putCells`), as one change Undo takes
-  back; the learner's own columns and rows stay.
+  contact time, as dots. "Put the starting sheet back" puts back only the
+  cells the starting sheet fills (`sh.putCells`), formulas included, as one
+  change Undo takes back; the learner's own columns and rows stay.
 - **The check** finds the columns by their headings in row 1 ("Step",
   "Duty", "Peak … (BW)", "Peak … (N)", "Measured", and so on, long forms too), and
   where a heading isn't there, by where the starting sheet puts it. Every row

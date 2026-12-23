@@ -22,7 +22,7 @@ courses-content/sheets-filled-2026-12-23/.
 - [x] (b) lesson 10: answer hints (what it is from the tool, the cell from the lesson's data),
       the starting speed from the example's settings, wording for a filled sheet; tests
 - [x] (c) lesson 7: wording for a filled sheet (the formulas box, Check my sheet); tests
-- [ ] (d) content: generator for both full sheets, answer cells, lesson text drafts (edit 42)
-- [ ] (e) harness: new user, old saves, guided walk, phone and desktop, light and dark
-- [ ] (f) docs, AGENTS.md baseline, commit; report to the owner
+- [x] (d) content: generator for both full sheets, answer cells, lesson text drafts (edit 42)
+- [x] (e) harness: new user, old saves, guided walk, phone and desktop, light and dark
+- [x] (f) docs, AGENTS.md baseline, commit; report to the owner
 - [ ] (g) on the owner's OK: apply edit 42, push, import Modules 0 and 2

@@ -105,9 +105,10 @@ var FIT_WHAT = {
   rate: 'The step rate where braking comes down by that much, read off the straight line through the study’s rows.',
   pct: 'How much quicker that step rate is than the one you start from, as a percentage.'
 };
-// "It’s in L2 on the Curve tab: …", when the example says where.
+// "It’s in L2 on the Curve tab.", when the example says where. How to
+// fill the box in is said once, above the boxes.
 function cellHint(cell, tab) {
-  return cell ? ' It’s in ' + cell + ' on the ' + tab + ' tab. Type the number you see there, or =' + cell + ' so the box follows the cell.' : '';
+  return cell ? ' It’s in ' + cell + ' on the ' + tab + ' tab.' : '';
 }
 var FITS = [
   { id: 'a', title: 'Heiderscheit et al. 2011', rateCols: null,
@@ -599,7 +600,7 @@ function mount(host, ctx) {
       '<div data-part="notes"></div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Your answers</h3>' +
-      '<p class="esl-small crs-fc-hint">' + (ex && Object.keys(ex.answers).length ? 'Under each box: what it’s asking for, and the cell on the Curve tab that has it. Type the number, or the cell, like =L2. Leave a box empty to skip it.' : 'Point each box at the cell its answer is in on the Curve tab, like =L2, or type the number. Leave a box empty to skip it.') + '</p>' +
+      '<p class="esl-small crs-fc-hint">' + (ex && Object.keys(ex.answers).length ? 'Under each box: what it’s asking for, and the cell on the Curve tab that has it. Type the number you see there, or the cell itself, like =L2, so the box follows the sheet. Leave a box empty to skip it.' : 'Point each box at the cell its answer is in on the Curve tab, like =L2, or type the number. Leave a box empty to skip it.') + '</p>' +
       '<div class="esl-field crs-fc-startf"><span class="esl-label" id="' + id + '-start-l">The starting speed you used</span>' + seg('start', [['simple', 'Simple'], ['exact', 'Exact']], st.start) +
         '<p class="esl-small" data-part="startnote"></p></div>' +
       '<div class="crs-fc-ans">' +
@@ -616,7 +617,7 @@ function mount(host, ctx) {
       '</div>' +
 
       '<h3 class="crs-fc-h crs-fc-sec">Part 2: what would 10% less braking take?</h3>' +
-      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. ' + (ex && Object.keys(ex.answers).length ? 'The sheet’s Step rate tab works both out, and each answer box says which cell has its number.' : 'Work them out on the sheet’s Step rate tab, then point each answer at its cell there, like =C6.') + '</p>' +
+      '<p class="esl-small crs-fc-hint">For each study, the line through its rows and the step rate where braking comes to 10% less than at the rate you start from. ' + (ex && Object.keys(ex.answers).length ? 'The sheet’s Step rate tab works both out, and each answer box says which cell has its number: type the number, or the cell, like =C6.' : 'Work them out on the sheet’s Step rate tab, then point each answer at its cell there, like =C6.') + '</p>' +
       guideBox(ex, 'Step rate', full, full ? 'Each one is already in its cell.' : 'Type each one in its cell on the Step rate tab and press Enter.') +
       FITS.map(fitCard).join('') +
 
