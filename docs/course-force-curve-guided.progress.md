@@ -18,4 +18,7 @@ with explanations about why"). Branch feat/force-curve-guided, off main at 58763
 - [x] (e) content drafted, not applied: edit 40, courses-content/module-02-lesson-10-guided-draft.md
       (How to use this, three passages, the starting sheet's headings, labels and guide,
       contentVersion 2026-12-23.1); the new starting sheet is built by a script from the current one
-- [ ] (f) on the owner's OK: apply edit 40, push, import Module 2 only
+- [x] (f) on the owner's OK ("yes, apply it, push and import Module 2", 2026-12-23): edit 40 applied
+      as drafted; main fast-forwarded to c5097ea and pushed, Pages built, four changed files checked
+      live byte for byte; Module 2 imported on its own (2 writes; a second plan 0 ops, the whole
+      course 0 ops). Left: the owner tries it on the live lesson.
