@@ -1,6 +1,6 @@
 ---
 name: lesson-pass
-description: Check course lessons against the owner's lesson standard (point first, plain language, running examples, figures, how to use it) and draft fixes. Use before importing new or changed course lessons, when a new course module arrives, or when the owner asks for a pass on a lesson or module.
+description: Check course lessons against the owner's lesson standard (point first, plain language, running examples, figures, how to use it, the voice, everything in the page) and draft fixes. Use before importing new or changed course lessons, or when the owner asks for a pass on a lesson. For a whole module (a new one, an update from the owner's source, or a wording pass), use module-update, which runs this pass too.
 ---
 
 # Lesson pass
@@ -11,5 +11,8 @@ take the first module with lessons not passed in `courses-content/LESSON-PASSES.
 Read `docs/course-lesson-standard.md` in full and follow "The pass". It is the
 only copy of the standard; change it there, not here. Read lesson 8 of module-01
 as the model, skipping its embedded image data.
+
+For a whole module, `module-update` has the workflow: a work copy, drafting agents, the checks and a
+fresh reader.
 
 Nothing is applied or imported without the owner's OK.

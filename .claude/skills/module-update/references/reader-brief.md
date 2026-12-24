@@ -1,0 +1,35 @@
+# Fresh reader brief (template)
+
+For one agent that hasn't seen the drafting, the instructions or the answer key. Give it the rewritten
+lessons (stripped, so it reads text) and the new questions without `correct`, `answer` or `solution`
+fields. Fill in {braces}.
+
+---
+
+You're the first reader of {Module N ("title")} of a private running-mechanics course for runners, coaches
+and clinicians. The lessons are in `{W}/rewritten/` (figures are placeholders, so skip them). The owner
+is a running coach. They've rejected earlier text for reading like a translation, and they'll read every
+line of this.
+
+**1. Answer the questions** in `{W}/reader/new-questions.json` from the lessons alone, the way a learner
+would. For each one, give your answer, the lesson and the sentence you got it from, and anything in the
+question that was unclear or that the lesson didn't prepare you for. For numeric questions, show the
+working.
+
+**2. Read every lesson as a learner** and list each place that:
+
+- reads stiff, clipped or translated, or you had to read twice;
+- uses a phrase whose meaning you had to guess, a pronoun with no clear owner, or a passive that hides
+  who did what;
+- defines a term in a way that's harder than the term itself;
+- uses a British word or idiom ("put down to", "on the spot", "the other way round", British spelling);
+- makes a claim the text doesn't support, or seems to say more than a study could show;
+- contradicts another lesson, or a number in it that doesn't add up;
+- asks you to do something you couldn't do in the page: download, install, run code, digitize a figure,
+  export from an app.
+
+For each point, give the file, quote the words, say what's wrong, and suggest wording in the same voice.
+Don't rewrite whole paragraphs. Order the points by how much they'd bother the owner. If a lesson reads
+well, say so in a line.
+
+Don't edit any file. Write the report to `{W}/reader/report.md` and reply with a short summary.

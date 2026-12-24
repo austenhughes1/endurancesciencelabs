@@ -5,6 +5,7 @@ is new, rewritten or arriving with a new module. The owner asked for it on
 15 Dec 2026 after Module 1 lesson 8 was rewritten this way ("Huge improvement
 on the rewrite"). That lesson is the model:
 `courses-content/running-mechanics/module-01/lessons/08-curves-not-peaks.md`.
+For the voice, the model is Module 2 after its wording pass (see Voice).
 
 Each lesson has two readers. One is a runner, coach or clinician who is bright
 and motivated but has no background in statistics or engineering. The other is
@@ -44,8 +45,56 @@ simple explanation around it.
 10. **Spell in American English**, figures included. Quotes, titles and names keep
    their own spelling.
 
+11. **Keep everything in the page.** A learner can finish every lesson without
+   outside data or tools: whatever a lesson asks them to do comes with its data
+   and an in-page tool (see Exercises and tools).
+
 Length follows from this. Adding context is fine; padding is not. A lesson that
 already does these things is left alone, and the headings need not match lesson 8's.
+
+## Voice
+
+The owner's rulings of 17 to 20 Dec 2026. The Modules 2 and 3 prose as first
+written read to the owner like something translated into English, and Module 2
+was rewritten for its wording alone. Module 2 lesson 1 as rewritten is
+the model ("SO MUCH better"), and the voice of Modules 0 and 1 is the one to
+match. Plain language never meant short sentences: choppy prose was the problem.
+
+- **Write the way a good coach explains it out loud.** Sentences connect and vary
+  in length, and the idea comes before the numbers. Use contractions (it's,
+  doesn't, you'll).
+- **Use the words people already know**: "vertical force", "forward-and-back
+  force", "air resistance". Never invent a plain stand-in ("the ground's push",
+  "the upward push", "the push"), and never write "drag".
+- **Give advice as reasons, not orders.** "Do not build a cue on it." becomes a
+  sentence that says why the cue would not work.
+- **Every phrase means something on a close read.** No phrase the reader has to
+  decode ("as if there were one of each", "comes and goes with"), no pronoun
+  without a clear owner ("which one they mean"), no passive that hides who or
+  what does it ("the body is caught": by what?).
+- **No learning-objective filler** in the running text ("After this lesson you
+  can..."). The closing "What you should be able to do" stays.
+- **Define a term only if the definition is easier than the term.** "Center of
+  mass" on its own beat a long definition of it. Ground a claim in an everyday
+  picture (swing your arms on slick ice and you won't slide anywhere), not an
+  abstract one.
+- **Accuracy over tidiness.** Never round a claim into one the paper didn't make.
+  The impact always happens: say it may not show as its own peak, never that it
+  is absent.
+- **American idiom as well as spelling**: not "put down to", "on the spot" or
+  "the other way round".
+- **A cross-reference gives its reason** in one natural sentence.
+- **The owner's own paragraphs go in as written**, with only grammar and term
+  fixes, each one named to the owner.
+- **Rulings on running claims.** Braking is never "cheap" or harmless: some is
+  needed to push off, and for the same push-off, less unnecessary braking leaves
+  you faster. Cues are movement changes ("relax the shoulders"), never "brake
+  less". Stride gets longer at speed mostly through flight time: "longer stride
+  length", not "longer steps".
+
+A wording pass changes only the wording. It keeps every claim, number, page,
+equation, figure, caveat and order of argument, and every heading or phrase a
+test question quotes.
 
 ## Evidence rules
 
@@ -92,11 +141,37 @@ The owner's decisions of 17 Dec 2026, made for Modules 2 and 3:
   under 900 KB. Keep the source PNG in `courses-content/module-NN-figures/`.
 - The `alt` text says what the figure shows.
 
+## Exercises and tools
+
+The owner's rulings of 20 and 23 Dec 2026: the course is self-contained, and
+the learner is guided through a build, not tested on it.
+
+- Never send the learner outside the page. That means no downloading a file, no
+  installing or running a program (a spreadsheet program, Python, a notebook),
+  no digitizing a figure and no exporting from a watch app.
+- **The data comes with the lesson**: a table in the text, or the lesson's
+  `widgetData` file (`docs/courses.md`, Widgets). Published data is credited,
+  with its licence; made-up data is said to be made up.
+- **The tool is in the page**: the equation sheet, the lesson's widget, or the
+  paper reader for a stored paper. `docs/courses.md` lists the widgets. An id
+  the page doesn't know shows "not available yet", so a lesson names one that
+  exists.
+- The learner's own runs, synced to the site, count as inside the course (the
+  metric table reads them). A link to a watch maker's app or an export does not.
+- **A build is guided.** Its sheet starts with every formula in place, and
+  "How to use this" says what each cell holds and why. Each number answer box
+  says what it wants and which cell has it. Checking is offered as help when a
+  number doesn't match, never as a grade.
+- Where no tool fits, don't delete the exercise or quietly rewrite it. List it
+  for the owner with the choices: a new in-page tool (a change to the site), a
+  worked example with every result shown, or a smaller task an existing tool
+  can do. The owner decides.
+
 ## The pass
 
 1. Read the whole module first: its lessons, `module.json`, and the questions tied
    to each lesson.
-2. Judge each lesson against the ten points. Give the owner one table: lesson,
+2. Judge each lesson against the eleven points and the voice. Give the owner one table: lesson,
    verdict (leave, touch up, rewrite) and the main reason. Most good lessons need
    little.
 3. Draft the changes outside the import folder
@@ -108,7 +183,11 @@ The owner's decisions of 17 Dec 2026, made for Modules 2 and 3:
    `courses-content/EDITS-pending.md`.
 5. Check: the import's validator (0 errors), then each changed lesson in the local
    render harness at 390 px and 1280 px, light and dark: figures load, no maths
-   errors, nothing runs off the page. Look at a screenshot.
+   errors, nothing runs off the page. Look at a screenshot. After a wording pass,
+   a fresh reader who hasn't seen the drafting or the answer key reads the lessons
+   for anything that still sounds stiff or unclear and answers the new questions.
+   Each of its points is checked against the lesson or the paper before it is
+   applied. In Module 3, a reader still found about a hundred after the drafting.
 6. Record each lesson in `courses-content/LESSON-PASSES.md` (verdict and date),
    including the ones left alone.
 7. Import only when the owner says so.
