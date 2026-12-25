@@ -28,4 +28,4 @@ from the build's drafts would undo it. The update is worked on a copy,
       prompts, 44 renders clean, and a reader who had not seen the key (all six right; its points
       checked against the papers and applied where they held)
 - [x] (e) drafts to the owner, 2026-12-20: `update-2026-12-20/DRAFTS.md`; edit 37 in EDITS-pending
-- [ ] (f) on the owner's OK: into the import folder, then import
+- [x] (f) into the import folder and imported, 2026-12-24, at the owner's OK (23 writes, 0 deletes; a second plan 0 ops)
