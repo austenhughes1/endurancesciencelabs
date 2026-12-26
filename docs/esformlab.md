@@ -16,13 +16,12 @@ signed in (anyone else gets v2; a banner shows while a v1 scan's phases are on s
 phone table (4.14), the pipeline (section 5) and card analysis (5.4).
 The UI, metrics, rules, report and data are the same under both, apart from the scan
 hints (7.2, 7.4), which only v2 provides. One definition differs: v2's
-foot strike is the frame where the foot first fully contacts the ground, about 35 ms
+foot strike is the frame where the foot first fully contacts the ground, about 45 ms
 after the first frame where the shoe appears to touch it (a thick-soled shoe looks
-grounded before it truly is). The detector places it 0.055 s after its own
-earliest-touch estimate, which falls between frames and runs slightly early; 0.07 s
-(about 50 ms) matched the coach's own picks more closely and is the setting to go
-back to if foot strikes come out too early (esformlab/v2/README.md). The
-page's foot-strike copy says the same.
+grounded before it truly is). The detector places it 0.065 s after its own
+earliest-touch estimate, which falls between frames; that matches the coach's own
+picks as closely as 0.07 s, where the earlier 0.055 s ran about 17 ms early
+(esformlab/v2/README.md). The page's foot-strike copy says the same.
 
 **The front clip is optional** (since 2026-11-18): on a treadmill the console blocks
 the front view. Side and back are required. A session without a front clip has seven

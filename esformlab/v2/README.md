@@ -50,13 +50,13 @@ samples scored by which ankle is lower). v2 uses every frame:
   strike is the frame where the foot first fully contacts the ground (the owner's
   definition, and the moment his elite reference frames were picked at). A shoe,
   thick-soled ones especially, can look grounded a frame or two before it truly is,
-  so the detector places foot strike 0.055 s after its earliest-touch estimate, never
+  so the detector places foot strike 0.065 s after its earliest-touch estimate, never
   past mid-stance, on the nearest frame. `contacts[].strike` is the earliest-touch
   estimate and `contacts[].load` (the name is historical) is the foot strike.
-  That lands about 35 ms after the first frame where the shoe seems to touch (the
-  owner's chosen setting). 0.07 s, about 50 ms, matched his own hand-picked frames
-  more closely; if foot strikes come out consistently too early, set `LOAD_DELAY`
-  back to 0.07.
+  That lands about 45 ms after the first frame where the shoe seems to touch. On the
+  owner's own hand-picked frames it scores like 0.07 s (median offset 0 ms); the
+  earlier setting, 0.055 s, ran about 17 ms early. 0.07 s itself fails a synthetic
+  label-swap test in gait-events.test.js ("lone twin"), so `LOAD_DELAY` stays at 0.065.
   Leg identity is MoveNet's own left/right labels: the labels most frames carry
   are kept, and the few frames where they jump to the other leg (MoveNet swaps
   them on a few percent of frames, mostly as the legs cross) are repaired by
@@ -169,9 +169,10 @@ back views, and of either leg for the side view's single mid-stance. The labels
 mark the first frame the shoe appears to touch; a foot-strike pick is scored against
 the frame nearest that frame + 0.07 s (first full contact), never past the middle of
 that stance. The table below was measured before that change, when foot strike was the earliest
-touch. The detector itself places foot strike 0.055 s after its own first-contact
-estimate (`C.LOAD_DELAY` in `gait-events.js`), so the grader's target sits about
-15 ms later than the moment the detector reports.
+touch. The detector itself places foot strike 0.065 s after its own first-contact
+estimate (`C.LOAD_DELAY` in `gait-events.js`). That 0.07 s counts from the labelled
+first touch, while `LOAD_DELAY` counts from the detector's own earliest-touch
+estimate, so the two numbers are not measured from the same instant.
 
 | | previous | v2 |
 |---|---|---|
