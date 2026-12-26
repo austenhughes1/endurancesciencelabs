@@ -9,7 +9,7 @@
 // eflPhaseCopy), plus the range/stats lookup helpers (getRange,
 // positionLabel, positionSymbol, getRangeStats, getCombinedStats,
 // eflLiveStats, getPooledStats, isRelevant), pose-detection constants (LEFT_KPS,
-// RIGHT_KPS, MIN_CONF, SKELETON, MIN_N), and the sex-card UI
+// RIGHT_KPS, MIN_CONF, SKELETON, MIN_N, EFL_POOLED_PER_SESSION, eflEntrySessions), and the sex-card UI
 // helpers (setSex, updateRangesStatus). State (liveRanges,
 // selectedSex) becomes window-global so the rest of the inline
 // script can still read it.
@@ -18,7 +18,11 @@
 // updateSummaryCol (in report-render.js), phases, the DOM.
 // ════════════════════════════════════════════════════════════════
 
+// A range is reliable from MIN_N reference SESSIONS (not values). A pooled entry
+// (computed_ranges .pooled: L and R together) holds up to EFL_POOLED_PER_SESSION values
+// per session.
 const MIN_N = 5;
+const EFL_POOLED_PER_SESSION = 2;
 
 // -- Ranges state --
 const liveRanges = { male: null, female: null, combined: null };
@@ -141,10 +145,20 @@ function getCombinedStats(phaseKey, metricKey) {
   return st;
 }
 
+// The sessions a range entry rests on: its stored `sessions`, else (docs saved before that
+// field) the fewest sessions its n values could come from at perSession values a session,
+// so an old pooled entry is never read as resting on more sessions than it may have.
+function eflEntrySessions(r, perSession) {
+  if (typeof r.sessions === 'number' && isFinite(r.sessions)) return r.sessions;
+  return Math.ceil(r.n / (perSession || 1));
+}
+
 // The live {mean, sd, n} of one range entry (robust centre/spread first, then classical
-// mean/SD), or null when the entry is missing, unreliable or under MIN_N.
-function eflLiveStats(r) {
-  if (!r || !r.reliable || !(r.n >= MIN_N)) return null;
+// mean/SD), or null when the entry is missing, unreliable, or rests on fewer than MIN_N
+// values or MIN_N sessions. perSession: values per session (EFL_POOLED_PER_SESSION for a
+// pooled entry), for docs that pre-date `sessions`.
+function eflLiveStats(r, perSession) {
+  if (!r || !r.reliable || !(r.n >= MIN_N) || !(eflEntrySessions(r, perSession) >= MIN_N)) return null;
   if (r.center != null && r.spread != null && r.spread > 0) return {mean: r.center, sd: r.spread, n: r.n};
   if (r.mean != null && r.sd != null && r.sd > 0) return {mean: r.mean, sd: r.sd, n: r.n};
   return null;
@@ -162,9 +176,9 @@ function eflSexPhaseStats(phaseKey, metricKey) {
 // 'male' | 'female' | 'combined' | 'default'. source stays 'live' | 'default'.
 function getPooledStats(metricKey) {
   var sexRanges = selectedSex ? liveRanges[selectedSex] : null;
-  var s = eflLiveStats(sexRanges && sexRanges.pooled ? sexRanges.pooled[metricKey] : null);
+  var s = eflLiveStats(sexRanges && sexRanges.pooled ? sexRanges.pooled[metricKey] : null, EFL_POOLED_PER_SESSION);
   if (s) return {mean: s.mean, sd: s.sd, source: 'live', scope: selectedSex, n: s.n};
-  var c = eflLiveStats(liveRanges.combined && liveRanges.combined.pooled ? liveRanges.combined.pooled[metricKey] : null);
+  var c = eflLiveStats(liveRanges.combined && liveRanges.combined.pooled ? liveRanges.combined.pooled[metricKey] : null, EFL_POOLED_PER_SESSION);
   if (c) return {mean: c.mean, sd: c.sd, source: 'live', scope: 'combined', n: c.n};
   // Per-phase fallback for docs that pre-date the pooled section: the live phases only,
   // never a live phase averaged with a default.

@@ -18,7 +18,10 @@
 // ════════════════════════════════════════════════════════════════
 "use strict";
 
+// A range is reliable from MIN_N reference SESSIONS (not values). A pooled entry
+// (computed_ranges .pooled: L and R together) holds up to POOLED_PER_SESSION values per session.
 const MIN_N = 5;
+const POOLED_PER_SESSION = 2;
 
 // Hip angles (lHip, rHip, plantHip, leadHip, trailHip) are the unsigned trunk-thigh angle, so
 // they never exceed 180: their bands stop there. Foot offsets: centred on 0.05 with SD 0.15, so
@@ -304,10 +307,17 @@ function makeHelpers(liveRanges, selectedSex) {
   const ranges = liveRanges && typeof liveRanges === "object" ? liveRanges : {};
   const sex = selectedSex === "male" || selectedSex === "female" ? selectedSex : null;
 
+  // The sessions a range entry rests on: its stored `sessions`, else (docs saved before that
+  // field) the fewest sessions its n values could come from at perSession values a session.
+  function entrySessions(r, perSession) {
+    if (typeof r.sessions === "number" && isFinite(r.sessions)) return r.sessions;
+    return Math.ceil(r.n / (perSession || 1));
+  }
   // The live {mean, sd, n} of one range entry (robust centre/spread first, then classical
-  // mean/SD), or null when the entry is missing, unreliable or under MIN_N.
-  function liveStats(r) {
-    if (!r || !r.reliable || !(r.n >= MIN_N)) return null;
+  // mean/SD), or null when the entry is missing, unreliable, or rests on fewer than MIN_N
+  // values or MIN_N sessions.
+  function liveStats(r, perSession) {
+    if (!r || !r.reliable || !(r.n >= MIN_N) || !(entrySessions(r, perSession) >= MIN_N)) return null;
     if (r.center != null && r.spread != null && r.spread > 0) return { mean: r.center, sd: r.spread, n: r.n };
     if (r.mean != null && r.sd != null && r.sd > 0) return { mean: r.mean, sd: r.sd, n: r.n };
     return null;
@@ -322,10 +332,10 @@ function makeHelpers(liveRanges, selectedSex) {
   // else DEFAULTS.
   function getPooledStats(metricKey) {
     const sexRanges = sex ? ranges[sex] : null;
-    const s = liveStats(sexRanges && sexRanges.pooled ? sexRanges.pooled[metricKey] : null);
+    const s = liveStats(sexRanges && sexRanges.pooled ? sexRanges.pooled[metricKey] : null, POOLED_PER_SESSION);
     if (s) return { mean: s.mean, sd: s.sd, source: "live", scope: sex, n: s.n };
     const comb = ranges.combined;
-    const c = liveStats(comb && comb.pooled ? comb.pooled[metricKey] : null);
+    const c = liveStats(comb && comb.pooled ? comb.pooled[metricKey] : null, POOLED_PER_SESSION);
     if (c) return { mean: c.mean, sd: c.sd, source: "live", scope: "combined", n: c.n };
     if (metricKey === "leadFoot") {
       const live = ["l_foot", "r_foot"].map((pk) => sexPhaseStats(pk, "leadFoot")).filter((st) => st);
@@ -384,7 +394,18 @@ function makeHelpers(liveRanges, selectedSex) {
     return { mean, sd: sd || 1, source: "default", n: 0 };
   }
 
-  return { getRange, getRangeStats, positionLabel, getPooledStats };
+  // Sex-combined stats (computed_ranges/combined) first, as the page's getCombinedStats (arm
+  // angle): else the selected sex's, else defaults. scope: 'combined', the sex or 'default'.
+  function getCombinedStats(phaseKey, metricKey) {
+    const comb = ranges.combined;
+    const c = liveStats(comb && comb[phaseKey] ? comb[phaseKey][metricKey] : null);
+    if (c) return { mean: c.mean, sd: c.sd, source: "live", n: c.n, scope: "combined" };
+    const st = getRangeStats(phaseKey, metricKey);
+    st.scope = st.source === "live" ? sex : "default";
+    return st;
+  }
+
+  return { getRange, getRangeStats, positionLabel, getPooledStats, getCombinedStats };
 }
 
 // The side a metric was read on, as the page writes it: "L" or "R". Anything
@@ -673,6 +694,51 @@ function reportSummary(lastIssues, phases, noFront) {
   return { rows, detected, unmeasured, total: list.length, headline: detected ? null : unmeasured ? "incomplete" : "all-clear" };
 }
 
+// The form report's reference-set lines (server only): `cover` under the title and `curves`,
+// the lead of the bell-curve pages' note. Built from the baselines the range helpers return,
+// so each says what was used: the selected sex's elite data (rangeMeta[sex] = sessions in
+// computed_ranges/{sex}, null when unknown) or the general default ranges, and names every
+// measured range-based check graded on another baseline (overstriding: getPooledStats; arm
+// angle: getCombinedStats, the sex-combined data first). Hip drop, knee valgus and arms
+// crossing use fixed cut-offs, not reference ranges.
+function referenceText(liveRanges, selectedSex, rangeMeta, lastIssues, phases) {
+  const sex = selectedSex === "male" || selectedSex === "female" ? selectedSex : null;
+  const H = makeHelpers(liveRanges, sex);
+  const issues = cleanIssues(lastIssues);
+  const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  const refN = sex && isObj(rangeMeta) && typeof rangeMeta[sex] === "number" ? rangeMeta[sex] : null;
+  // The per-phase ranges (every bell curve but the foot-strike lead foot, and torso position).
+  const ownLive = !!sex && (refN === null || refN >= MIN_N);
+  const why = sex ? "too few " + sex + " reference sessions so far" : "no sex selected";
+  const scopeText = (st) => st.source !== "live" ? "general default range"
+    : st.scope === "combined" ? "elite runners, both sexes" : cap(st.scope) + " elite runners";
+  const differs = (st) => ownLive ? !(st.source === "live" && st.scope === sex) : st.source === "live";
+  const shown = (key) => !!issues[key] && issueMeasured(key, issues[key], phases);
+  const pool = H.getPooledStats("leadFoot");
+  const others = [];
+  if (shown("overstriding") && differs(pool)) others.push("overstriding (" + scopeText(pool) + ")");
+  const arm = H.getCombinedStats("arm_drive", "nearElbow");
+  if (shown("armAngle") && differs(arm)) others.push("arm angle (" + scopeText(arm) + ")");
+
+  let cover;
+  if (!ownLive) cover = "Reference set: general default ranges (" + why + ").";
+  else cover = "Reference set: " + cap(sex) + " elite runners " + (refN === null ? "where enough samples exist" : "(" + refN + " sessions)") +
+    ". Metrics with too few samples fall back to general default ranges.";
+  if (others.length) cover += " Checks graded on another baseline: " + others.join(" and ") + ".";
+
+  let curves = ownLive
+    ? "The bell curves and ranges in the following pages are based on data from elite-level marathoners where enough reference sessions exist."
+    : (sex ? "There are too few " + sex + " reference sessions so far" : "No sex was selected for this analysis") +
+      ", so the ranges on the following pages are general default bands, not elite reference data.";
+  if (shown("overstriding") && differs(pool)) {
+    curves += (ownLive ? " The lead-foot curves at foot strike use " : " The exception is the lead-foot curves at foot strike: they use ") +
+      (pool.source === "live" ? (pool.scope === "combined" ? "elite runners of both sexes" : cap(pool.scope) + " elite runners") : "the general default band") +
+      ", the baseline overstriding is graded on.";
+  }
+  curves += " Each curve is marked Elite avg (elite reference data) or Default center (a general default band).";
+  return { cover, curves };
+}
+
 // ────────────────────────────────────────────────────────────────
 //  Compare: the verdict per check for two saved sessions (same rule
 //  as the page's eflCompareIssueRows). A check missing from a session,
@@ -761,6 +827,7 @@ module.exports = {
   cleanSavedPhases,
   checkInputs,
   reportSummary,
+  referenceText,
   compareRows,
   savedSideMetrics,
 };

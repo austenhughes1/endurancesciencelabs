@@ -308,6 +308,9 @@ a sent analysis refused and cleared, no admin profile sex): esformlab/event-repo
 2026-12-25, ?detector=v1 for the admin only, saved analyses record their detector: esformlab/v2/scan-v2
 runs 325, esformlab/saved-analyses 253, esformlab/access-codes 120, esformlab/page-flows 207 (the admin's
 labels record it too).
+2026-12-25, reference ranges count sessions, not values, and the PDF says what graded each
+check: esformlab/gait-metrics runs 286; functions/esformlab-report-data 181, or 211 with
+`npm install`.
 
 ## Conventions
 

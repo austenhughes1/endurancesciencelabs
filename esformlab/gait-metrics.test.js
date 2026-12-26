@@ -115,6 +115,24 @@ function rangeChecks() {
   near('getPooledStats: default mean', pp.mean, 0.05, 1e-9);
   near('getPooledStats: default SD', pp.sd, 0.15, 1e-9);
   eq('getPooledStats: other metric falls back to its default', ctx.getPooledStats('trunk'), { mean: 12.5, sd: 5, source: 'default', scope: 'default', n: 0 });
+  // A pooled entry is reliable from MIN_N sessions, not MIN_N values (both feet of a session
+  // are two values). Older docs have no `sessions`: n values pooled from two phases are read
+  // as the fewest sessions they could come from, ceil(n / 2).
+  ranges({ female: { pooled: { leadFoot: Object.assign(robust(0.2, 0.06, 6), { sessions: 3 }) } } });
+  eq('getPooledStats: 6 values from 3 sessions -> defaults', ctx.getPooledStats('leadFoot').source, 'default');
+  ranges({ female: { pooled: { leadFoot: robust(0.2, 0.06, 6) } } });
+  eq('getPooledStats: old doc, 6 pooled values (3 sessions at least) -> defaults', ctx.getPooledStats('leadFoot').source, 'default');
+  ranges({ female: { pooled: { leadFoot: robust(0.2, 0.06, 9) } } });
+  eq('getPooledStats: old doc, 9 pooled values (5 sessions at least) -> live', ctx.getPooledStats('leadFoot'), { mean: 0.2, sd: 0.06, source: 'live', scope: 'female', n: 9 });
+  ranges({ female: { pooled: { leadFoot: Object.assign(robust(0.2, 0.06, 7), { sessions: 5 }) } } });
+  eq('getPooledStats: 7 values from 5 sessions -> live', [ctx.getPooledStats('leadFoot').source, ctx.getPooledStats('leadFoot').n], ['live', 7]);
+  sex(null);
+  ranges({ combined: { pooled: { leadFoot: Object.assign(robust(0.2, 0.06, 8), { sessions: 4 }) } } });
+  eq('getPooledStats: combined, 8 values from 4 sessions -> defaults', ctx.getPooledStats('leadFoot').scope, 'default');
+  ranges({ combined: { arm_drive: { nearElbow: Object.assign(robust(85, 10, 5), { sessions: 5 }) } } });
+  eq('getCombinedStats: 5 sessions -> combined', ctx.getCombinedStats('arm_drive', 'nearElbow').scope, 'combined');
+  ranges({ combined: { arm_drive: { nearElbow: Object.assign(robust(85, 10, 6), { sessions: 4 }) } } });
+  eq('getCombinedStats: 4 sessions -> defaults', ctx.getCombinedStats('arm_drive', 'nearElbow').scope, 'default');
 
   // The foot-strike leadFoot row (label, band, bell curve) uses the baseline overstriding is
   // graded on, so "Above range" there is exactly a mild-or-worse overstriding grade.
@@ -597,6 +615,60 @@ function refParityChecks() {
   sex(null); ranges({});
   var d = ctx.getPooledStats('leadFoot');
   eq('reference-data: THR_FALLBACK.leadFoot matches DEFAULTS', thr ? [+thr[1], +thr[2]] : null, [+d.mean.toFixed(4), +d.sd.toFixed(4)]);
+  refRangeChecks();
+}
+// reference-data's computeRanges: an entry is reliable from MIN_N SESSIONS, and stores how
+// many sessions it rests on; the pooled leadFoot (both feet of every session) counts each
+// session once. Its thresholds table and esFormLab read those entries the same way.
+function refRangeChecks() {
+  var minN = REF_HTML.match(/\nconst MIN_N = (\d+);/), perS = REF_HTML.match(/\nconst POOLED_PER_SESSION = (\d+);/);
+  eq('reference-data MIN_N matches esFormLab', minN ? +minN[1] : null, run('MIN_N'));
+  eq('reference-data POOLED_PER_SESSION matches esFormLab', perS ? +perS[1] : null, run('EFL_POOLED_PER_SESSION'));
+  var rc = { console: console, MIN_N: minN ? +minN[1] : 5, POOLED_PER_SESSION: perS ? +perS[1] : 2,
+    PHASE_DEFS: ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid'].map(function (k) { return { key: k }; }),
+    METRIC_ROWS: [{ key: 'trunk' }, { key: 'leadFoot' }, { key: 'nearElbow' }],
+    THR_FALLBACK: { leadFoot: { mean: 0.05, sd: 0.15 } }, thresholdRanges: { male: null, female: null, combined: null } };
+  vm.createContext(rc);
+  ['computeRanges', 'refEntrySessions', 'thrLiveStats', 'thrPooledEntry', 'thrPooledStats'].forEach(function (n) {
+    vm.runInContext(extractFn(REF_HTML, n), rc, { filename: 'reference-data#' + n });
+  });
+  // Made-up sessions: i-th runner's lead foot 0.10 + 0.02 i (left) and 0.12 + 0.02 i (right).
+  function sess(count, o) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var ph = { l_foot: { trunk: 8 + i, leadFoot: 0.1 + 0.02 * i }, l_toe: { nearElbow: 80 + i }, r_toe: { nearElbow: 84 + i } };
+      if (!(o && o.leftOnly)) ph.r_foot = { trunk: 9 + i, leadFoot: 0.12 + 0.02 * i };
+      out.push({ phases: ph });
+    }
+    return out;
+  }
+  function pick(e) { return e ? [e.n, e.sessions, e.reliable] : null; }
+  var r3 = rc.computeRanges(sess(3));
+  eq('computeRanges: 3 sessions, both feet: pooled 6 values, 3 sessions, not reliable', pick(r3.pooled.leadFoot), [6, 3, false]);
+  eq('computeRanges: 3 sessions: per-phase entry', pick(r3.l_foot.leadFoot), [3, 3, false]);
+  eq('computeRanges: 3 sessions: arm drive', pick(r3.arm_drive.nearElbow), [3, 3, false]);
+  var r5 = rc.computeRanges(sess(5));
+  eq('computeRanges: 5 sessions, both feet: pooled 10 values, 5 sessions, reliable', pick(r5.pooled.leadFoot), [10, 5, true]);
+  eq('computeRanges: 5 sessions: per-phase entry', pick(r5.r_foot.trunk), [5, 5, true]);
+  eq('computeRanges: 5 sessions: arm drive', pick(r5.arm_drive.nearElbow), [5, 5, true]);
+  var r4 = rc.computeRanges(sess(4).concat(sess(1, { leftOnly: true })));
+  eq('computeRanges: 4 with both feet + 1 left only: pooled 9 values, 5 sessions', pick(r4.pooled.leadFoot), [9, 5, true]);
+  // esFormLab grades overstriding on these exactly when they rest on MIN_N sessions.
+  sex('female'); ranges({ female: r3 });
+  eq('esFormLab on computeRanges, 3 sessions: overstriding uses defaults', ctx.getPooledStats('leadFoot').source, 'default');
+  ranges({ female: r5 });
+  eq('esFormLab on computeRanges, 5 sessions: overstriding uses the pooled entry', [ctx.getPooledStats('leadFoot').source, ctx.getPooledStats('leadFoot').n], ['live', 10]);
+  sex(null); ranges({ combined: r3 });
+  eq('esFormLab on computeRanges, 3 sessions combined: defaults', ctx.getPooledStats('leadFoot').scope, 'default');
+  // The thresholds table and esFormLab agree for new docs and old ones (no `sessions`).
+  var strip = function (e) { var c = JSON.parse(JSON.stringify(e)); delete c.sessions; return c; };
+  [['3 sessions', r3.pooled.leadFoot], ['5 sessions', r5.pooled.leadFoot], ['old doc, 6 values', strip(Object.assign({}, r5.pooled.leadFoot, { n: 6 }))],
+    ['old doc, 10 values', strip(r5.pooled.leadFoot)]].forEach(function (c) {
+    rc.thresholdRanges = { male: null, female: { pooled: { leadFoot: c[1] } }, combined: null };
+    sex('female'); ranges({ female: { pooled: { leadFoot: c[1] } } });
+    eq('reference-data thresholds and esFormLab agree, ' + c[0], rc.thrPooledStats('female', 'leadFoot').live, ctx.getPooledStats('leadFoot').source === 'live');
+  });
+  sex(null); ranges({});
 }
 // reference-data's save vetting: a phase whose frame failed isSideView has no functional
 // metrics, so it blocks the save (an error, no "Save anyway") instead of saving without them.

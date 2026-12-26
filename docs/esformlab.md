@@ -2295,13 +2295,16 @@ force for whatever is missing. The sex card's note reads "Live <sex> ranges load
 whenever that sex's document exists, whether or not any entry in it is reliable.
 
 Each document is `{sex, sampleCount, lastUpdated, phases}`. Shape, per phase and
-metric: `{n, reliable, mean, sd, median, mad, center, spread, green, warn}`, where
-`center` is the median, `spread` is MAD × 1.4826 (the sample SD when the MAD is 0),
-`green = center ± spread` and `warn = center ± 2 · spread`; entries with fewer than
-five values carry only `{n, reliable: false}` (`reference-data/index.html:2759-2866`).
-Two virtual phases exist: `pooled.leadFoot` (every `l_foot` and `r_foot` `leadFoot`
-value pooled, so up to two per session) and `arm_drive.nearElbow` (per-session mean
-of the two toe-off elbows, or the one present).
+metric: `{n, sessions, reliable, mean, sd, median, mad, center, spread, green, warn}`,
+where `n` counts values, `sessions` the reference sessions they came from, `center` is
+the median, `spread` is MAD × 1.4826 (the sample SD when the MAD is 0),
+`green = center ± spread` and `warn = center ± 2 · spread`; entries from fewer than
+five sessions carry only `{n, sessions, reliable: false}` (`computeRanges` in
+`reference-data/index.html`). Two virtual phases exist: `pooled.leadFoot` (every
+`l_foot` and `r_foot` `leadFoot` value pooled, so up to two values per session; each
+session counts once in `sessions`) and `arm_drive.nearElbow` (per-session mean of the
+two toe-off elbows, or the one present). Documents saved before `sessions` existed
+lack it until the next save or `__recomputeRanges()`.
 
 The documents are built on the admin reference-data page from frames chosen there.
 Its phase list is the five side phases plus a `peak_kf` phase that esFormLab does not
@@ -2317,8 +2320,12 @@ automatic picker is still the v1 one.
 
 ### 9.3 Lookups (`gait-data.js:53-191`)
 
-A live entry counts when it is reliable with n ≥ 5 (`eflLiveStats`: robust `center`
-/ `spread` first, else `mean` / `sd`).
+A live entry counts when it is reliable and rests on at least 5 values and 5
+sessions (`eflLiveStats`: robust `center` / `spread` first, else `mean` / `sd`). An
+entry without `sessions` (an older document) counts as the fewest sessions its values
+could come from: `n` for a per-phase entry, `ceil(n / 2)` for `pooled.leadFoot`
+(`eflEntrySessions`, `EFL_POOLED_PER_SESSION`). The reference-data page's thresholds
+table reads them the same way (`refEntrySessions`).
 
 | Function | Returns | Live when |
 |---|---|---|
@@ -2455,7 +2462,10 @@ JPEG would be decoded to raw pixels); any other image is left out without an err
 reads the three `computed_ranges` documents itself (`fetchLiveRanges`, each on
 its own as the page does: one that fails to load or is missing stays on the
 defaults, the others are used), plus the male and female `sampleCount` for the
-cover line; renders with `functions/report-renderer.js`;
+cover line; renders with `functions/report-renderer.js`, whose
+cover line and bell-curve note come from `referenceText` (the selected sex's elite data
+or the general default ranges, then each measured check graded on another baseline:
+overstriding, arm angle);
 returns `{pdfBase64, filename}`, the filename being
 `esformlab-report-<name slug>-<sessionDate or generated date>.pdf`. It writes
 nothing.

@@ -9,12 +9,14 @@
 //   1. the tables: DEFAULTS, METRIC_BIO, PHASE_DEFS, SUMMARY_COL_ORDER,
 //      METRIC_ROWS, PHASE_METRICS, MIN_N, REPORT_DATA, isRelevant;
 //   2. the range helpers for every baseline (this sex's pooled data,
-//      both sexes pooled, this sex per phase, defaults), including the
+//      both sexes pooled, this sex per phase, defaults; reliable from
+//      MIN_N sessions, old docs without `sessions`), including the
 //      foot-strike leadFoot label against the page's overstriding grade;
 //   3. which checks were measured, per side, and the side tag;
 //   4. the issue clean-up and the Compare verdicts;
-// then the server-only summaries ("Not measured", the headline), the
-// request's own text (side labels, the title, plain copies) and,
+// then the server-only summaries ("Not measured", the headline, the
+// reference-set lines that say what graded each check), the request's own
+// text (side labels, the title, plain copies) and,
 // when jspdf is installed in functions/, the PDFs themselves.
 // Plain node, no npm install needed for 1-4:
 //
@@ -107,6 +109,13 @@ const BASELINES = [
   { name: "this sex per phase", sex: "male", ranges: { male: sexDoc({ l_foot: { leadFoot: entry(0.04, 0.06, 12) }, r_foot: { leadFoot: entry(0.08, 0.1, 10) } }), female: null, combined: null }, scope: "male" },
   { name: "defaults", sex: null, ranges: { male: null, female: null, combined: null }, scope: "default" },
   { name: "defaults (sex chosen, no live data)", sex: "female", ranges: { male: null, female: null, combined: null }, scope: "default" },
+  // Reliable from MIN_N sessions, not values: both feet of 3 sessions are 6 values.
+  { name: "this sex pooled from 3 sessions -> both sexes", sex: "male", ranges: { male: sexDoc({ pooled: { leadFoot: entry(0.1, 0.07, 6, { sessions: 3 }) } }),
+    female: null, combined: { pooled: { leadFoot: entry(0.2, 0.1, 30, { sessions: 15 }) }, arm_drive: { nearElbow: entry(82, 8, 15, { sessions: 15 }) } } }, scope: "combined" },
+  { name: "old docs (no sessions): 8 pooled values -> defaults", sex: null, ranges: { male: null, female: null,
+    combined: { pooled: { leadFoot: entry(0.12, 0.08, 8) }, arm_drive: { nearElbow: entry(82, 8, 12) } } }, scope: "default" },
+  { name: "old docs (no sessions): 10 pooled values -> both sexes", sex: null, ranges: { male: null, female: null,
+    combined: { pooled: { leadFoot: entry(0.12, 0.08, 10) }, arm_drive: { nearElbow: entry(82, 8, 4, { sessions: 4 }) } } }, scope: "combined" },
 ];
 function setPageRanges(b) {
   run("liveRanges.male = " + JSON.stringify(b.ranges.male) + "; liveRanges.female = " + JSON.stringify(b.ranges.female) +
@@ -124,6 +133,7 @@ function rangeChecks() {
     eq(b.name + ": pooled scope", H.getPooledStats("leadFoot").scope, b.scope);
     same(b.name + ": getRange", keys, (k) => run("getRange(" + JSON.stringify(k[0]) + "," + JSON.stringify(k[1]) + ")"), (k) => H.getRange(k[0], k[1]));
     same(b.name + ": getRangeStats", keys, (k) => run("getRangeStats(" + JSON.stringify(k[0]) + "," + JSON.stringify(k[1]) + ")"), (k) => H.getRangeStats(k[0], k[1]));
+    same(b.name + ": getCombinedStats", keys, (k) => run("getCombinedStats(" + JSON.stringify(k[0]) + "," + JSON.stringify(k[1]) + ")"), (k) => H.getCombinedStats(k[0], k[1]));
     ["l_foot", "r_foot"].forEach((pk) => {
       same(b.name + ": " + pk + " leadFoot label", sweep, (v) => run("positionLabel(" + v + ",'leadFoot','" + pk + "')"), (v) => H.positionLabel(v, "leadFoot", pk));
     });
@@ -318,6 +328,44 @@ function summaryChecks() {
   eq("summary: hostile: torso cue falls back to upright", s.rows.find((r) => r.key === "torsoPosition").dataKey, "torsoUpright");
   eq("summary: hostile: 'true' with an unknown severity is no finding", s.rows.find((r) => r.key === "hipDrop").state, "unmeasured");
   eq("summary: not an object", S.reportSummary("x", "y", false).rows.length, 0);
+  referenceChecks();
+}
+
+// ── 5b. the reference-set lines say what graded each check ──
+function referenceChecks() {
+  const clear = (m) => ({ detected: false, severity: null, measured: m });
+  const both = { overstriding: clear(true), armAngle: clear(true), torsoPosition: clear(true) };
+  const comb = { pooled: { leadFoot: entry(0.12, 0.08, 14, { sessions: 7 }) }, arm_drive: { nearElbow: entry(82, 8, 7, { sessions: 7 }) } };
+  let r = S.referenceText({ male: null, female: null, combined: comb }, null, { male: null, female: null }, both, {});
+  eq("reference: no sex, both sexes' data live: cover names both checks", r.cover,
+    "Reference set: general default ranges (no sex selected). Checks graded on another baseline: overstriding (elite runners, both sexes) and arm angle (elite runners, both sexes).");
+  ok("reference: no sex: the curves note names the foot-strike exception", r.curves.indexOf("No sex was selected for this analysis, so the ranges on the following pages are general default bands, not elite reference data. The exception is the lead-foot curves at foot strike: they use elite runners of both sexes") === 0, r.curves);
+  r = S.referenceText({}, null, null, both, {});
+  eq("reference: no sex, nothing live", r.cover, "Reference set: general default ranges (no sex selected).");
+  ok("reference: no sex, nothing live: no exception", r.curves.indexOf("exception") < 0, r.curves);
+  // C-03's case: 3 female sessions (6 pooled values): the cover and the grade agree on defaults
+  // for her own data, and say overstriding used both sexes'.
+  const fem3 = { l_foot: { trunk: entry(9, 3, 3) }, pooled: { leadFoot: entry(0.1, 0.07, 6, { sessions: 3 }) } };
+  r = S.referenceText({ male: null, female: fem3, combined: { pooled: comb.pooled } }, "female", { male: null, female: 3 }, both, {});
+  eq("reference: 3 female sessions: defaults, overstriding on both sexes", r.cover,
+    "Reference set: general default ranges (too few female reference sessions so far). Checks graded on another baseline: overstriding (elite runners, both sexes).");
+  ok("reference: 3 female sessions: curves note", r.curves.indexOf("There are too few female reference sessions so far, so the ranges") === 0, r.curves);
+  r = S.referenceText({ male: null, female: fem3, combined: null }, "female", { male: null, female: 3 }, both, {});
+  eq("reference: 3 female sessions, no combined data: defaults only", r.cover, "Reference set: general default ranges (too few female reference sessions so far).");
+  const fem12 = { pooled: { leadFoot: entry(0.1, 0.07, 24, { sessions: 12 }) } };
+  r = S.referenceText({ male: null, female: fem12, combined: comb }, "female", { male: null, female: 12 }, both, {});
+  eq("reference: 12 female sessions: arm angle on both sexes", r.cover,
+    "Reference set: Female elite runners (12 sessions). Metrics with too few samples fall back to general default ranges. Checks graded on another baseline: arm angle (elite runners, both sexes).");
+  ok("reference: 12 female sessions: no foot-strike exception", r.curves.indexOf("lead-foot") < 0, r.curves);
+  r = S.referenceText({ male: null, female: { pooled: { leadFoot: entry(0.1, 0.07, 8, { sessions: 4 }) }, arm_drive: { nearElbow: entry(78, 6, 12) } }, combined: null }, "female", { male: null, female: 12 }, both, {});
+  eq("reference: own data but too few pooled sessions: overstriding on the default", r.cover,
+    "Reference set: Female elite runners (12 sessions). Metrics with too few samples fall back to general default ranges. Checks graded on another baseline: overstriding (general default range).");
+  ok("reference: the foot-strike curves say so", r.curves.indexOf(" The lead-foot curves at foot strike use the general default band, the baseline overstriding is graded on.") > 0, r.curves);
+  r = S.referenceText({ male: null, female: null, combined: comb }, "male", { male: null, female: null }, both, {});
+  eq("reference: sample count unknown", r.cover.indexOf("Reference set: Male elite runners where enough samples exist."), 0);
+  r = S.referenceText({ combined: comb }, null, null, { overstriding: clear(false), armAngle: clear(true) }, {});
+  eq("reference: an unmeasured check is not named", r.cover, "Reference set: general default ranges (no sex selected). Checks graded on another baseline: arm angle (elite runners, both sexes).");
+  eq("reference: hostile input never throws", typeof S.referenceText("x", "__proto__", "y", "z", "w").cover, "string");
 }
 
 // ── 5b. a PDF request's own text: side labels, the title, plain copies ──
@@ -402,6 +450,13 @@ function pdfChecks() {
   ok("pdf: side tag never says only when the other arm was not measured", t.indexOf("Left arm only") < 0 && t.indexOf("Left arm \xb7 right not measured") >= 0);
   t = text(renderReport(Object.assign({}, base, { phases: "x", lastIssues: { hipDrop: { detected: "yes", severity: { a: 1 }, sideSev: "<img>" }, torsoPosition: { detected: true, severity: "mild", cueKey: "constructor" } } })));
   ok("pdf: hostile payload renders", t.length > 1000);
+  // The cover and the curves note say what graded each check (no sex, both sexes' data live).
+  const comb = { pooled: { leadFoot: entry(0.12, 0.08, 14, { sessions: 7 }) }, arm_drive: { nearElbow: entry(82, 8, 7, { sessions: 7 }) } };
+  t = text(renderReport(Object.assign({}, base, { selectedSex: null, liveRanges: { combined: comb },
+    phases: { l_foot: { metrics: { trunk: 9, leadFoot: 0.1 }, sideView: true } }, lastIssues: { overstriding: clear(true), armAngle: clear(true), torsoPosition: clear(true) } })));
+  ok("pdf: cover names the checks graded on both sexes", t.indexOf("(Reference set: general default ranges \\(no sex selected\\). Checks graded on another baseline: overstriding") >= 0);
+  ok("pdf: curves note names the foot-strike exception", t.indexOf("The exception is the lead-foot curves at foot strike") >= 0);
+  ok("pdf: the lead-foot curve is Elite avg, the torso curve Default center", t.indexOf("(Elite avg)") >= 0 && t.indexOf("(Default center)") >= 0);
   // The header: the logo (white on the band, ink in the running heads) is embedded
   // once however many pages there are, two images and their alpha masks; every page
   // names the report kind.

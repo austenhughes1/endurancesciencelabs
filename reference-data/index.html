@@ -722,7 +722,16 @@ main{display:block}
 <script>
 'use strict';
 
-const MIN_N = 5; // minimum sessions before a metric range is reliable
+const MIN_N = 5; // minimum reference SESSIONS (not values) before a metric range is reliable
+// A pooled entry (computed_ranges .pooled) holds up to this many values per session (L and R).
+const POOLED_PER_SESSION = 2;
+// The sessions a range entry rests on: its stored `sessions`, else (docs saved before that
+// field) the fewest sessions its n values could come from, so an old pooled entry is never
+// read as resting on more sessions than it may have.
+function refEntrySessions(r, perSession) {
+  if (typeof r.sessions === 'number' && isFinite(r.sessions)) return r.sessions;
+  return Math.ceil(r.n / (perSession || 1));
+}
 
 // Firebase comes from /shared/site.js (esLabs). The user always comes from
 // esLabs.onAuthChange / esLabs.realUser (act-as safe), never auth().currentUser.
@@ -800,7 +809,7 @@ const THR_FALLBACK = {
 
 function thrLiveStats(sex, phaseKey, metricKey) {
   const r = thresholdRanges[sex] && thresholdRanges[sex][phaseKey] ? thresholdRanges[sex][phaseKey][metricKey] : null;
-  if (r && r.reliable && r.n >= MIN_N) {
+  if (r && r.reliable && r.n >= MIN_N && refEntrySessions(r) >= MIN_N) {
     if (r.center != null && r.spread != null && r.spread > 0) {
       return {mean: r.center, sd: r.spread, n: r.n, live: true};
     }
@@ -816,7 +825,7 @@ function thrLiveStats(sex, phaseKey, metricKey) {
 // pooled entry, then (leadFoot, pre-pooled docs) this sex's live per-phase entries, then
 // THR_FALLBACK. combined: true when the baseline came from computed_ranges/combined.
 function thrPooledEntry(p) {
-  if (p && p.reliable && p.n >= MIN_N) {
+  if (p && p.reliable && p.n >= MIN_N && refEntrySessions(p, POOLED_PER_SESSION) >= MIN_N) {
     if (p.center != null && p.spread != null && p.spread > 0) {
       return {mean: p.center, sd: p.spread, n: p.n, live: true};
     }
@@ -2838,9 +2847,11 @@ function computeRanges(sessions){
     const m = s.length;
     return m%2 ? s[(m-1)/2] : (s[m/2-1]+s[m/2])/2;
   };
-  const statsFrom = values => {
+  // sessions: how many reference sessions gave the values (one value per session unless
+  // pooled). An entry is reliable from MIN_N sessions, not MIN_N values.
+  const statsFrom = (values, sessionCount = values.length) => {
     const n = values.length;
-    if (n < MIN_N) return {n, reliable: false};
+    if (sessionCount < MIN_N) return {n, sessions: sessionCount, reliable: false};
     const mean = values.reduce((a,b)=>a+b,0)/n;
     const variance = values.reduce((a,b)=>a+(b-mean)**2,0)/(n-1);
     const sd = Math.sqrt(variance);
@@ -2849,7 +2860,7 @@ function computeRanges(sessions){
     const robustSD = mad > 0 ? mad * MAD_TO_SD : sd;
     const center = med, spread = robustSD;
     return {
-      n, reliable: true,
+      n, sessions: sessionCount, reliable: true,
       mean: +mean.toFixed(4), sd: +sd.toFixed(4),
       median: +med.toFixed(4), mad: +mad.toFixed(4),
       center: +center.toFixed(4), spread: +spread.toFixed(4),
@@ -2874,13 +2885,14 @@ function computeRanges(sessions){
   result.pooled = {};
   POOLED_DEFS.forEach(p => {
     const values = [];
+    const from = new Set(); // the sessions that gave at least one value
     p.phases.forEach(ph => {
-      sessions.forEach(s => {
+      sessions.forEach((s, i) => {
         const v = s.phases?.[ph]?.[p.key];
-        if (typeof v === 'number' && isFinite(v) && !isNaN(v)) values.push(v);
+        if (typeof v === 'number' && isFinite(v) && !isNaN(v)) { values.push(v); from.add(i); }
       });
     });
-    result.pooled[p.key] = statsFrom(values);
+    result.pooled[p.key] = statsFrom(values, from.size);
   });
 
   // arm_drive: per-session MEAN of near-elbow at l_toe (arm forward-drive peak) and r_toe
