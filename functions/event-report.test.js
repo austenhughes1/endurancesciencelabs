@@ -220,6 +220,8 @@ async function callableChecks() {
     'firebase-functions/v2/firestore': {
       onDocumentWritten: function (o, fn) { return fn; }, onDocumentCreated: function (o, fn) { return fn; },
     },
+    // coros.js (required by index.js) schedules its poll with onSchedule.
+    'firebase-functions/v2/scheduler': { onSchedule: function (o, fn) { return fn || o; } },
     './report-renderer': { renderReport: function (input) { if (renderFails) throw new Error('boom'); renders.push(input); return Buffer.from('%PDF-' + renders.length); } },
     './comparison-renderer': { renderComparisonReport: function () {} },
     './garmin': {},

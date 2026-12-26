@@ -131,7 +131,9 @@ scripts/            register-coros-client.js (the owner runs it once),
                     backfill-pod-runs.js (marks series docs stored before hasPod and
                     brings stale pod summaries up to date; the owner runs it against
                     es-form-labs), clean-pod-run.js (one pod run's series cleaned
-                    second by second from its .fit file; the owner runs it)
+                    second by second from its .fit file; the owner runs it),
+                    run-tests.js (npm test: every command in package.json's "tests"
+                    list; offline, touches no project)
 docs/               design notes
 ```
 
@@ -140,8 +142,12 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty-eight suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all forty-nine suites, checks the v2 script tags; must exit 0
 ```
+
+npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
+going after a failure and lists every failed command at the end, so one red
+suite never hides the others. A new suite goes in that list.
 
 The suites one by one:
 
@@ -171,6 +177,7 @@ node functions/new-accounts.test.js
 node admin/users/add-user.test.js
 node functions/gear-testers.test.js
 node admin/testers/testers.test.js
+node shared/inline-scripts.test.js        # every inline <script> of esformlab, reference-data and two admin pages compiles
 node esformlab/v2/build-page.js --check   # v2 script tags in esformlab/index.html current; page still fits v2
 node esformlab/v2/pose-v2.test.js
 node esformlab/v2/gait-events.test.js
@@ -253,6 +260,10 @@ course-validate 160, course-import 86.
 courses/force-curve 136, courses/stride-build 86.
 2026-12-23, sheets filled in, answer boxes say where to look: courses/sheet runs 181,
 courses/force-curve 139.
+2026-12-25, test hygiene: npm test is green again without `npm install` in functions/
+(form-session and event-report stub the scheduler that coros.js loads);
+shared/inline-scripts (before build-page --check) runs 15; esformlab/frame-store 134
+(it reads the page's FRAME_STORE_OPTS); admin/overlay/overlay-lib 46 (the 24 Mbps cap).
 
 ## Conventions
 

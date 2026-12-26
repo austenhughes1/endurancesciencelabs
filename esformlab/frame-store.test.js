@@ -208,9 +208,18 @@ function makeWorld(frameTimes, duration, shown, seekable) {
   vm.runInContext(SRC, ctx, { filename: 'frame-store.js' });
   return { FrameStore: ctx.FrameStore, video: new FakeVideo() };
 }
-// the page's FRAME_STORE_OPTS (esformlab/index.html)
-var PHONE = { maxDim: 960, maxFps: 30, maxFrames: 600, quality: 0.8, maxRate: 1, maxSeeks: 150, cacheMax: 10 };
-var DESK = { maxDim: 1280, maxFps: 60, maxFrames: 900, quality: 0.82, maxRate: 2, maxSeeks: 300, cacheMax: 24 };
+// the page's FRAME_STORE_OPTS, read from esformlab/index.html so these checks
+// follow any retune of the phone and desktop caps
+var PAGE_OPTS = (function () {
+  var html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  var m = /var FRAME_STORE_OPTS = IS_MOBILE_RUNNER\s*\?\s*(\{[^{}]*\})\s*:\s*(\{[^{}]*\});/.exec(html);
+  if (!m) throw new Error('FRAME_STORE_OPTS = IS_MOBILE_RUNNER ? {...} : {...}; not found in esformlab/index.html');
+  return { phone: vm.runInNewContext('(' + m[1] + ')'), desk: vm.runInNewContext('(' + m[2] + ')') };
+})();
+var PHONE = PAGE_OPTS.phone, DESK = PAGE_OPTS.desk;
+ok('page opts: both presets carry every cap',
+  ['maxDim', 'maxFps', 'maxFrames', 'quality', 'maxRate', 'maxSeeks', 'cacheMax'].every(function (k) { return typeof PHONE[k] === 'number' && typeof DESK[k] === 'number'; }), PAGE_OPTS);
+ok('page opts: the coverage checks above use the page\'s frame rates', PHONE_MIN === 1 / PHONE.maxFps && DESK_MIN === 1 / DESK.maxFps, PAGE_OPTS);
 async function extract(frameTimes, duration, opts, shown, seekable) {
   var w = makeWorld(frameTimes, duration, shown, seekable);
   return w.FrameStore.extract({ name: 'made-up.mp4' }, w.video, opts);

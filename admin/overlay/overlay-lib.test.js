@@ -81,7 +81,8 @@ eq('mime: nothing recordable -> null', L.pickMime(function () { return false; })
 eq('mime: a throwing check counts as no', L.pickMime(function (m) { if (/mp4/.test(m)) throw new Error('x'); return true; }).ext, 'webm');
 
 // ── exportBitrate, exportName, fmtTime ──
-eq('bitrate: 1080p is capped at 24 Mbps', L.exportBitrate(1920, 1080), 18662400);
+eq('bitrate: 1080p gets 0.15 bits per pixel at 60 fps, under the cap', L.exportBitrate(1920, 1080), 18662400);
+eq('bitrate: 4K is capped at 24 Mbps', L.exportBitrate(3840, 2160), 24e6);
 eq('bitrate: tiny frame floors at 4 Mbps', L.exportBitrate(320, 240), 4e6);
 eq('name: a phone clip at quarter speed', L.exportName('IMG_0412.MOV', 0.25, 'mp4'), 'IMG_0412-overlay-0.25x.mp4');
 eq('name: spaces and odd characters', L.exportName('my run (side).mp4', 1, 'webm'), 'my-run-side-overlay-1x.webm');
