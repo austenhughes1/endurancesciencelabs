@@ -366,7 +366,19 @@ function pdfChecks() {
     console.log("the PDFs say what the page says -- SKIPPED: run npm install in functions/ to render them");
     return;
   }
-  const text = (buf) => buf.toString("latin1");
+  // The PDFs are compressed: the text is the file plus every stream that
+  // inflates (the frames' JPEG streams do not, and are left out).
+  const zlib = require("zlib");
+  const text = (buf) => {
+    const raw = buf.toString("latin1");
+    const parts = [raw];
+    const re = /\bstream\r?\n([^]*?)\r?\nendstream/g;
+    let m;
+    while ((m = re.exec(raw))) {
+      try { parts.push(zlib.inflateSync(Buffer.from(m[1], "latin1")).toString("latin1")); } catch (e) { /* not deflated */ }
+    }
+    return parts.join("\n");
+  };
   const clear = (m) => ({ detected: false, severity: null, measured: m });
   const base = { selectedSex: "female", liveRanges: {}, images: {} };
   let t = text(renderReport(Object.assign({}, base, { phases: {}, lastIssues: { overstriding: clear(true), hipDrop: clear(false), armsCrossing: clear(false),
@@ -397,6 +409,31 @@ function pdfChecks() {
   const pages = (t.match(/\/Type \/Page\b(?!s)/g) || []).length;
   ok("pdf header: two logos, each embedded once", count(t, "/Subtype /Image") === 4 && count(t, "/SMask ") === 2);
   ok("pdf header: report kind on every page", pages > 1 && count(t, "(RUNNING FORM REPORT)") === pages);
+  // Size: the page content is deflated, and a full report with no frames
+  // (every side phase, every metric) stays small. It was 475 KB uncompressed.
+  const full = {};
+  S.SUMMARY_COL_ORDER.forEach((pk) => {
+    const m = { trunk: 8, leadFoot: 0.12 };
+    S.METRIC_ROWS.forEach((r, i) => { if (!(r.key in m)) m[r.key] = 20 + i * 3.5; });
+    full[pk] = { metrics: m, sideView: true };
+  });
+  const allClear = { overstriding: clear(true), hipDrop: clear(true), armsCrossing: clear(true), torsoPosition: clear(true), armAngle: clear(true), kneeValgus: clear(true) };
+  const fullBuf = renderReport(Object.assign({}, base, { phases: full, lastIssues: allClear }));
+  ok("pdf size: page text is deflated", fullBuf.toString("latin1").indexOf("(RUNNING FORM REPORT)") < 0 && text(fullBuf).indexOf("(RUNNING FORM REPORT)") >= 0);
+  ok("pdf size: a full report without frames is under 250 KB", fullBuf.length < 250000, fullBuf.length);
+  // The logos are decoded once per instance: later documents reuse the image,
+  // and still embed both logos.
+  const jsPDFAPI = require("jspdf").jsPDF.API;
+  const processPNG = jsPDFAPI.processPNG;
+  let pngCalls = 0;
+  jsPDFAPI.processPNG = function () { pngCalls++; return processPNG.apply(this, arguments); };
+  let again;
+  try {
+    again = text(renderReport(Object.assign({}, base, { phases: full, lastIssues: allClear })));
+    text(renderComparisonReport({ dA: { phases: full }, dB: { phases: full }, liveRanges: {} }));
+  } finally { jsPDFAPI.processPNG = processPNG; }
+  eq("pdf logos: no PNG decoded again after the first document", pngCalls, 0);
+  ok("pdf logos: a later document still embeds both", count(again, "/Subtype /Image") === 4 && count(again, "/SMask ") === 2);
   // Comparison: Mild vs a session that could not measure hip drop.
   const dA = { name: "Track", date: "2026-10-01", sex: "female", issues: { hipDrop: { detected: true, severity: "mild" } }, phases: { mid_back_l: { frontBackMetrics: { hipDropDeg: 9 } } } };
   const dB = { name: "Tread", date: "2026-11-01", sex: "female", issues: { hipDrop: { detected: false } }, phases: { mid: { metrics: { trunk: 9 }, sideView: false } } };

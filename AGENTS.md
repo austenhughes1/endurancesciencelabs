@@ -281,6 +281,8 @@ checks with `npm install`, 125 without (its captured-frame render prints SKIPPED
 or 42 without `npm install` (its jsPDF section prints SKIPPED).
 2026-12-25, PDF text caps and a pinned credit fingerprint: functions/event-report runs 124,
 functions/access-codes 147 (with the pinned fingerprints above); esformlab-report-data 134, or 157 with `npm install`.
+2026-12-25, compressed PDFs with the logos made once: functions/esformlab-report-data runs 161
+with `npm install`.
 
 ## Conventions
 

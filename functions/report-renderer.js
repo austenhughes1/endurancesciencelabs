@@ -102,14 +102,37 @@ function pdfSafe(v) {
   return typeof v === "string" ? pdfSafeStr(v) : v;
 }
 
+// The two logos (pdfDrawMasthead, pdfDrawRunningHead) are the same PNGs in
+// every PDF. jsPDF decodes a PNG and deflates it again for each document, the
+// larger part of a render's time, so the image it makes from each logo is
+// kept here for the life of the instance and every later document reuses it.
+const LOGO_ALIASES = new Set(["esl-logo-white", "esl-logo-ink"]);
+const logoImageCache = new Map();
+
 // One choke point: every string drawn or measured goes through pdfSafe,
-// so measuring and drawing always see the same text.
+// so measuring and drawing always see the same text. compress deflates the
+// page content, which makes a report about a third of the size.
 function makePdfDoc() {
-  const doc = new jsPDF({ unit: "mm", format: "letter" });
+  const doc = new jsPDF({ unit: "mm", format: "letter", compress: true });
   ["text", "splitTextToSize", "getTextWidth", "textWithLink"].forEach((fn) => {
     const orig = doc[fn].bind(doc);
     doc[fn] = (first, ...rest) => orig(pdfSafe(first), ...rest);
   });
+  // addImage asks doc.processPNG for an image it has not seen in this
+  // document yet. A logo's image is made once; each document gets a copy
+  // with its own index (jsPDF writes the object number onto the copy).
+  const processPNG = doc.processPNG;
+  doc.processPNG = (data, index, alias, compression, ...rest) => {
+    if (!LOGO_ALIASES.has(alias)) return processPNG.call(doc, data, index, alias, compression, ...rest);
+    const key = alias + "|" + compression;
+    let image = logoImageCache.get(key);
+    if (!image) {
+      image = processPNG.call(doc, data, index, alias, compression, ...rest);
+      if (!image) return image;
+      logoImageCache.set(key, image);
+    }
+    return Object.assign({}, image, { index });
+  };
   return doc;
 }
 

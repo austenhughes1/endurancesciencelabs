@@ -303,9 +303,18 @@ async function main() {
     var one = await call('generateFormReport', 'u_feat', payload({ images: { l_foot: JPEG } }));
     var bad = await call('generateFormReport', 'u_feat', payload({ images: { l_foot: JPEG, r_foot: tiny } }));
     passThrough = false;
-    var t0 = none.res ? Buffer.from(none.res.pdfBase64, 'base64').toString('latin1') : '';
-    var t1 = one.res ? Buffer.from(one.res.pdfBase64, 'base64').toString('latin1') : '';
-    var t2 = bad.res ? Buffer.from(bad.res.pdfBase64, 'base64').toString('latin1') : '';
+    // The PDFs are compressed: the text is the file plus every stream that
+    // inflates (the frame's JPEG stream does not, and is left out).
+    var zlib = require('zlib');
+    var pdfText = function (res) {
+      if (!res) return '';
+      var raw = Buffer.from(res.pdfBase64, 'base64').toString('latin1'), parts = [raw], re = /\bstream\r?\n([^]*?)\r?\nendstream/g, m;
+      while ((m = re.exec(raw))) {
+        try { parts.push(zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1')); } catch (e) { /* not deflated */ }
+      }
+      return parts.join('\n');
+    };
+    var t0 = pdfText(none.res), t1 = pdfText(one.res), t2 = pdfText(bad.res);
     ok('no frame: no Captured frames page', t0.indexOf('%PDF') === 0 && t0.indexOf('(Captured frames)') === -1, none.err && none.err.code);
     ok('one frame: a Captured frames page', t1.indexOf('(Captured frames)') !== -1, one.err && one.err.code);
     eq('one frame: one image more than the logos', count(t1, '/Subtype /Image') - count(t0, '/Subtype /Image'), 1);
