@@ -18,8 +18,11 @@ the papers. The work copy is `courses-content/update-2026-12-26/work/`.
 - [x] (c) work copy, the audits (self-contained, question references), the papers gathered:
       twenty of the 25 as PDFs; five open-access ones can't be downloaded here and are read
       from their full text
-- [ ] (d1) six independent fact-checkers running, one report per lesson group in
-      `work/fact-check/`; the drafting brief is written (`work/BRIEF-draft.md`)
+- [x] (d1) five of six fact-check reports in (`work/fact-check/m4-*.md`), lessons 4 to 11; the
+      rulings on what to apply are in `work/fact-check/DECISIONS.md`; lessons 1 to 3 still running
+- [ ] (d2) figures: spec in `work/figures/SPEC.md`, script and PNGs in
+      `courses-content/module-04-figures/`; lessons 4 to 10 being drawn
+- [ ] (e1) lesson 11 being drafted (no figure); the others wait for their figures
 - [ ] (d) every claim and number checked against its paper, derived numbers worked out in code
 - [ ] (e) lessons drafted to the standard and the voice, with figures
 - [ ] (f) questions (hints, own numbers, option order), the equation sheet, the module file
