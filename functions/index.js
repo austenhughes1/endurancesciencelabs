@@ -1234,13 +1234,24 @@ async function mailerliteUpsert({ email, name, groups }) {
       },
       body: JSON.stringify(body),
     });
+    // The log never holds the address or MailerLite's reply (which can echo
+    // it): only the status and a short hash, enough to match a known address.
     if (!res.ok) {
-      const txt = await res.text();
-      console.error(`MailerLite upsert failed (${res.status}) for ${email}:`, txt);
+      console.error(`MailerLite upsert failed (${res.status}) for subscriber ${mailerliteLogId(email)}`);
     }
   } catch (e) {
-    console.error(`MailerLite upsert error for ${email}:`, e && e.message);
+    console.error(`MailerLite upsert error for subscriber ${mailerliteLogId(email)}:`, e && e.message);
   }
+}
+
+// A subscriber as the logs name them: "sha256:" and the first 12 hex digits
+// of the hash of the trimmed, lower-case address. It is unsalted, so anyone
+// holding a list of candidate addresses can match it: it is for finding a
+// known address in the logs (only project members read them), not for
+// hiding one from a reader who has the list.
+function mailerliteLogId(email) {
+  const norm = String(email || "").trim().toLowerCase();
+  return "sha256:" + crypto.createHash("sha256").update(norm).digest("hex").slice(0, 12);
 }
 
 // Fires once per new user document. Pushes the email to MailerLite
@@ -1259,18 +1270,32 @@ exports.onUserSignup = onDocumentCreated("users/{uid}", async (event) => {
 });
 
 // Stripe extension writes successful payments to customers/{uid}/payments/{id}.
-// When a payment lands in succeeded state, tag the user in MailerLite as a pass buyer.
-exports.onPassPayment = onDocumentCreated(
+// A payment for an esFormLab pass price (the same test verifyActivePass
+// makes; Shockwave, metabolic, session and coaching payments land here too)
+// tags the buyer in MailerLite as a pass buyer, and an in-person metabolic
+// test tells the admin. onDocumentWritten, not Created: the extension can
+// first write a payment as processing, or without its line items, and
+// complete it on a later write, so each acts on the write where the payment
+// first becomes a succeeded one for its price, and on no write after it.
+function succeededFor(doc, priceIds) {
+  return !!doc && doc.status === "succeeded" &&
+    extractPriceIds(doc).some((id) => priceIds.includes(id));
+}
+
+exports.onPassPayment = onDocumentWritten(
   "customers/{uid}/payments/{paymentId}",
   async (event) => {
-    const p = event.data && event.data.data();
+    const snap = (s) => (s && s.exists ? s.data() : null);
+    const before = snap(event.data && event.data.before);
+    const p = snap(event.data && event.data.after);
     if (!p) return;
-    if (p.status !== "succeeded") return;
 
     const uid = event.params.uid;
+    const becomes = (priceIds) => succeededFor(p, priceIds) && !succeededFor(before, priceIds);
 
     // A paid in-person metabolic test: tell the admin so they can schedule it.
-    if (extractPriceIds(p).includes(METLAB_INPERSON_PRICE_ID)) {
+    // The bell item's create() is the lock against a second notice.
+    if (becomes([METLAB_INPERSON_PRICE_ID])) {
       const who = await athleteLabel(uid, "Someone");
       const amount = typeof p.amount === "number" && p.amount > 0
         ? ` ($${(p.amount / 100).toFixed(p.amount % 100 ? 2 : 0)})` : "";
@@ -1289,6 +1314,8 @@ exports.onPassPayment = onDocumentCreated(
       }
     }
 
+    // The upsert sets the same group again if an event is delivered twice.
+    if (!becomes(ESFORMLAB_PASS_PRICE_IDS)) return;
     try {
       const userSnap = await db.collection("users").doc(uid).get();
       const u = userSnap.exists ? userSnap.data() : {};

@@ -148,7 +148,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-three suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-four suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -178,6 +178,7 @@ node functions/es-mcp.test.js
 node functions/pod-runs.test.js
 node functions/pod-fits.test.js
 node functions/form-session.test.js
+node functions/mailerlite.test.js
 node functions/event-report.test.js
 node functions/access-codes.test.js
 node functions/pdf-gate.test.js
@@ -286,6 +287,8 @@ functions/access-codes 147 (with the pinned fingerprints above); esformlab-repor
 with `npm install`.
 2026-12-25, one PDF range document that fails to load no longer drops the other two:
 functions/report-ranges (after report-images) runs 26.
+2026-12-25, MailerLite pass group only for pass payments, also when completed on a later
+write; no addresses in its logs: functions/mailerlite (after form-session) runs 49.
 
 ## Conventions
 

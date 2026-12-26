@@ -63,6 +63,7 @@
     "node functions/pod-runs.test.js",
     "node functions/pod-fits.test.js",
     "node functions/form-session.test.js",
+    "node functions/mailerlite.test.js",
     "node functions/event-report.test.js",
     "node functions/access-codes.test.js",
     "node functions/pdf-gate.test.js",
