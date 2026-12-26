@@ -399,7 +399,9 @@ function eflLoadSavedFrameImages(uid, docId) {
   });
 }
 
-function startNewSession() {
+// opts.noConfirm: no "discard?" question (event-report.js, after a send).
+function startNewSession(opts) {
+  var ask = !(opts && opts.noConfirm === true);
   var wasSaved = isViewingSaved;
   currentSavedId = null;
   // Mid-scan: the scan loop can't be stopped in place, so start over with a reload.
@@ -407,7 +409,7 @@ function startNewSession() {
     if (confirm('Stop the scan and start over? The page will reload and you\u2019ll pick your videos again.')) window.location.reload();
     return;
   }
-  if (!isViewingSaved) {
+  if (!isViewingSaved && ask) {
     var hasAnalysis = PHASE_DEFS.some(function(d) { return phases[d.key] && phases[d.key].metrics; });
     if (IS_MOBILE_RUNNER) {
       if (hasAnalysis && !confirm('Start a new analysis? The page will reload \u2014 save first if you want to keep this analysis. You\u2019ll need to pick your videos again.')) return;

@@ -169,10 +169,10 @@ global scope.
 | `esformlab/gait-data.js` | 304 | Data: `PHASE_DEFS` (the nine phases and their guide text), `PHASE_GROUPS`, `METRIC_ROWS`, `PHASE_METRICS`, `DEFAULTS` (reference ranges), `METRIC_BIO` (the inspector's one-sentence metric explanations), range lookups, `setSex`, `MIN_CONF`, and the keypoint side sets and `SKELETON` used for drawing. Also the optional-front-clip state `eflNoFront` and its helpers `eflActivePhaseDefs`, `eflPhaseNum`, `eflActivePhaseGroups`, `eflPhaseCopy` (section 5.7). |
 | `esformlab/gait-engine.js` | 911 | Maths and drawing: `isSideView`, `drawPose`, `calcAngle`, `eflFacingDir`, `computeMetrics`, `eflBodyTilt`, `eflClipRoll`, `computeFrontBackMetrics`, `normalizeAndRetry`, `isWeakDetection`, `addFunctionalMetrics`, `REPORT_DATA` (report copy), `detectIssues` (the six rules; five without a front clip). |
 | `esformlab/report-render.js` | 544 | On-screen report: issue cards and breakdowns, the teaser banner for unpaid users, the side-view summary table, the front/back table (back columns only without a front clip), and the rule for which checks were measured (`eflIssueMeasured`, shared with Compare and the server). |
-| `esformlab/saved-analyses.js` | 1016 | Save and its document builder, the saved-document clean-up (`eflSanitizeSavedDoc`), My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, the local frame snapshots (IndexedDB), `startNewSession`. |
-| `esformlab/auth-paywall.js` | 328 | Paywall blur, pass chip, checkout with autosave and resume, the reload on a change of user and the snapshot clean-up at load, sign-in UI toggles, fetch of the live reference ranges, profile gender preselect. |
+| `esformlab/saved-analyses.js` | 1018 | Save and its document builder, the saved-document clean-up (`eflSanitizeSavedDoc`), My Sessions, viewing a saved session, comparing two sessions, comparison PDF request, the local frame snapshots (IndexedDB), `startNewSession`. |
+| `esformlab/auth-paywall.js` | 398 | Paywall blur, pass chip, checkout with autosave and resume, the reload on a change of user and the snapshot clean-up at load, sign-in UI toggles, fetch of the live reference ranges, profile gender preselect (never the real admin's own). |
 | `esformlab/access-codes.js` | 433 | Access codes (section 12.5): the `?code=` link, the user's credits, the paywall's code field and free-report offer, `eflReportUnlocked` (the pass or a spent credit, by the same fingerprint the server checks). Loaded before `auth-paywall.js`. |
-| `esformlab/event-report.js` | 232 | Admin only: the event card in the save section and the runner's email dialog (section 12.4). Loaded after `gait-engine.js`. |
+| `esformlab/event-report.js` | 293 | Admin only: the event card in the save section and the runner's email dialog (section 12.4). Loaded after `gait-engine.js`. |
 | `esformlab/esformlab.css` | 1326 | Page styles. Colours and shared components come from `shared/site.css`. |
 | `esformlab/v2/` | | The v2 detection: `gait-events.js` (phase picking from tracked poses), `pose-v2.js` (runner tracking and stateless posing), `scan-v2.js` (replaces `autoScanAll`, proxies the detector, relabels poses, hands hints to the metrics), `build-page.js` (keeps the v2 script tags in `index.html` current and checks the page still fits v2), each with a node suite. See `esformlab/v2/README.md`. |
 | `esformlab/*.test.js` | | Node suites, part of `npm test`, every measurement made up: `detect-issues` (the rules and the on-screen report, with and without a front clip), `gait-metrics` (metric code, range lookups, side-view test, parity with reference-data), `frame-store` (coverage and frame rate, with a fake video; the codec probe on made-up MP4 / MOV bytes; a refused clip's media error), `saved-analyses` (hostile saved documents, Compare, autosave, snapshots, the reload on a change of user), `page-flows` (helpers extracted from `index.html` by name, run on the real data and engine files), `access-codes` (the paywall's code states end to end against the real `functions/access-codes.js` over the in-memory Firestore, the fingerprint parity, the admin page's helpers). They run the page scripts in a node `vm` with a fake document. |
@@ -305,7 +305,10 @@ siblings of `<main>` shown by adding class `open`.
 5. In the background the page fetches the live reference ranges (section 9) and, for
    a signed-in user, the saved sessions list and the profile gender. If the profile
    has `gender` of `male` or `female` and nothing is selected yet, that sex is
-   preselected (`auth-paywall.js:43-60`). Once auth has resolved, the local frame
+   preselected (`loadUserProfile` in `auth-paywall.js`). The real admin's own
+   profile never preselects (acting as an athlete, the athlete's does): the admin's
+   device analyses other runners, at events too (section 12.4), so the admin picks
+   the sex at Step 1 each time. Once auth has resolved, the local frame
    snapshots of every other account are deleted (section 11.2).
 6. The page holds one person's analysis, so when the effective user changes from a
    signed-in uid to nobody or to another uid (sign-out, another account, act-as
@@ -2728,6 +2731,34 @@ the runner", to the real admin only (never while acting as someone;
 button opens a dialog written for the runner: an optional name for the report, the
 email, and the email again (they must match: a typo would send someone's report to a
 stranger). The fields are cleared when the dialog closes.
+
+The device stays signed in as the admin while the runner holds it, so:
+
+- the dialog is opened not dismissable: Escape does nothing (only its ✕ or Done
+  close it; a click on the backdrop never closed it);
+- it shows the grading sex, "Graded as: Female", "Male" or "not set (general
+  defaults)" (`eflEventGradedText`), with a line asking the runner to have the coach
+  change it before sending. The admin's own profile sex is never preselected
+  (section 4.1, step 5), so the sex is what the admin picked at Step 1;
+- its Terms and Privacy Policy open inside the dialog (`eflEventShowDoc`), in an
+  `<iframe sandbox>` with nothing allowed: no scripts (so no nav and no sign-in), an
+  opaque origin (no access to the admin's stored session), no popups or new tabs, and
+  no navigation of the page itself. Close (or closing the dialog) empties it;
+- once the server has saved the session to the runner's account, Send refuses that
+  analysis ("This analysis was already sent": `eflEventState.sentPhases`, the
+  `phases` object, which every scan replaces). When the email went out, closing the
+  dialog clears the analysis without asking (`eflEventClearAnalysis`:
+  `startNewSession({ noConfirm: true })`) and sets the grading sex back to unset; on
+  phones and tablets that is the reload New analysis does there, and the sex is left
+  alone, as the reloaded page starts unset. When the email did not go out, the
+  analysis stays until Download the PDF has been tapped (the done text says so), so
+  Done before the download loses nothing: the admin can still make the page's own
+  PDF. After the download, Done clears it as above. The downloaded PDF stays in the
+  device's downloads, where a later runner could open it.
+
+The ✕ before a send, and the browser itself (address bar, other tabs, back), still
+reach the admin's signed-in page: the coach should not leave the device with the
+runner.
 
 The page captures the phase images (as for the PDF) and calls `sendEventReport`
 with the admin's auth, sending the email, the runner name, the event name, the save

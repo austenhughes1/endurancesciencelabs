@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/shared/site.css?v=20261204">
-<link rel="stylesheet" href="esformlab.css?v=2026121102">
+<link rel="stylesheet" href="esformlab.css?v=2026122501">
 </head>
 <body>
 
@@ -714,6 +714,7 @@
     </div>
     <div class="esl-modal-body">
       <form id="ev-form" class="efl-ev-form" onsubmit="eflEventSubmit(event)" novalidate>
+        <p class="efl-ev-graded" id="ev-graded"></p>
         <div class="esl-field">
           <label class="esl-label" for="ev-runner-name">Your name, as it should appear on the report (optional)</label>
           <input type="text" class="esl-input" id="ev-runner-name" maxlength="80" autocomplete="off">
@@ -727,8 +728,13 @@
           <input type="email" class="esl-input" id="ev-email2" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="email" aria-describedby="ev-status">
         </div>
         <button type="submit" class="esl-btn esl-btn--block" id="ev-send">Email my report</button>
-        <p class="efl-ev-note">By continuing you agree to our <a href="/terms/" target="_blank" rel="noopener" class="esl-link">Terms</a> and <a href="/privacy/" target="_blank" rel="noopener" class="esl-link">Privacy Policy</a>.</p>
+        <p class="efl-ev-note">By continuing you agree to our <button type="button" class="esl-link" onclick="eflEventShowDoc('terms')">Terms</button> and <button type="button" class="esl-link" onclick="eflEventShowDoc('privacy')">Privacy Policy</button>.</p>
       </form>
+      <!-- Terms or Privacy in the dialog: sandboxed (no scripts, no sign-in, no new tab), since the device is signed in as the admin. -->
+      <div id="ev-doc" class="efl-ev-doc" hidden>
+        <iframe id="ev-doc-frame" class="efl-ev-doc-frame" sandbox src="about:blank" title="Terms"></iframe>
+        <button type="button" class="esl-btn esl-btn--outline" id="ev-doc-close" onclick="eflEventHideDoc()">Close</button>
+      </div>
       <div id="ev-status" class="efl-ev-status" role="status" aria-live="polite"></div>
       <button type="button" class="esl-btn esl-btn--outline" id="ev-retry" onclick="eflEventRetry()" hidden>Try again</button>
       <div id="ev-done" class="efl-ev-done" hidden>
@@ -774,12 +780,12 @@
      ordering dependency on the main script. -->
 <script src="frame-store.js?v=2026120304"></script>
 <script src="report-render.js?v=20261121"></script>
-<script src="saved-analyses.js?v=20261121"></script>
+<script src="saved-analyses.js?v=2026122501"></script>
 <script src="access-codes.js?v=2026122501"></script>
 <script src="auth-paywall.js?v=2026122501"></script>
 <script src="gait-data.js?v=20261121"></script>
 <script src="gait-engine.js?v=20261121"></script>
-<script src="event-report.js?v=20261204"></script>
+<script src="event-report.js?v=2026122501"></script>
 
 <script>
 'use strict';

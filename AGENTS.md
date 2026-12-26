@@ -302,6 +302,9 @@ account: functions/delete-user (after admin/users/add-user) runs 24; esformlab/p
 2026-12-25, sign-out clears esFormLab's keys, Google asks which account, Book asks before
 checkout: shared/sign-out (after shared/pass-prices) runs 16; esformlab/access-codes 119 (the
 admin page drops its codes on sign-out); esformlab/saved-analyses 239.
+2026-12-25, event hand-off on the admin's device (no Escape, Graded as, Terms in the dialog,
+a sent analysis refused and cleared, no admin profile sex): esformlab/event-report runs 119
+(with the accountSetup checks above).
 
 ## Conventions
 

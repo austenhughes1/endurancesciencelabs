@@ -5,18 +5,30 @@
 // over: the runner types their email (twice) in a dialog, and the
 // server (functions/index.js sendEventReport) finds or creates the
 // account for that email, saves the session to it and emails them the
-// PDF with a link to finish setting up the account. Nobody signs in on
-// the coach's device; the runner sets up Google or a password later
+// PDF with a link to finish setting up the account. The runner never
+// signs in on the coach's device; they set up Google or a password later
 // from the email (the setup panel in shared/site.js).
+//
+// The coach's device stays signed in as the admin while the runner holds
+// it, so the dialog doesn't close on Escape (only its ✕ or Done close it),
+// its Terms and Privacy open inside the dialog in a sandboxed frame (no
+// scripts, no sign-in, no new tab), and it says which sex grades the
+// report. Once a report is sent, closing the dialog clears the analysis
+// from the page and sets the grading sex back to unset, and Send refuses
+// that analysis: nobody else can be sent this runner's analysis. When the
+// email didn't go out, the analysis stays until the PDF is downloaded.
 //
 // Uses the page's globals: lastIssues, phases, selectedSex, eflNoFront,
 // isViewingSaved, eflPhasePayload, eflBuildSavedPhases,
-// capturePhaseImages, eflLocalISODate. Pure helpers (checks, messages,
-// request) are tested in node: esformlab/event-report.test.js.
+// capturePhaseImages, eflLocalISODate, startNewSession, setSex,
+// IS_MOBILE_RUNNER. Pure helpers (checks, messages, request) and the
+// dialog (in a fake page) are tested in node: esformlab/event-report.test.js.
 // ════════════════════════════════════════════════════════════════
 
 var EFL_EVENT_KEY = 'eflEventName';   // the event's name, kept per browser for the next runner
-var eflEventState = { busy: false, ov: null };
+// sent: closing clears the analysis. sentPhases: the phases object that was
+// sent (the page makes a new one for every scan), so Send refuses it.
+var eflEventState = { busy: false, ov: null, sent: false, sentPhases: null };
 
 // A plausible single address (the server checks again).
 function eflEventIsEmail(s) {
@@ -75,8 +87,14 @@ function eflEventResultText(res) {
     title: 'Saved, but the email didn’t go out',
     body: acct.replace(' The email has a link to finish setting it up with Google or a password.', '')
       .replace(' The email has the setup link.', '') +
-      ' Download the PDF and send it to ' + who + ' yourself.'
+      ' Download the PDF and send it to ' + who + ' yourself. This analysis stays on the page until the PDF is downloaded.'
   };
+}
+
+// The dialog's line on the grading sex (selectedSex: 'male', 'female' or unset).
+function eflEventGradedText(sex) {
+  var s = sex === 'male' ? 'Male' : sex === 'female' ? 'Female' : 'not set (general defaults)';
+  return 'Graded as: ' + s + '. If that’s not right, ask the coach to change it before you send.';
 }
 
 function eflEventEl(id) { return document.getElementById(id); }
@@ -112,6 +130,10 @@ function eflEventBusy(on, label) {
 function eflEventOpen(trigger) {
   if (!lastIssues || isViewingSaved) { esLabs.toast('Complete an analysis first.', { err: true }); return; }
   if (!esLabs.isAdmin() || esLabs.isActingAs()) return;
+  if (eflEventState.sentPhases && eflEventState.sentPhases === phases) {
+    esLabs.toast('This analysis was already sent. Start a new analysis for the next runner.', { err: true });
+    return;
+  }
   var ev = eflEventEl('event-name');
   try { localStorage.setItem(EFL_EVENT_KEY, ev ? ev.value.trim() : ''); } catch (e) {}
   var ov = eflEventEl('event-modal');
@@ -123,10 +145,14 @@ function eflEventOpen(trigger) {
     el.value = '';
     el.removeAttribute('aria-invalid');
   });
+  eflEventEl('ev-graded').textContent = eflEventGradedText(selectedSex);
+  eflEventHideDoc();
   eflEventStatus('');
   eflEventBusy(false);
+  eflEventState.sent = false;
   ov.hidden = false;
-  eflEventState.ov = esLabs.openDialog(ov, { trigger: trigger, initialFocus: eflEventEl('ev-runner-name'), onClose: eflEventClose });
+  // Not dismissable: Escape must not drop the runner into the admin's page.
+  eflEventState.ov = esLabs.openDialog(ov, { trigger: trigger, initialFocus: eflEventEl('ev-runner-name'), dismissable: false, onClose: eflEventClose });
 }
 
 function eflEventClose() {
@@ -134,9 +160,39 @@ function eflEventClose() {
   var ov = eflEventEl('event-modal');
   if (!ov || ov.hidden) return;
   ov.hidden = true;
-  // Nothing of this runner stays on the device for the next one.
+  // The runner's typed details go, and once their report is out, their analysis too.
   ['ev-runner-name', 'ev-email', 'ev-email2'].forEach(function (id) { var el = eflEventEl(id); if (el) el.value = ''; });
+  eflEventHideDoc();
   if (eflEventState.ov) { eflEventState.ov.close(); eflEventState.ov = null; }
+  if (eflEventState.sent) { eflEventState.sent = false; eflEventClearAnalysis(); }
+}
+
+// After a send: the analysis leaves the page without a "discard?" question.
+// Phones and tablets reload (as New analysis does there), so the sex is
+// only set back to unset in place: on a reload it starts unset anyway, and
+// setSex here would re-grade the report on the page that is unloading.
+function eflEventClearAnalysis() {
+  var reloads = typeof IS_MOBILE_RUNNER !== 'undefined' && IS_MOBILE_RUNNER;
+  startNewSession({ noConfirm: true });
+  if (!reloads) { setSex(null); eflEventState.sentPhases = null; }
+}
+
+// Terms or Privacy inside the dialog: a sandboxed frame runs no scripts and
+// has no access to the admin's sign-in, and can't open a tab or leave the page.
+function eflEventShowDoc(which) {
+  var path = which === 'privacy' ? '/privacy/' : '/terms/';
+  var frame = eflEventEl('ev-doc-frame');
+  frame.title = which === 'privacy' ? 'Privacy Policy' : 'Terms';
+  frame.src = path;
+  eflEventEl('ev-doc').hidden = false;
+  try { eflEventEl('ev-doc-close').focus(); } catch (e) {}
+}
+
+function eflEventHideDoc() {
+  var doc = eflEventEl('ev-doc');
+  if (!doc || doc.hidden) return;
+  doc.hidden = true;
+  eflEventEl('ev-doc-frame').src = 'about:blank';
 }
 
 function eflEventSubmit(evt) {
@@ -195,6 +251,10 @@ function eflEventRetry() { eflEventSubmit(); }
 
 function eflEventShowDone(res) {
   var t = eflEventResultText(res);
+  // Saved to the runner's account: Send refuses this analysis from now on.
+  // Emailed: closing clears it. Not emailed: it stays until the PDF is downloaded.
+  eflEventState.sentPhases = phases;
+  eflEventState.sent = res.emailed === 'sent';
   eflEventStatus('');
   eflEventEl('ev-form').hidden = true;
   eflEventEl('ev-retry').hidden = true;
@@ -206,7 +266,7 @@ function eflEventShowDone(res) {
   eflEventEl('ev-done-body').textContent = t.body;
   var dl = eflEventEl('ev-download');
   dl.hidden = !res.pdfBase64;
-  dl.onclick = res.pdfBase64 ? function () { eflEventDownload(res.pdfBase64, res.filename); } : null;
+  dl.onclick = res.pdfBase64 ? function () { eflEventDownload(res.pdfBase64, res.filename); eflEventState.sent = true; } : null;
   try { eflEventEl('ev-done-close').focus(); } catch (e) {}
 }
 
@@ -228,5 +288,6 @@ if (typeof window !== 'undefined' && window.esLabs && typeof esLabs.onAuthChange
 }
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { eflEventIsEmail: eflEventIsEmail, eflEventCheckEmail: eflEventCheckEmail,
-    eflEventSendError: eflEventSendError, eflEventRequest: eflEventRequest, eflEventResultText: eflEventResultText };
+    eflEventSendError: eflEventSendError, eflEventRequest: eflEventRequest, eflEventResultText: eflEventResultText,
+    eflEventGradedText: eflEventGradedText };
 }

@@ -40,8 +40,13 @@ async function loadLiveRanges() {
 }
 
 // -- esFormLab-specific reactions to auth state changes -----------
+// The profile's gender preselects the grading sex, but never the real admin's
+// own (unless acting as an athlete, whose profile it then is): the admin's
+// device analyses other runners, at events too (event-report.js), and the
+// admin's sex would grade them silently. The admin picks it at Step 1.
 function loadUserProfile(uid) {
   try {
+    if (esLabs.isAdmin() && !esLabs.isActingAs()) return;
     esLabs.db.collection('users').doc(uid).get().then(function (doc) {
       if (doc.exists) {
         var data = doc.data();
