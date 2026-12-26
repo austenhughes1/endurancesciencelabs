@@ -142,7 +142,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all forty-nine suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -173,6 +173,7 @@ node functions/pod-fits.test.js
 node functions/form-session.test.js
 node functions/event-report.test.js
 node functions/access-codes.test.js
+node functions/pdf-gate.test.js
 node functions/new-accounts.test.js
 node admin/users/add-user.test.js
 node functions/gear-testers.test.js
@@ -264,6 +265,8 @@ courses/force-curve 139.
 (form-session and event-report stub the scheduler that coros.js loads);
 shared/inline-scripts (before build-page --check) runs 15; esformlab/frame-store 134
 (it reads the page's FRAME_STORE_OPTS); admin/overlay/overlay-lib 46 (the 24 Mbps cap).
+2026-12-25, the PDF gate run for real: functions/pdf-gate (after functions/access-codes) runs 130
+checks with `npm install`, 125 without (its captured-frame render prints SKIPPED).
 
 ## Conventions
 

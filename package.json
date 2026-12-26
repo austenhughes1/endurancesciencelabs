@@ -63,6 +63,7 @@
     "node functions/form-session.test.js",
     "node functions/event-report.test.js",
     "node functions/access-codes.test.js",
+    "node functions/pdf-gate.test.js",
     "node functions/new-accounts.test.js",
     "node admin/users/add-user.test.js",
     "node functions/gear-testers.test.js",
