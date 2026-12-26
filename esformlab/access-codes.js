@@ -37,6 +37,12 @@ function eflCleanCode(raw) {
   if (typeof raw !== 'string') return '';
   return raw.replace(/\s+/g, '').toUpperCase().slice(0, 40);
 }
+// Whether a cleaned code is one the server could know (normalizeCode in
+// functions/access-codes.js): anything else is never sent, so a typo with a
+// stray symbol doesn't use up one of the account's tries.
+function eflCodeFormatOk(code) {
+  return /^[A-Z0-9-]{3,32}$/.test(code);
+}
 
 // -- The code kept in this browser ---------------------------------
 function eflStoredCode() {
@@ -350,6 +356,11 @@ async function eflRedeemCode(ev) {
   var btn = document.getElementById('pw-code-btn');
   var code = eflCleanCode(input ? input.value : '');
   if (!code) { eflCodeMessage('Enter your code.', 'bad'); return false; }
+  if (!eflCodeFormatOk(code)) {
+    eflForgetCode();   // a link's code like this would never work
+    eflCodeMessage('A code is 3 to 32 letters, digits or hyphens. Check what you typed.', 'bad');
+    return false;
+  }
   eflRedeeming = true;
   var label = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }

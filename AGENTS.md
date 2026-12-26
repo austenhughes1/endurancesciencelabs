@@ -291,6 +291,8 @@ functions/report-ranges (after report-images) runs 26.
 write; no addresses in its logs: functions/mailerlite (after form-session) runs 49.
 2026-12-25, accountSetup's throttle in its own doc, in a transaction: functions/event-report
 runs 137 (with the PDF text caps above), esformlab/event-report 68.
+2026-12-25, typed access codes at least 8 characters, malformed codes not sent:
+functions/access-codes runs 156, esformlab/access-codes 115 (with the pinned fingerprints and text caps above).
 
 ## Conventions
 

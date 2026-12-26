@@ -44,6 +44,13 @@ const MAX_REDEEM_BY_MS = 2 * 366 * DAY_MS;
 // Generated codes: no 0/O, 1/I/L, so a code read out on air is typed right.
 const GEN_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const GEN_LENGTH = 8;
+// A code the admin types is at least as long as a generated one. Free accounts
+// are easy to make and the throttle is per account (FAIL_LIMIT), so a short
+// code can be swept: 3 characters of [A-Z0-9-] are 37^3 = 50,653 codes, which
+// 176 fresh accounts can try in a day; 8 are 37^8 (3.5 trillion). A shorter
+// code made before this still redeems (normalizeCode reads 3 to 32); the admin
+// turns those off. A word or a name can be guessed at any length.
+const NEW_CODE_MIN = GEN_LENGTH;
 const ANALYSIS_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 // Hook for the pass / grant / Full Access check (verifyActivePass in index.js),
@@ -272,8 +279,8 @@ function requireAdmin(request) {
 async function createCode(data, nowMs) {
   const typed = typeof data.code === "string" && data.code.trim() !== "";
   const code = typed ? normalizeCode(data.code) : null;
-  if (typed && !code) {
-    throw new HttpsError("invalid-argument", "A code is 3 to 32 letters, digits or hyphens.");
+  if (typed && (!code || code.length < NEW_CODE_MIN)) {
+    throw new HttpsError("invalid-argument", "A code you type is " + NEW_CODE_MIN + " to 32 letters, digits or hyphens.");
   }
   const redeemBy = num(data.redeemBy) ? Math.floor(data.redeemBy) : null;
   if (redeemBy === null || redeemBy <= nowMs || redeemBy > nowMs + MAX_REDEEM_BY_MS) {
@@ -380,7 +387,7 @@ module.exports = {
   adminCreateAccessCode, adminListAccessCodes, adminSetAccessCodeActive,
   setFullAccessCheck, creditUnlocks,
   // for tests and index.js
-  ADMIN_UID, CREDIT_DAYS, FAIL_LIMIT, FAIL_WINDOW_MS,
+  ADMIN_UID, CREDIT_DAYS, FAIL_LIMIT, FAIL_WINDOW_MS, GEN_LENGTH, NEW_CODE_MIN,
   normalizeCode, generateCode, canonicalAnalysis, fingerprintSavedDoc, fingerprintPayload, hasReport,
   redeem, spend, createCode, listCodes, setActive,
 };

@@ -9,7 +9,8 @@
 //   - redeeming: wrong, expired, turned off, fully used, already redeemed,
 //     "you already have access" (which uses nothing up); one redemption per
 //     account per code; the cap holds when many redeem at once; failed tries
-//     are throttled per account;
+//     are throttled per account; a code the admin types is at least as long
+//     as a generated one, and an older short code still redeems;
 //   - spending: one credit unlocks one saved analysis; again on the same
 //     analysis uses nothing; a second analysis needs a second credit; a
 //     credit lapses 30 days after redemption; pass holders never spend;
@@ -181,6 +182,19 @@ async function main() {
   await rejects('max not whole', ac.createCode({ redeemBy: T0 + DAY, maxRedemptions: 2.5 }, T0), 'invalid-argument');
   await rejects('max as text', ac.createCode({ redeemBy: T0 + DAY, maxRedemptions: '5' }, T0), 'invalid-argument');
   await rejects('bad code text', ac.createCode({ code: 'no/slashes', redeemBy: T0 + DAY, maxRedemptions: 5 }, T0), 'invalid-argument');
+  // Typed codes are at least as long as a generated one: free accounts make a
+  // short code easy to sweep (37^3 = 50,653 codes at six tries per account per
+  // half hour).
+  eq('a typed code is at least the generated length', [ac.NEW_CODE_MIN, ac.GEN_LENGTH], [8, 8]);
+  await rejects('3 characters: refused', ac.createCode({ code: 'tbr', redeemBy: T0 + DAY, maxRedemptions: 5 }, T0), 'invalid-argument');
+  await rejects('7 characters: refused', ac.createCode({ code: 'podcast', redeemBy: T0 + DAY, maxRedemptions: 5 }, T0), 'invalid-argument');
+  await rejects('7 after spaces are dropped: refused', ac.createCode({ code: ' pod cast ', redeemBy: T0 + DAY, maxRedemptions: 5 }, T0), 'invalid-argument');
+  ok('... nothing made', !store.has('accessCodes/TBR') && !store.has('accessCodes/PODCAST'));
+  var tooShort = null;
+  try { await ac.createCode({ code: 'run-26', redeemBy: T0 + DAY, maxRedemptions: 5 }, T0); } catch (e) { tooShort = e.message; }
+  eq('... the admin is told the length', tooShort, 'A code you type is 8 to 32 letters, digits or hyphens.');
+  eq('8 characters: made', await ac.createCode({ code: 'podcast1', redeemBy: T0 + DAY, maxRedemptions: 5 }, T0), { code: 'PODCAST1' });
+  eq('32 characters: made', (await ac.createCode({ code: 'A'.repeat(32), redeemBy: T0 + DAY, maxRedemptions: 5 }, T0)).code.length, 32);
   var viaCall = await ac.adminCreateAccessCode({ auth: { uid: ADMIN }, data: { code: 'calltest', redeemBy: Date.now() + DAY, maxRedemptions: 3 } });
   eq('the admin callable makes one', viaCall, { code: 'CALLTEST' });
 
@@ -214,6 +228,8 @@ async function main() {
   eq('turned off: expired', await ac.redeem('u4', 'OFF', T0), { status: 'expired' });
   eq('not a code at all: wrong', await ac.redeem('u4', '!!', T0), { status: 'wrong' });
   eq('u4 has three failed tries', doc('accessCodeAttempts/u4').failures.length, 3);
+  putCode('TBR');
+  eq('a 3-character code made before the 8-character minimum still redeems', (await ac.redeem('u4', 'tbr', T0)).status, 'redeemed');
 
   // The cap holds when many accounts redeem at the same moment.
   putCode('RUSH', { maxRedemptions: 3 });

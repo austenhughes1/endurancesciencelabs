@@ -8,7 +8,8 @@
 // what the server wrote.
 //   - /esformlab/?code=...: kept in this browser, taken off the address,
 //     fills the paywall's field; one message on arrival (signed out, signed
-//     in, already has access);
+//     in, already has access); a code the server could never know is not
+//     sent (the page's format check is the server's normalizeCode);
 //   - the paywall states: no credit (pass offer, code field), a message for
 //     each answer of the server, a credit to use (offer with code and date),
 //     the confirm step, the analysis unlocked (no blur, no paywall), another
@@ -304,6 +305,25 @@ async function main() {
   }
   eq('empty field', await redeem('  '), 'Enter your code.');
   eq('... nothing sent', calls.length, 0);
+  // A code the server could never know is not sent, so it uses no try.
+  var FORMAT_MSG = 'A code is 3 to 32 letters, digits or hyphens. Check what you typed.';
+  ['pod/cast', 'ab', 'POD_CAST', 'A'.repeat(33), 'código'].forEach(function (bad) {
+    el('pw-code-input').value = bad; calls.length = 0;
+    // eflRedeemCode refuses before its first await, so the message is there now.
+    run('eflRedeemCode({ preventDefault: function () {} })');
+    eq('malformed "' + bad.slice(0, 12) + '": says what a code is', el('pw-code-msg').textContent, FORMAT_MSG);
+    eq('... nothing sent', calls.length, 0);
+  });
+  ok('... no failed try on the account', !ff.store.has('accessCodeAttempts/u1'));
+  run('eflKeepCode("POD/CAST")');
+  eq('a malformed code from a link is forgotten once refused', (await redeem('POD/CAST'), localStore.has('eflAccessCode')), false);
+  run('eflKeepCode("PODCAST")');
+  // The page's check and the server's agree.
+  ['podcast', ' pod cast-26 ', 'ab', 'abc', 'A'.repeat(32), 'A'.repeat(33), 'A'.repeat(45), 'POD/CAST', '../users', 'x_y_z', 'ÄBC', '---', '\tTBR\n']
+    .forEach(function (raw) {
+      var onPage = run('eflCodeFormatOk(eflCleanCode(' + JSON.stringify(raw) + '))');
+      eq('format check matches the server for ' + JSON.stringify(raw).slice(0, 14), onPage, server.normalizeCode(raw) !== null);
+    });
   eq('wrong code', await redeem('NOPE'), 'That code isn’t right. Check the spelling and try again.');
   ok('... shown as a problem', el('pw-code-msg').className.indexOf('pw-code-msg--bad') !== -1);
   ok('... a final answer: the link’s code is forgotten', !localStore.has('eflAccessCode'));

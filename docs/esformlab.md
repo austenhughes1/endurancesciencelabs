@@ -2811,8 +2811,17 @@ accessCodeAttempts/{uid}      failures: [ms, ...] in the last 30 minutes. No cli
 The doc id `{CODE}__{uid}` is what makes one redemption per account per code. Codes
 are stored upper case; what the user types has its spaces dropped and is upper-cased
 (3 to 32 letters, digits, hyphens). Generated codes are 8 characters without
-look-alikes (no 0/O, 1/I/L). `adminDeleteUser` deletes an account's credits and
-failed tries; the code's counts stay.
+look-alikes (no 0/O, 1/I/L). A code the admin types is at least 8 characters too
+(`NEW_CODE_MIN`, `createCode`). Free accounts are easy to make and the throttle
+below is per account, so a short code can be swept: 3 characters of [A-Z0-9-] are
+37^3 = 50,653 codes, which about 176 fresh accounts can try in a day at six tries
+per half hour each; 4 characters are 1.9 million, 8 are 37^8 (3.5 trillion). A
+shorter code made before the minimum still redeems: it can still be swept, so turn it
+off and make a new one. Length does not protect a word or a name: a podcast's name
+is a likely guess at any length, and a generated code is the safest. There is no
+limit for every account together: it would let anyone with a few free accounts
+block the right code for every listener. `adminDeleteUser` deletes an account's
+credits and failed tries; the code's counts stay.
 
 **Callables** (`functions/access-codes.js`, exported from `index.js`):
 
@@ -2875,7 +2884,9 @@ credits (or check both versions in `creditUnlocks`) before the change ships.
   is waiting; "Have a code?" opens or folds it by hand.
 - Redeem shows the server's answer under the field. It is refused while acting as
   someone (`esLabs.requireNotActing`), and the stored code is forgotten after any
-  final answer (not after `throttled` or a network failure).
+  final answer (not after `throttled` or a network failure). A code the server
+  could never know (not 3 to 32 letters, digits or hyphens, `eflCodeFormatOk`) is
+  not sent: the field says what a code is, and no try is used.
 - The page watches the user's own `accessCredits` (never while acting: the admin has
   access and may not read them). With an unspent, unlapsed credit the paywall card
   starts with "Your free full report … Use my free report on this analysis". After a
