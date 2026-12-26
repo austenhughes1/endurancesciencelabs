@@ -13,6 +13,7 @@
 var AC_SITE = 'https://endurancesciencelabs.com';
 var acCodes = [];
 var acLoaded = false;
+var acGen = 0;   // goes up on sign-out, so an answer that arrives after it is dropped
 
 function acEsc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -70,12 +71,15 @@ function acError(e) { return (e && e.message) ? e.message : 'Something went wron
 
 function acLoad() {
   var table = document.getElementById('ac-table');
+  var gen = acGen;
   table.setAttribute('aria-busy', 'true');
   return acFns().httpsCallable('adminListAccessCodes')().then(function (res) {
+    if (gen !== acGen) return;
     acCodes = (res && res.data && res.data.codes) || [];
     document.getElementById('ac-body').innerHTML = acRowsHtml(acCodes);
     acLoaded = true;
   }).catch(function (e) {
+    if (gen !== acGen) return;
     document.getElementById('ac-body').innerHTML = '<tr><td colspan="9" class="esl-field-error">Could not load the codes: ' + acEsc(acError(e)) + '</td></tr>';
   }).then(function () { table.removeAttribute('aria-busy'); });
 }
@@ -96,7 +100,9 @@ function acCreate(ev) {
     note: document.getElementById('ac-note').value.trim()
   };
   btn.disabled = true; btn.textContent = 'Creating…';
+  var gen = acGen;
   acFns().httpsCallable('adminCreateAccessCode')(payload).then(function (res) {
+    if (gen !== acGen) return;
     var code = res && res.data && res.data.code;
     document.getElementById('ac-made').innerHTML = '<div class="esl-callout" role="note"><p class="esl-callout-title">Code ' +
       acEsc(code) + ' is live</p>Share it as typed, or as this link (it fills the code in after sign-in):<br>' +
@@ -132,6 +138,16 @@ function acCopy(code) {
   }
 }
 
+// Signed out, or another account: the codes leave the page, not only the view,
+// so nobody at this tab can read them afterwards (the page doesn't reload).
+function acForget() {
+  acGen++;
+  acCodes = [];
+  acLoaded = false;
+  document.getElementById('ac-body').innerHTML = '';
+  document.getElementById('ac-made').innerHTML = '';
+}
+
 if (typeof esLabs !== 'undefined' && document.getElementById('ac-app')) {
   esLabs.mountNav('#ac-nav', { active: '' });
   esLabs.mountAuthGate('#ac-gate', {
@@ -158,6 +174,7 @@ if (typeof esLabs !== 'undefined' && document.getElementById('ac-app')) {
       if (!acLoaded) acLoad();
     } else {
       app.classList.remove('show');
+      acForget();
     }
   });
 }

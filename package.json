@@ -46,6 +46,7 @@
     "node shared/analytics.test.js",
     "node shared/temp-password.test.js",
     "node shared/pass-prices.test.js",
+    "node shared/sign-out.test.js",
     "node shared/run-load-model.test.js",
     "node shared/run-dynamics-format.test.js",
     "node shared/run-dynamics-archive.test.js",

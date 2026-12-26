@@ -287,11 +287,13 @@ siblings of `<main>` shown by adding class `open`.
    screens 820 px wide or less, without its bullets) the gate's aside
    (`opts.aside` in `mountAuthGate`) offers the one-on-one session: "Rather go through
    your form with a coach?", $150 one-time and a teal "Book a session" button. Signed
-   out, Book keeps the choice in `sessionStorage` (`eflBookSessionAt`) for this tab,
-   says "First, sign in or create your free account. Checkout for your session opens
-   right after." and moves focus to Continue with Google; the next sign-in within 30
-   minutes opens the session checkout (`bookSessionFromGate`,
-   `eflContinueSessionBooking`, auth-paywall.js).
+   out, Book keeps the choice in this page only (`eflBookAt`, nothing in the
+   browser's storage), says "First, sign in or create your free account. Checkout for
+   your session opens right after." and moves focus to Continue with Google; the next
+   sign-in on the page within 30 minutes asks "Continue to book your Running Form
+   Analysis Session? Checkout opens next." and, on OK, opens the session checkout, so
+   on a shared device nobody else is sent there by the click (`bookSessionFromGate`,
+   `eflContinueSessionBooking`, auth-paywall.js). The choice is used once, asked or not.
 4. The nav is the shared site nav with four esFormLab extras (`index.html:680-696`): a
    pass chip ("Pass active · Full Access", "Pass active · until <date>" or "Pass
    active"), "My Sessions" (signed in only), "↩ New analysis" (only while a session
@@ -2620,12 +2622,14 @@ Try again."
 |---|---|---|
 | `esl-theme` | localStorage | `'light'` selects the light theme (written by `shared/site.js`) |
 | `esfl-tour-done` | localStorage | `'1'` once the tour has ended in any way; per browser, not per account |
-| `esformlab_resume_id` | localStorage | id of the session to reopen after returning from checkout |
+| `esformlab_resume_id` | localStorage | id of the session to reopen after returning from checkout; `esLabs.signOut()` on any page removes it |
+| `eflAccessCode` | localStorage | `{code, at}`: the code from a `?code=` link, for 30 days (12.5); `esLabs.signOut()` on any page removes it |
 | `eslActAs` | sessionStorage | the athlete the admin is acting as, per tab (written by `shared/site.js`; honoured only for the admin) |
 | `window.__eflSavedThisRun` | global | the id of the document holding this run, set by Save and by the pre-checkout autosave; `false` after any change to the analysis (`eflAnalysisChanged`, 4.7), after `resetApp`, and when that document is deleted. Suppresses the "hasn't been saved" confirm when opening a saved session (the New analysis confirm ignores it) and lets the autosave reuse the document |
 | `window.eflSavedFrameImages` | global | `{docId, images: {phaseKey: dataURL}}` for the saved session on screen when this browser kept its frames, else `null`; read by `capturePhaseImages` only while `docId` is `currentSavedId` |
 | `eflClipSwapped` | global | `{side, front, back}`: which clips' left/right labels are reversed (Swap L/R, 4.6); cleared by a new scan, Re-scan, New analysis and a cancelled scan |
 | `esformlab-local` / `frameSnapshots` | IndexedDB | the phase frames the pre-checkout autosave kept, so the PDF after checkout has them. Key `uid + '/' + docId`, value `{images, savedAt}`; only phase keys with JPEG or PNG data URLs. Never uploaded. At most 5 kept (the oldest beyond 5 are pruned on each write) and none older than 30 days (an older one is deleted when read). Deleted with its session; all cleared on a change of user while the page is open (4.1); and once auth resolves on each page load, every other account's are deleted (all of them when signed out; while acting as an athlete, the admin's own are kept), so an expired session does not leave them; `esLabs.signOut()` on any page also deletes the whole `esformlab-local` database (best effort, `shared/site.js`). Any IndexedDB failure only means no snapshot, never a blocked checkout or session (`saved-analyses.js:256-400`, `auth-paywall.js:92-104`) |
+| `eflBookAt` | global | when Book was pressed on the sign-in screen, in this page only; used once by the next sign-in within 30 minutes, which asks before opening the session checkout (4.1) |
 | `window.__eflLiveSex` | global | the live sex choice while a saved session is on screen |
 | `currentSavedId` | global | id of the saved session on screen, else `null`; picks the PDF's name and date and is the session resumed after checkout |
 | `eflNoFront` | global (`gait-data.js`) | `true` when the session on screen has no front clip; set at Analyze and at the start of every scan from the upload, from `noFront` when a saved session opens, `false` after `resetApp` (section 5.7) |
@@ -2879,7 +2883,9 @@ credits (or check both versions in `creditUnlocks`) before the change ships.
 **On the page** (`access-codes.js`):
 
 - `/esformlab/?code=XXXX`: the code goes to `localStorage.eflAccessCode` (30 days)
-  and off the address bar, so it survives sign-in, sign-up and a Google redirect. One
+  and off the address bar, so it survives sign-in, sign-up and a Google redirect. A
+  sign-out on any page forgets it (`esLabs.signOut`, `shared/site.js`), so the next
+  person at the browser isn't offered it. One
   toast says it is saved (signed out: sign in first; with a pass: not needed, and it
   is forgotten). The paywall's code field is filled with it.
 - The paywall's code field ("Have a code?") is open by default for everyone the

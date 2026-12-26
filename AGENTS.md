@@ -91,7 +91,9 @@ shared/             modules used across pages: site.js/.css, run-dynamics.js (vi
                     and asks someone added with a temporary password to choose
                     their own (temp-password.test.js). pass-prices.test.js checks
                     that its pass and coaching prices, the 90-day pass and its
-                    price-ID reader match functions/index.js and coaching/index.html
+                    price-ID reader match functions/index.js and coaching/index.html;
+                    signOut clears esFormLab's frames and keys in the browser
+                    (sign-out.test.js)
 reference-data/     admin reference tables and measurement frameworks
 functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     comparison-renderer.js, esformlab-report-data.js (the PDFs'
@@ -148,7 +150,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-five suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-six suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -161,6 +163,7 @@ The suites one by one:
 node shared/analytics.test.js
 node shared/temp-password.test.js
 node shared/pass-prices.test.js
+node shared/sign-out.test.js
 node shared/run-load-model.test.js
 node shared/run-dynamics-format.test.js
 node shared/run-dynamics-archive.test.js
@@ -296,6 +299,9 @@ runs 137 (with the PDF text caps above), esformlab/event-report 68.
 functions/access-codes runs 156, esformlab/access-codes 115 (with the pinned fingerprints and text caps above).
 2026-12-25, frame labels by the admin, and deletion of labels and bell items about an
 account: functions/delete-user (after admin/users/add-user) runs 24; esformlab/page-flows 206.
+2026-12-25, sign-out clears esFormLab's keys, Google asks which account, Book asks before
+checkout: shared/sign-out (after shared/pass-prices) runs 16; esformlab/access-codes 119 (the
+admin page drops its codes on sign-out); esformlab/saved-analyses 239.
 
 ## Conventions
 

@@ -23,7 +23,9 @@
 //   - nothing is redeemed or spent while the admin acts as someone, and no
 //     credits are read then;
 //   - Compare stays on the pass; the track() events are listed in
-//     docs/analytics.md.
+//     docs/analytics.md;
+//   - the admin page (admin/codes/app.js) drops its codes from the page on
+//     sign-out, and a list that arrives after it.
 // Run with plain node:
 //
 //   node esformlab/access-codes.test.js
@@ -513,6 +515,48 @@ async function main() {
   has('admin list: off, with a way back on', rows, 'data-ac-toggle="OFF" data-ac-on="1">Turn on<');
   has('admin list: turn off', rows, 'data-ac-toggle="ON" data-ac-on="0">Turn off<');
   has('admin list: empty', vm.runInContext('acRowsHtml([])', actx), 'No codes yet.');
+
+  // The admin page signed out: the codes leave the page, not only the view.
+  var pEls = {};
+  var pEl = function (id) {
+    if (!pEls[id]) {
+      var cls = new Set();
+      pEls[id] = { id: id, innerHTML: '', value: '', textContent: '', attrs: {},
+        classList: { add: function (c) { cls.add(c); }, remove: function (c) { cls.delete(c); }, contains: function (c) { return cls.has(c); } },
+        setAttribute: function (k, v) { this.attrs[k] = String(v); }, removeAttribute: function (k) { delete this.attrs[k]; },
+        addEventListener: function () {} };
+    }
+    return pEls[id];
+  };
+  var pAuth = null, pAnswers = [];
+  var pCtx = {
+    console: console, Promise: Promise, Date: Date, window: {},
+    document: { getElementById: pEl, addEventListener: function () {} },
+    esLabs: {
+      ADMIN_UID: 'made-up-admin', mountNav: function () {}, mountAuthGate: function () {}, toast: function () {},
+      onAuthChange: function (cb) { pAuth = cb; },
+      firebase: { app: function () { return { functions: function () { return { httpsCallable: function () {
+        return function () { return new Promise(function (resolve) { pAnswers.push(resolve); }); };
+      } }; } }; } }
+    }
+  };
+  vm.createContext(pCtx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'admin', 'codes', 'app.js'), 'utf8'), pCtx, { filename: 'admin/codes/app.js' });
+  var madeUp = { codes: [{ code: 'MADEUP-ONE', note: 'made up', active: true, redeemBy: Date.now() + DAY, maxRedemptions: 1, redemptions: 0, spent: 0, open: 0, lapsed: 0 }] };
+  pAuth({ uid: 'made-up-admin' });
+  pAnswers.shift()({ data: madeUp });
+  await new Promise(function (r) { setImmediate(r); });
+  ok('admin page: the admin sees the codes', pEl('ac-app').classList.contains('show') && pEl('ac-body').innerHTML.indexOf('MADEUP-ONE') !== -1);
+  pEl('ac-made').innerHTML = '<div>Code MADEUP-ONE is live</div>';
+  pAuth(null);
+  eq('admin page signed out: no code left in the page', [pEl('ac-app').classList.contains('show'), pEl('ac-body').innerHTML, pEl('ac-made').innerHTML, vm.runInContext('acCodes.length', pCtx), vm.runInContext('acLoaded', pCtx)], [false, '', '', 0, false]);
+  pAuth({ uid: 'made-up-admin' });
+  var late = pAnswers.shift();
+  ok('admin page: signing back in loads the list again', typeof late === 'function');
+  pAuth({ uid: 'made-up-runner' });
+  if (late) late({ data: madeUp });
+  await new Promise(function (r) { setImmediate(r); });
+  ok('admin page: a list that arrives after a switch of account is dropped', pEl('ac-body').innerHTML === '' && vm.runInContext('acCodes.length', pCtx) === 0);
 
   console.log('access-codes (page): ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);

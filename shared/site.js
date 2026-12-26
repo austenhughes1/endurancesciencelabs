@@ -274,7 +274,11 @@ if (analyticsPage.purchase) track('purchase', { product: analyticsPage.purchase 
 // ── Sign-in API ──────────────────────────────────────────────────
 function signInGoogle(loginHint) {
   var provider = new firebase.auth.GoogleAuthProvider();
-  if (loginHint) provider.setCustomParameters({ login_hint: loginHint });
+  // Google always shows its account chooser, so on a shared device the last
+  // Google account is not signed back in without the person choosing it.
+  var params = { prompt: 'select_account' };
+  if (loginHint) params.login_hint = loginHint;
+  provider.setCustomParameters(params);
   return auth.signInWithPopup(provider)
     .then(function (cred) {
       if (cred && cred.additionalUserInfo && cred.additionalUserInfo.isNewUser) track('account-created', { method: 'google' });
@@ -293,7 +297,7 @@ function createAccount(email, pw) {
   });
 }
 function sendPasswordReset(email) { return auth.sendPasswordResetEmail(email); }
-function signOut() { clearActAs(); clearEsFormLabFrames(); return auth.signOut(); }
+function signOut() { clearActAs(); clearEsFormLabFrames(); clearEsFormLabKeys(); return auth.signOut(); }
 
 // esFormLab keeps the frames of a session taken to checkout in this browser
 // (IndexedDB 'esformlab-local', only those snapshots) so its PDF can include
@@ -301,6 +305,15 @@ function signOut() { clearActAs(); clearEsFormLabFrames(); return auth.signOut()
 // them on its next load.
 function clearEsFormLabFrames() {
   try { if (typeof indexedDB !== 'undefined' && indexedDB) indexedDB.deleteDatabase('esformlab-local'); } catch (e) {}
+}
+// esFormLab's other keys that belong to whoever is at the browser: a code from
+// a ?code= link (access-codes.js EFL_CODE_KEY) and the session to reopen after
+// checkout (auth-paywall.js). A sign-out on any page drops them, so the next
+// person in this browser doesn't get them. shared/sign-out.test.js checks these
+// names against esFormLab's.
+var ESFORMLAB_LOCAL_KEYS = ['eflAccessCode', 'esformlab_resume_id'];
+function clearEsFormLabKeys() {
+  ESFORMLAB_LOCAL_KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
 }
 
 // ── Act-as (admin-only impersonation layer) ──────────────────────

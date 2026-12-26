@@ -295,27 +295,31 @@ function startFormSessionCheckout(trigger) {
   }, 'startFormSessionCheckout');
 }
 
-// "Book a session" on the sign-in screen. Signed out, the choice is kept for this tab and the
-// visitor is pointed to the sign-in card; once they sign in (Google or email, popup or
-// redirect), eflContinueSessionBooking opens the session checkout.
-var EFL_BOOK_KEY = 'eflBookSessionAt';
+// "Book a session" on the sign-in screen. Signed out, the choice is kept in this page only
+// (eflBookAt, never in the browser's storage: Google's popup and the email forms all finish
+// in the same page load) and the visitor is pointed to the sign-in card; once they sign in,
+// eflContinueSessionBooking asks before it opens the session checkout, so on a shared device
+// the next person to sign in isn't sent there by someone else's click.
 var EFL_BOOK_TTL_MS = 30 * 60 * 1000;
+var eflBookAt = null;
 function bookSessionFromGate(btn) {
   if (currentUser) return startFormSessionCheckout(document.querySelector('.fs-card-btn') || btn);
-  try { sessionStorage.setItem(EFL_BOOK_KEY, String(Date.now())); } catch (e) {}
+  eflBookAt = Date.now();
   var host = btn && btn.closest ? btn.closest('.eslabs-gate') : null;
   var note = host ? host.querySelector('.efl-gs-note') : null;
   if (note) note.textContent = 'First, sign in or create your free account. Checkout for your session opens right after.';
   var google = host ? host.querySelector('[data-eslabs-google]') : null;
   if (google && google.focus) google.focus();
 }
-// After sign-in: open the session checkout if Book was pressed on the sign-in screen in this
-// tab within the last 30 minutes. The choice is used once. Returns true when it started.
+// After sign-in: if Book was pressed on the sign-in screen on this page within the last 30
+// minutes, ask, then open the session checkout. The choice is used once, asked or not.
+// Returns true when the checkout started.
 function eflContinueSessionBooking() {
-  var at = null;
-  try { at = sessionStorage.getItem(EFL_BOOK_KEY); sessionStorage.removeItem(EFL_BOOK_KEY); } catch (e) {}
+  var at = eflBookAt;
+  eflBookAt = null;
   var age = Date.now() - Number(at);
   if (!at || !(age >= 0 && age <= EFL_BOOK_TTL_MS)) return false;
+  if (!window.confirm('Continue to book your Running Form Analysis Session? Checkout opens next.')) return false;
   startFormSessionCheckout(document.querySelector('.fs-card-btn'));
   return true;
 }
