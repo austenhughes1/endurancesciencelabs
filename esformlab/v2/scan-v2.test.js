@@ -175,6 +175,18 @@ eq('legSwap: empty array', C.legSwapAt([], 0), false);
   eq('warn: an unpicked phase is not "placed"', w, []);
   eq('warn: no gait result', C.viewWarnings('back', {}, null, labels), []);
 
+  // a clip that looks like the other view: most of the runner's frames relabelled (gait-events
+  // diag.mirrorShare); the made-up shares straddle the one-half line
+  var fbMir = function (share) { return { phases: { l: 4, r: 12 }, contacts: [], diag: { mids: 8, confidence: { l: 0.4, r: 0.3 }, mirrorShare: share } }; };
+  eq('warn: front clip that looks like a back view', C.viewWarnings('front', {}, fbMir(0.93), labels), [
+    'Most of the front clip’s poses look like a back view, so left and right may be on the wrong legs — if it was filmed from behind, put it in the Back view box and re-scan; if not, check left and right on the front cards before you review.']);
+  eq('warn: back clip that looks like a front view', C.viewWarnings('back', {}, fbMir(0.51), labels), [
+    'Most of the back clip’s poses look like a front view, so left and right may be on the wrong legs — if it was filmed from the front, put it in the Front view box and re-scan; if not, check left and right on the back cards before you review.']);
+  eq('warn: half the frames relabelled is not most', C.viewWarnings('front', {}, fbMir(0.5), labels), []);
+  eq('warn: a few frames relabelled (MoveNet mirrored them) says nothing', C.viewWarnings('back', {}, fbMir(0.04), labels), []);
+  eq('warn: no share (too few frames) says nothing', C.viewWarnings('front', {}, fbMir(null), labels), []);
+  eq('warn: a side clip never gets it', C.viewWarnings('side', {}, { phases: good.phases, contacts: full, diag: Object.assign({ mirrorShare: 1 }, good.diag) }, labels), []);
+
   // another person, or the runner on another pass (gait-events diag.tracks / pickTrk)
   var two = { main: 1, count: { 0: 30, 1: 51 } };
   var allMain = { l_foot: 1, r_foot: 1, l_toe: 1, r_toe: 1, mid: 1 };
@@ -612,7 +624,8 @@ function runScan(opts) {
             diag: { confidence: { l_foot: 0.8, r_foot: 0.7, l_toe: 0.6, r_toe: 0.9, mid: 0.5 }, legSwap: false,
               dir: 1, facingAt: input.frames.map(function (f, k) { return k < 45 ? 1 : -1; }) } };
         }
-        return { phases: { l: 4, r: 12 }, contacts: [], diag: { mids: 8, confidence: { l: 0.5, r: 0.5 }, legSwap: false, armSwap: !!opts.fbArmSwap } };
+        return { phases: { l: 4, r: 12 }, contacts: [], diag: { mids: 8, confidence: { l: 0.5, r: 0.5 }, legSwap: false, armSwap: !!opts.fbArmSwap,
+          mirrorShare: opts.fbMirrorShare ? opts.fbMirrorShare[input.view] : 0 } };
       }
     }
   };
@@ -802,6 +815,15 @@ async function scanChecks() {
   var mostly = await scanned({ front: null, uploadFront: false, isSideView: function (k) { return k[0].x >= 5; } });
   eq('wrong view: 5 in 7 side poses frontal: the warning', mostly.log.warnings, [WRONG_VIEW]);
 
+  // the front and back clips in each other's boxes: gait-events relabelled most of each clip's
+  // frames (diag.mirrorShare), and the scan says so for each
+  var crossed = await scanned({ front: clipStore('front'), uploadFront: true, fbMirrorShare: { front: 0.97, back: 0.9 } });
+  ok('wrong box: resolves', !crossed.threw, crossed.threw);
+  eq('wrong box: one warning per clip, front first', crossed.log.warnings.map(function (w) { return (/^Most of the (\w+) clip’s poses look like a (\w+) view,/.exec(w) || []).slice(1); }),
+    [['front', 'back'], ['back', 'front']]);
+  var oneWrong = await scanned({ front: null, uploadFront: false, fbMirrorShare: { back: 0.88 } });
+  eq('wrong box: no front clip, a front clip in the back box: the warning names the Front view box',
+    oneWrong.log.warnings.map(function (w) { return /put it in the Front view box/.test(w); }), [true]);
   await detectorSwitchChecks();
 }
 

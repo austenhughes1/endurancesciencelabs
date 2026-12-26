@@ -38,7 +38,9 @@
 //                     each leg), swaps, spikes, P.
 //   diag, front/back: facing 'toward'|'away', legSwap and armSwap (per input frame: hips, knees,
 //                     ankles / shoulders, elbows, wrists, eyes, ears relabelled into anatomical
-//                     order), confidence, tracks, pickTrk, mirrored, mids, P.
+//                     order), confidence, tracks, pickTrk, mirrored, mirrorShare (share of the
+//                     runner's frames whose legs were relabelled, or null; above one half the
+//                     clip looks like the other view), mids, P.
 //
 // Nothing else is known. The runner's facing direction is inferred here, per
 // track. Leg identity is MoveNet's own left/right labels: in a side view the
@@ -861,6 +863,16 @@ var EslGaitEvents = (function () {
     var mir = fixMirror(S, view);
     var T = trackInfo(S);
     var n = S.n, q, k, leg;
+    // Share of the runner's (main track's) frames whose legs were relabelled; null with fewer than
+    // 10 frames. MoveNet mirrors a runner on a few frames of a clip in the right slot; most of them
+    // relabelled means the clip shows the other view (a back clip in the front slot, or the
+    // reverse), and every relabel then puts left on the runner's right (scan-v2 warns).
+    var mj = 0, mf = 0;
+    for (q = 0; q < n; q++) {
+      if (!S.hipL[0][q] || !S.hipL[1][q] || (T.main != null && S.trk[q] !== T.main)) continue;
+      mj++; if (mir.flag[q]) mf++;
+    }
+    var mirrorShare = mj >= 10 ? Math.round(mf / mj * 100) / 100 : null;
     // trunk centre height (hips + shoulders), and per-leg ankle depth below the hips, in trunk lengths
     var cy = [], e = [[], []];
     for (q = 0; q < n; q++) {
@@ -1011,7 +1023,7 @@ var EslGaitEvents = (function () {
       var qm = S.i.indexOf(picks[mv]);
       picks[mv] = S.i[nearestFree(S, qm, used, true)]; conf[mv] = null;
     }
-    return { phases: picks, contacts: [], P: P, mirrored: mir.fixed, mirrorFlag: mir.flag, armFlag: mir.armFlag, mids: mids.length, confidence: conf, T: T };
+    return { phases: picks, contacts: [], P: P, mirrored: mir.fixed, mirrorShare: mirrorShare, mirrorFlag: mir.flag, armFlag: mir.armFlag, mids: mids.length, confidence: conf, T: T };
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1097,7 +1109,7 @@ var EslGaitEvents = (function () {
     }
     var fb = detectFrontBack(S, view);
     return { phases: fb.phases, contacts: fb.contacts, diag: {
-      view: view, facing: view === 'front' ? 'toward' : 'away', P: fb.P, mirrored: fb.mirrored, mids: fb.mids,
+      view: view, facing: view === 'front' ? 'toward' : 'away', P: fb.P, mirrored: fb.mirrored, mirrorShare: fb.mirrorShare, mids: fb.mids,
       legSwap: perInputFrame(frames, fb.mirrorFlag),
       armSwap: perInputFrame(frames, fb.armFlag),
       tracks: trackDiag(fb.T), pickTrk: pickTracks(S, fb.phases),

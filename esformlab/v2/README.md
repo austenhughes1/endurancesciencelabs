@@ -125,8 +125,13 @@ of 7 back clips put in the side slot); its text starts "Most of the side clip's
 poses". New scan warnings appear when someone else moves across the runner, when the clip
 also shows another person, another pass or another shot (naming the cards whose
 frames come from it, if any), when the far leg looks hidden (naming the cards that
-may show the other leg), when a clip has few strides, or when a pick was placed
-from the surrounding steps. A frame the
+may show the other leg), when a clip has few strides, when a pick was placed
+from the surrounding steps, or when most of a front or back clip's frames had their
+legs relabelled for the slot (`diag.mirrorShare` above one half: the clip looks like
+the other view, a back clip in the front box or the reverse, and the relabel puts
+every left/right result on the other leg; on the lab's 19 labelled front/back clip
+views the share was at most 0.19 in their own slot and at least 0.81 in the other).
+A frame the
 user picks where the tracker did not follow the runner (or any frame of a clip
 where no runner was tracked) is posed by a single-frame search, as v1 posed any
 chosen frame. If the user uploads before Thunder has loaded, the scan waits for
@@ -206,7 +211,9 @@ labellers agreed, which makes them a somewhat easier test.
 - A clip that holds both a front and a back pass of the runner can put the front
   slot's picks in the back pass, or the other way round (both picks in 3 of the 7
   slot runs on the lab's labelled mixed clips): isSideView tells side from
-  front/back, not front from back.
+  front/back, not front from back. Such a clip gets the wrong-box warning only when
+  the other pass holds most of the frames on the runner's track; a pick in the other
+  pass still shows left and right swapped.
 - On the lab's front and back clips (25 clip views, 4,250 posed frames) MoveNet
   mirrored the whole body on 2% of frames, the legs alone on 0.2% and the upper
   body alone on 0.1%; none of the 50 picks landed on such a frame. A hidden far

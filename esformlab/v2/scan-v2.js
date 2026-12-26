@@ -210,6 +210,17 @@ var EslScanV2 = (function () {
       msgs.push('The ' + name + ' clip also shows someone else or another pass — check that each ' + name + ' frame shows the right runner.');
     }
     if (!gait) return msgs;
+    // Most of the runner's frames had their legs relabelled for this slot (gait-events
+    // mirrorShare): the clip looks like the other view (a back clip in the front slot, or the
+    // reverse), and the relabel then puts every left/right result on the other leg. On the lab's
+    // 19 labelled front/back clip views the share was at most 0.19 in their own slot and at least
+    // 0.81 in the other one. The labels are left as relabelled: only the user knows which it is.
+    if (view !== 'side' && typeof d.mirrorShare === 'number' && d.mirrorShare > 0.5) {
+      var other = view === 'front' ? 'back' : 'front';
+      msgs.push('Most of the ' + name + ' clip’s poses look like a ' + other + ' view, so left and right may be on the wrong legs — if it was filmed from ' +
+        (other === 'back' ? 'behind' : 'the front') + ', put it in the ' + VIEW_LABEL[other] + ' view box and re-scan; if not, check left and right on the ' +
+        name + ' cards before you review.');
+    }
     if (view === 'side') {
       var full = (gait.contacts || []).filter(function (c) { return c && c.strike != null && c.toeOff != null; }).length;
       if (full < 2) {

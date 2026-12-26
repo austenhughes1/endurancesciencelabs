@@ -556,6 +556,7 @@ section('side, duplicate frames (every 2nd picture repeated: 15 fps content in 3
       ok(view + ' ' + fps + ': mid-stances found from the trunk bob, picks carry a confidence',
         out.diag.mids > 0 && typeof out.diag.confidence.l === 'number' && typeof out.diag.confidence.r === 'number',
         { mids: out.diag.mids, confidence: out.diag.confidence });
+      eq(view + ' ' + fps + ': in its own slot no frame relabelled (mirrorShare 0)', out.diag.mirrorShare, 0);
     });
   });
   section(view + ', 30 fps, MoveNet mirrors the leg labels for ~0.2 s', function () {
@@ -575,11 +576,33 @@ section('side, duplicate frames (every 2nd picture repeated: 15 fps content in 3
     checkLegSwap(view + ' body mirrored', sim, out);
     eq(view + ' body mirrored: armSwap true exactly on the mirrored frames', JSON.stringify(out.diag.armSwap), JSON.stringify(sim.swapped));
   });
-  section(view + ', 30 fps, the whole clip mirrored (a ' + (view === 'front' ? 'back' : 'front') + ' clip in the ' + view + ' slot)', function () {
+  // Every frame's labels the other way round for the slot. From the poses alone this is the same
+  // as a clip of the other view in this slot (next section): every frame is relabelled, and
+  // mirrorShare says so (scan-v2 then warns that the clip may be in the wrong box).
+  section(view + ', 30 fps, every frame\'s labels the other way round for the slot', function () {
     var sim = runner({ view: view, fps: 30, dur: 3.0, swap: [0, 3], swapWhat: 'body', seed: view === 'front' ? 923 : 924 });
     var out = G.detect(sim.input);
     ok(view + ' all mirrored: legs relabelled on every frame', out.diag.legSwap.every(Boolean));
     ok(view + ' all mirrored: arms relabelled on every frame', out.diag.armSwap.every(Boolean));
+    eq(view + ' all mirrored: mirrorShare 1', out.diag.mirrorShare, 1);
+  });
+  // A true clip of the other view, labelled anatomically, put in this slot: the relabel puts left
+  // on the runner's right on (nearly) every frame. mirrorShare is above one half; in its own slot 0.
+  section(view + ', 30 fps, a ' + (view === 'front' ? 'back' : 'front') + ' clip in the ' + view + ' slot', function () {
+    var other = view === 'front' ? 'back' : 'front';
+    [11, 12, 13].forEach(function (seed) {
+      var sim = runner({ view: other, fps: 30, dur: 3.0, seed: seed });
+      var own = G.detect(sim.input);
+      var out = G.detect({ view: view, meta: sim.input.meta, frames: sim.input.frames, manifest: { view: view } });
+      eq(other + ' clip seed ' + seed + ', own slot: mirrorShare 0', own.diag.mirrorShare, 0);
+      ok(other + ' clip seed ' + seed + ' in the ' + view + ' slot: mirrorShare above one half', out.diag.mirrorShare > 0.5, out.diag.mirrorShare);
+      ok(other + ' clip seed ' + seed + ' in the ' + view + ' slot: legs relabelled on most frames',
+        out.diag.legSwap.filter(Boolean).length * 2 > out.diag.legSwap.length, out.diag.legSwap.filter(Boolean).length);
+    });
+  });
+  section(view + ', 30 fps, under 10 frames with both hips: no mirrorShare', function () {
+    var sim = runner({ view: view, fps: 30, dur: 0.3, seed: view === 'front' ? 929 : 930 });
+    eq(view + ' 9 frames: mirrorShare null', G.detect(sim.input).diag.mirrorShare, null);
   });
   section(view + ', 30 fps, MoveNet mirrors the legs only: the arms keep their labels', function () {
     var sim = runner({ view: view, fps: 30, dur: 3.0, swap: [1.2, 1.4], seed: view === 'front' ? 925 : 926 });

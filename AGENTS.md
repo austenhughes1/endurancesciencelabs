@@ -316,6 +316,8 @@ labels record it too).
 check: esformlab/gait-metrics runs 286; functions/esformlab-report-data 181, or 211 with
 `npm install`.
 2026-12-25, SRI on every static CDN script tag: shared/cdn-sri (after shared/sign-out) runs 547.
+2026-12-25, a front or back clip that looks like the other view is flagged: esformlab/v2/gait-events
+runs 805, esformlab/v2/scan-v2 334 (with the detector switch checks above).
 
 ## Conventions
 
