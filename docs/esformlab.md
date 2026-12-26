@@ -2838,6 +2838,15 @@ readings, and front phases when `noFront`, are left out; issues are `cleanIssues
 Names, dates, frame times and images are not part of it. A changed angle, finding,
 grading sex or side-view verdict is a different analysis.
 
+A spent credit keeps only that hash, so the canonical form is a contract with every
+credit already spent: a change to it, or to what it reads from
+`esformlab-report-data.js` (the phase metrics, `cleanIssues` and its 500-character
+cap, the front/back keys), stops each spent credit unlocking its PDF. Both
+access-codes suites check three made-up analyses against hex values pinned in
+`functions/access-codes-pins.js`, page and server. Never update a pinned hex to make
+them pass: keep `v: 1`, add the new form as `v: 2` beside it, and migrate the
+credits (or check both versions in `creditUnlocks`) before the change ships.
+
 **On the page** (`access-codes.js`):
 
 - `/esformlab/?code=XXXX`: the code goes to `localStorage.eflAccessCode` (30 days)

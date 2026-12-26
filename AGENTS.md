@@ -108,6 +108,8 @@ functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     coros.js, coros-lib.js (COROS link: OAuth, 30-minute poll,
                     purge; docs/coros.md), fit-parse.js (FIT parser, Garmin + COROS),
                     fake-firestore.js and fit-build.js (made-up FIT files; tests only),
+                    access-codes-pins.js (made-up analyses and their pinned access-code
+                    fingerprints; tests only),
                     form-session.js (the emails a paid one-on-one form session
                     sends over SMTP; the trigger is onFormSessionPayment in index.js),
                     event-report.js (the admin's event hand-off: sendEventReport
@@ -267,6 +269,7 @@ shared/inline-scripts (before build-page --check) runs 15; esformlab/frame-store
 (it reads the page's FRAME_STORE_OPTS); admin/overlay/overlay-lib 46 (the 24 Mbps cap).
 2026-12-25, the PDF gate run for real: functions/pdf-gate (after functions/access-codes) runs 130
 checks with `npm install`, 125 without (its captured-frame render prints SKIPPED).
+2026-12-25, pinned access-code fingerprints: functions/access-codes runs 142, esformlab/access-codes 90.
 
 ## Conventions
 

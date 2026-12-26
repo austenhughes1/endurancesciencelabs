@@ -17,7 +17,8 @@
 //     second save and the session reopened from My Sessions stay unlocked,
 //     and the PDF request of each is one the server renders; a changed
 //     analysis is locked again;
-//   - the page's fingerprint is the server's (SHA-256 and the normalising);
+//   - the page's fingerprint is the server's (SHA-256 and the normalising),
+//     and both keep the hex values pinned in functions/access-codes-pins.js;
 //   - nothing is redeemed or spent while the admin acts as someone, and no
 //     credits are read then;
 //   - Compare stays on the pass; the track() events are listed in
@@ -59,6 +60,7 @@ Module._load = function (request) {
 };
 var server = require('../functions/access-codes');
 Module._load = realLoad;
+var pins = require('../functions/access-codes-pins');
 var serverAccess = new Set();   // uids the server finds a pass, grant or Full Access for
 server.setFullAccessCheck(async function (uid) { return uid === server.ADMIN_UID || serverAccess.has(uid); });
 var DAY = 24 * 3600 * 1000;
@@ -444,6 +446,20 @@ async function main() {
   eq('SHA-256: every length across block edges and non-ASCII text', bad, []);
   var big = 'y'.repeat(200000);
   eq('SHA-256: a long text', sha(big), crypto.createHash('sha256').update(big).digest('hex'));
+  // The pinned fingerprints (functions/access-codes-pins.js), from the page's
+  // own normalising and from the report on screen. A spent credit holds only
+  // this hash: a change here revokes every spent credit's PDF (see that file).
+  pins.CASES.forEach(function (c) {
+    ctx.__pin = c.payload();
+    eq('page: pinned fingerprint, ' + c.name,
+      run('eflSha256Hex(eflStableJson(eflCanonicalAnalysis(__pin.phases, __pin.lastIssues, __pin.selectedSex, __pin.noFront)))'), c.fingerprint);
+    eq('... the server agrees', server.fingerprintPayload(c.payload()), c.fingerprint);
+    if (!ctx.__pin.lastIssues) return;   // no report on screen
+    ctx.phases = ctx.__pin.phases; ctx.lastIssues = ctx.__pin.lastIssues;
+    run('selectedSex = __pin.selectedSex; eflNoFront = __pin.noFront === true;');
+    eq('... and the report on screen', run('eflCurrentFingerprint()'), c.fingerprint);
+  });
+  eq('page: canonical form version 1', run('eflCanonicalAnalysis().v'), 1);
 
   // ── 7. what stays on the pass, and the counts ──
   var savedSrc = fs.readFileSync(path.join(__dirname, 'saved-analyses.js'), 'utf8');

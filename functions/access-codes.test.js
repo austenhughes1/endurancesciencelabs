@@ -15,7 +15,8 @@
 //     credit lapses 30 days after redemption; pass holders never spend;
 //   - the PDF gate: a payload unlocks only when it is the analysis a spent
 //     credit holds, whether it comes from the live page or the saved doc,
-//     and not after the numbers change;
+//     and not after the numbers change; three made-up analyses keep the
+//     fingerprints pinned in access-codes-pins.js (spent credits hold them);
 //   - index.js asks the gate only for callers without a pass, exports the
 //     callables, deletes credits with the account; the rules keep codes,
 //     credits and tries server-only.
@@ -46,6 +47,7 @@ Module._load = function (request) {
 };
 var ac = require('./access-codes');
 Module._load = realLoad;
+var pins = require('./access-codes-pins');
 
 var failures = 0, checks = 0;
 function ok(label, cond, extra) {
@@ -326,6 +328,14 @@ async function main() {
   ok('hasReport: a real one', ac.hasReport(saved(0)));
   ok('hasReport: no phases', !ac.hasReport({ issues: issues(0), phases: {} }));
   ok('hasReport: nothing', !ac.hasReport(null));
+  // Pinned hex values (access-codes-pins.js). A spent credit holds only this
+  // hash, so a change here revokes the PDF of every credit already spent: keep
+  // canonical v: 1, add v: 2 beside it and migrate, never just update the hex.
+  pins.CASES.forEach(function (c) {
+    eq('pinned fingerprint, ' + c.name, ac.fingerprintPayload(c.payload()), c.fingerprint);
+    if (c.saved) eq('pinned fingerprint, ' + c.name + ', saved doc', ac.fingerprintSavedDoc(c.saved()), c.fingerprint);
+  });
+  eq('canonical form: version 1', ac.canonicalAnalysis().v, 1);
 
   // ── 6. the PDF gate (generateFormReport for callers without a pass) ──
   reset(); putCode('PODCAST');
