@@ -2769,9 +2769,15 @@ the email as Google's login hint) or "Email me a link to set a password". It ope
 the Functions SDK can use it) returns `{ setup: true }` only for a pending account and
 `{ setup: false }` for anything else, unknown emails included. With `send: true` it
 also emails a Firebase password link for a pending account (continue URL
-`/esformlab/`; the link works for one hour), at most one a minute per account
-(`users/{uid}.setupLinkSentAt`). When it could not send (`failed`,
-`not_configured`), the page sends Firebase's own password-reset email instead.
+`/esformlab/`; the link works for one hour), at most one a minute per account.
+The time of the last link is in `setupLinks/{id}`, `id` a SHA-256 of the cleaned
+email (`setupLinkKey`), checked and written in one transaction: calls made together
+send one link, and the throttle holds for an account with no users doc. Only the
+server reads it (the rules' catch-all denies every client). When it could not send
+(`failed`, `not_configured`), or the call itself failed (`error: true`: a failed
+lookup, a server error, no network), the page sends Firebase's own password-reset
+email instead. When the call takes over 20 s, the page sends nothing more and asks
+the runner to check their inbox first, since the server's link may still arrive.
 
 Checked in the Auth emulator (not in production): an account with only an email
 refuses password sign-in with `INVALID_PASSWORD` and sign-up with `EMAIL_EXISTS`; a

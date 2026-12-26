@@ -16,13 +16,14 @@
 // account that tries a password sign-in gets the same panel instead of
 // "wrong password".
 //
-// This file has no dependencies: it checks input, builds the documents
-// and the emails, and sends them. index.js does the Firestore and Auth
-// calls and the rendering.
+// This file has no dependencies beyond Node's own: it checks input,
+// builds the documents and the emails, and sends them. index.js does the
+// Firestore and Auth calls and the rendering.
 // Tests: node functions/event-report.test.js
 // ════════════════════════════════════════════════════════════════
 "use strict";
 
+const crypto = require("crypto");
 const formSession = require("./form-session");
 const reportData = require("./esformlab-report-data");
 
@@ -159,8 +160,15 @@ function setupLinkEmail(email, link) {
   };
 }
 
+// The id of the doc that holds accountSetup's throttle for an email
+// (setupLinks/{id}): a SHA-256 of the cleaned address, so the doc exists
+// whether or not the account has a users doc, and holds no address in plain text.
+function setupLinkKey(email) {
+  return crypto.createHash("sha256").update("setup:" + cleanEmail(email)).digest("hex");
+}
+
 // True when a link was sent for this account under SETUP_RESEND_SEC ago.
-// sentAt: users doc setupLinkSentAt (Timestamp, seconds or missing).
+// sentAt: setupLinks/{id} sentAt (Timestamp, seconds or missing).
 function setupLinkThrottled(sentAt, nowSec) {
   const s = sentAt && typeof sentAt.seconds === "number" ? sentAt.seconds : (typeof sentAt === "number" ? sentAt : null);
   return s !== null && nowSec - s < SETUP_RESEND_SEC;
@@ -203,6 +211,7 @@ module.exports = {
   setupUrl,
   runnerEmail,
   setupLinkEmail,
+  setupLinkKey,
   setupLinkThrottled,
   sendRunnerEmail,
   sendSetupLinkEmail,

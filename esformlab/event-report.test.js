@@ -111,5 +111,28 @@ var bumped = {};
 });
 eq('site.js cache-bust the same on every page checked', Object.keys(bumped).map(function (k) { return bumped[k]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).length, 1);
 
-console.log('\n' + checks + ' checks, ' + failures + ' failed');
-process.exit(failures ? 1 : 0);
+// The panel's link button: a failed check is not "already set up", and a
+// slow one sends no second email.
+var linkSrc = site.slice(site.indexOf('accountSetupCall(email, true).then('), site.indexOf("data-eslabs-setup-other]').addEventListener"));
+ok('"already set up" only on an answer, not a failure', /r\.setup === false && !r\.error\)[\s\S]{0,300}already set up/.test(linkSrc));
+ok('a slow call waits for our link before anything else', /if \(r && r\.timedOut\) return 'slow';[\s\S]*sendPasswordReset/.test(linkSrc));
+ok('and says so', /how === 'slow'[\s\S]{0,200}taking longer/.test(linkSrc));
+
+// accountSetupCall itself, with a stand-in fetch and timer.
+var callSrc = site.slice(site.indexOf('function accountSetupCall('), site.indexOf('\nfunction setupMsg('));
+function setupCall(fetchImpl, fireTimer) {
+  var timer = function (fn) { if (fireTimer) fn(); return 0; };
+  return new Function('fetch', 'ACCOUNT_SETUP_URL', 'setTimeout', callSrc + '\nreturn accountSetupCall;')(fetchImpl, 'https://example.test/accountSetup', timer);
+}
+function answer(status, body) { return function () { return Promise.resolve({ ok: status === 200, json: function () { return Promise.resolve(body); } }); }; }
+(async function () {
+  eq('an answer comes back as it is', await setupCall(answer(200, { result: { setup: true, sent: 'sent' } }))('jamie@example.test', true), { setup: true, sent: 'sent' });
+  eq('not set up: as it is', await setupCall(answer(200, { result: { setup: false } }))('jamie@example.test', false), { setup: false });
+  eq('a server error: marked as an error', await setupCall(answer(500, {}))('jamie@example.test', true), { setup: false, error: true });
+  eq('no result: marked as an error', await setupCall(answer(200, {}))('jamie@example.test', true), { setup: false, error: true });
+  eq('no network: marked as an error', await setupCall(function () { return Promise.reject(new Error('offline')); })('jamie@example.test', true), { setup: false, error: true });
+  eq('too slow: timed out', await setupCall(function () { return new Promise(function () {}); }, true)('jamie@example.test', true), { setup: false, timedOut: true });
+
+  console.log('\n' + checks + ' checks, ' + failures + ' failed');
+  process.exit(failures ? 1 : 0);
+})();

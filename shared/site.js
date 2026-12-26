@@ -1738,17 +1738,18 @@ function emailAuthFailed(host, e, emailEl, pwEl, submit, origLabel) {
 // an email's account is one of those, and emails a password link for it.
 // Their emails link here with ?setup=1&email=.
 var ACCOUNT_SETUP_URL = 'https://us-central1-' + FIREBASE_CONFIG.projectId + '.cloudfunctions.net/accountSetup';
-// -> Promise<{ setup, sent? }>; { setup: false } on any failure, so a
-// sign-in error falls back to the usual message.
+// -> Promise<{ setup, sent? }>; { setup: false, error: true } when the
+// call fails and { setup: false, timedOut: true } when it takes too long,
+// so a sign-in error falls back to the usual message.
 function accountSetupCall(email, send) {
-  if (typeof fetch !== 'function') return Promise.resolve({ setup: false });
+  if (typeof fetch !== 'function') return Promise.resolve({ setup: false, error: true });
   var req = fetch(ACCOUNT_SETUP_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ data: { email: String(email || '').trim(), send: !!send } })
   }).then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (j) { return (j && j.result) || { setup: false }; })
-    .catch(function () { return { setup: false }; });
+    .then(function (j) { return (j && j.result) || { setup: false, error: true }; })
+    .catch(function () { return { setup: false, error: true }; });
   var timeout = new Promise(function (res) { setTimeout(function () { res({ setup: false, timedOut: true }); }, send ? 20000 : 6000); });
   return Promise.race([req, timeout]);
 }
@@ -1804,7 +1805,9 @@ function showSetupPanel(host, email) {
     l.disabled = true;
     setupMsg(host, 'Sending…');
     accountSetupCall(email, true).then(function (r) {
-      if (r && r.setup === false && !r.timedOut) {
+      // Still working: our link may yet arrive, so no second email now.
+      if (r && r.timedOut) return 'slow';
+      if (r && r.setup === false && !r.error) {
         // Set up meanwhile (or no such account): the normal sign-in.
         hideSetupPanel(host);
         openEmailSignIn(host, email);
@@ -1813,12 +1816,14 @@ function showSetupPanel(host, email) {
       }
       if (r && r.sent === 'sent') return 'sent';
       if (r && r.sent === 'throttled') return 'throttled';
-      // Our mailbox couldn't send it: Firebase's own reset email does the same job.
+      // Our mailbox couldn't send it, or the check failed: Firebase's own
+      // reset email does the same job.
       return sendPasswordReset(email).then(function () { return 'sent'; });
     }).then(function (how) {
       l.disabled = false;
       if (how === 'sent') setupMsg(host, 'Check your inbox (and spam folder): we sent a link to ' + email + '. It works for one hour.', 'ok');
       else if (how === 'throttled') setupMsg(host, 'We just sent you a link. Check your inbox and spam folder; you can ask again in a minute.', 'ok');
+      else if (how === 'slow') setupMsg(host, 'This is taking longer than usual. Check your inbox (and spam folder) in a minute; if no link has come, click the button again.');
     }).catch(function (e) {
       l.disabled = false;
       setupMsg(host, friendlyAuthError(e), 'err');

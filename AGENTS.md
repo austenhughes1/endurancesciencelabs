@@ -289,6 +289,8 @@ with `npm install`.
 functions/report-ranges (after report-images) runs 26.
 2026-12-25, MailerLite pass group only for pass payments, also when completed on a later
 write; no addresses in its logs: functions/mailerlite (after form-session) runs 49.
+2026-12-25, accountSetup's throttle in its own doc, in a transaction: functions/event-report
+runs 137 (with the PDF text caps above), esformlab/event-report 68.
 
 ## Conventions
 

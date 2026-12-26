@@ -1711,11 +1711,14 @@ exports.sendEventReport = onCall({ cors: true, memory: "512MiB", timeoutSeconds:
 //  No sign-in needed. { email } -> { setup }: true when the email's
 //  account has no way to sign in yet (an event account, see
 //  sendEventReport). { email, send: true } also emails a Firebase
-//  password link for such an account (at most one a minute) and says
-//  how that went: sent | failed | throttled | not_configured (the page
-//  then falls back to Firebase's own reset email). Says nothing about
-//  any other email: an unknown address and a set-up account both give
-//  { setup: false }.
+//  password link for such an account (at most one a minute, checked and
+//  stamped in one transaction on setupLinks/{setupLinkKey(email)}, so
+//  calls made together send one and an account with no users doc is
+//  held too) and says how that went: sent | failed | throttled |
+//  not_configured (the page then falls back to Firebase's own reset
+//  email). Says nothing about any other email: an unknown address and a
+//  set-up account both give { setup: false }; a failed lookup adds
+//  error: true, whatever the email.
 // ═══════════════════════════════════════════════════════════
 exports.accountSetup = onCall({ cors: true }, async (request) => {
   const data = request.data || {};
@@ -1725,23 +1728,27 @@ exports.accountSetup = onCall({ cors: true }, async (request) => {
   try {
     rec = await admin.auth().getUserByEmail(email);
   } catch (e) {
-    if (e && e.code !== "auth/user-not-found") console.error("accountSetup: lookup failed:", e && e.message);
-    return { setup: false };
+    if (e && e.code === "auth/user-not-found") return { setup: false };
+    console.error("accountSetup: lookup failed:", e && e.message);
+    return { setup: false, error: true };
   }
   if (!eventReport.isPendingAccount(rec)) return { setup: false };
   if (data.send !== true) return { setup: true };
 
   const cfg = formSession.smtpConfig(process.env);
   if (!cfg) return { setup: true, sent: "not_configured" };
-  const userRef = db.collection("users").doc(rec.uid);
+  // Server-only (the rules' catch-all denies every client), and apart from
+  // users/{uid}: a bare doc there would look like a signed-up user to the
+  // pages that seed the doc on first sign-in.
+  const throttleRef = db.collection("setupLinks").doc(eventReport.setupLinkKey(email));
   try {
-    const snap = await userRef.get();
-    if (snap.exists && eventReport.setupLinkThrottled(snap.data().setupLinkSentAt, Math.floor(Date.now() / 1000))) {
-      return { setup: true, sent: "throttled" };
-    }
-    // Only on an existing doc: a bare { setupLinkSentAt } doc would look
-    // like a signed-up user to the pages that seed the doc on first sign-in.
-    if (snap.exists) await userRef.update({ setupLinkSentAt: admin.firestore.FieldValue.serverTimestamp() });
+    const claimed = await db.runTransaction(async (t) => {
+      const snap = await t.get(throttleRef);
+      if (snap.exists && eventReport.setupLinkThrottled(snap.data().sentAt, Math.floor(Date.now() / 1000))) return false;
+      t.set(throttleRef, { sentAt: admin.firestore.FieldValue.serverTimestamp() });
+      return true;
+    });
+    if (!claimed) return { setup: true, sent: "throttled" };
   } catch (e) {
     console.error("accountSetup: throttle check failed:", e && e.message);
     return { setup: true, sent: "failed" };

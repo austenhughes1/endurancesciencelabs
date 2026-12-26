@@ -128,6 +128,10 @@ async function main() {
   eq('sent 61 s ago: fine', ev.setupLinkThrottled({ seconds: 1000 }, 1061), false);
   eq('seconds number', ev.setupLinkThrottled(1000, 1010), true);
   eq('never sent: fine', ev.setupLinkThrottled(undefined, 1010), false);
+  var k = ev.setupLinkKey('jamie@example.test');
+  ok('throttle doc id: 64 hex characters', /^[0-9a-f]{64}$/.test(k), k);
+  eq('same id for the address as typed', ev.setupLinkKey('  Jamie@Example.TEST '), k);
+  ok('another address, another id', ev.setupLinkKey('robin@example.test') !== k);
 
   console.log('sendRunnerEmail');
   var t = fakeTransport();
@@ -175,7 +179,18 @@ async function callableChecks() {
     store.set(ref.path, Object.assign({}, data));
     return ref;
   };
-  var db = { collection: function (name) { return new ColRef(name); } };
+  // accountSetup's throttle (setupLinks) lives in fake-firestore.js, whose
+  // reads answer on a later turn and whose transactions lock, as the real
+  // ones do; everything else in the plain Map above.
+  var fake = require('./fake-firestore');
+  var failTx = null;
+  var db = {
+    collection: function (name) { return name === 'setupLinks' ? fake.db.collection(name) : new ColRef(name); },
+    runTransaction: function (fn) {
+      if (failTx) { var f = failTx; failTx = null; return Promise.reject(f); }
+      return fake.db.runTransaction(fn);
+    },
+  };
   // The real thing writes a server time; here it is "now" in seconds, so the throttle reads it.
   var TS = { serverTimestamp: true };
   var nowTS = function () { return { seconds: Math.floor(Date.now() / 1000) }; };
@@ -411,7 +426,9 @@ async function callableChecks() {
     eq('nothing: the same answer', c.res, { setup: false });
     lookupFails = true;
     c = await call('accountSetup', null, { email: 'jamie@example.test' });
-    eq('lookup down: the same answer', c.res, { setup: false });
+    eq('lookup down: not set up, marked as an error', c.res, { setup: false, error: true });
+    c = await call('accountSetup', null, { email: 'nobody@example.test' });
+    eq('... for any email', c.res, { setup: false, error: true });
     lookupFails = false;
     eq('asking sends nothing', links.length, 0);
 
@@ -422,16 +439,50 @@ async function callableChecks() {
     eq('a password link back to esFormLab', links[0], ['jamie@example.test', { url: 'https://endurancesciencelabs.com/esformlab/' }]);
     eq('emailed to the account', [lastMail().to, lastMail().subject], ['jamie@example.test', 'Set your Endurance Science Labs password']);
     has('with the link', lastMail().text, 'oobCode=made-up-1');
-    ok('time recorded on the doc', store.get('users/u1').setupLinkSentAt && typeof store.get('users/u1').setupLinkSentAt.seconds === 'number');
+    var stamp = fake.store.get('setupLinks/' + ev.setupLinkKey('jamie@example.test'));
+    ok('time recorded in setupLinks, under the address\'s id', stamp && typeof stamp.sentAt.seconds === 'number', stamp);
+    eq('... and only the time: no address, nothing on the users doc', [Object.keys(stamp), 'setupLinkSentAt' in store.get('users/u1')], [['sentAt'], false]);
     c = await call('accountSetup', null, { email: 'jamie@example.test', send: true });
     eq('again at once: throttled, nothing sent', [c.res, links.length, transports.length - sentBefore], [{ setup: true, sent: 'throttled' }, 1, 1]);
+    c = await call('accountSetup', null, { email: ' JAMIE@example.test', send: true });
+    eq('typed another way: the same throttle', [c.res.sent, links.length], ['throttled', 1]);
     c = await call('accountSetup', null, { email: 'robin@example.test', send: true });
     eq('set-up account: nothing sent', [c.res, links.length], [{ setup: false }, 1]);
+    eq('... and nothing stamped', fake.store.has('setupLinks/' + ev.setupLinkKey('robin@example.test')), false);
+    fake.store.set('setupLinks/' + ev.setupLinkKey('jamie@example.test'), { sentAt: { seconds: Math.floor(Date.now() / 1000) - 61 } });
+    c = await call('accountSetup', null, { email: 'jamie@example.test', send: true });
+    eq('a minute later: sent again', [c.res.sent, links.length], ['sent', 2]);
 
-    // A pending account with no users doc: link sent, no doc made.
+    // A pending account with no users doc: link sent, no doc made, and the
+    // throttle holds for it too.
     accounts['nodoc@example.test'] = { uid: 'u_nodoc', email: 'nodoc@example.test', providerData: [] };
+    var linksBefore = links.length;
     c = await call('accountSetup', null, { email: 'nodoc@example.test', send: true });
     eq('no doc: sent, and still no doc', [c.res.sent, store.has('users/u_nodoc')], ['sent', false]);
+    c = await call('accountSetup', null, { email: 'nodoc@example.test', send: true });
+    eq('no doc, again at once: throttled', [c.res.sent, links.length - linksBefore], ['throttled', 1]);
+
+    // Many calls at once, for an account with a doc and one without: one link each.
+    accounts['quinn@example.test'] = { uid: 'u_quinn', email: 'quinn@example.test', providerData: [] };
+    store.set('users/u_quinn', { email: 'quinn@example.test', displayName: 'Quinn Sample' });
+    accounts['nodoc2@example.test'] = { uid: 'u_nodoc2', email: 'nodoc2@example.test', providerData: [] };
+    var burst = async function (email) {
+      var before = links.length, mailsBefore = transports.length;
+      var all = await Promise.all(Array.apply(null, Array(12)).map(function () { return call('accountSetup', null, { email: email, send: true }); }));
+      var sent = all.filter(function (x) { return x.res && x.res.sent === 'sent'; }).length;
+      var held = all.filter(function (x) { return x.res && x.res.sent === 'throttled'; }).length;
+      return [sent, held, links.length - before, transports.length - mailsBefore];
+    };
+    eq('12 at once, with a doc: one sent, 11 throttled, one link, one email', await burst('quinn@example.test'), [1, 11, 1, 1]);
+    eq('12 at once, no doc: the same', await burst('nodoc2@example.test'), [1, 11, 1, 1]);
+    eq('no users doc made for it', store.has('users/u_nodoc2'), false);
+
+    // The throttle store is down: nothing sent, and the page falls back.
+    accounts['tess@example.test'] = { uid: 'u_tess', email: 'tess@example.test', providerData: [] };
+    failTx = Object.assign(new Error('UNAVAILABLE'), { code: 14 });
+    linksBefore = links.length;
+    c = await call('accountSetup', null, { email: 'tess@example.test', send: true });
+    eq('throttle store down: failed, no link', [c.res, links.length - linksBefore], [{ setup: true, sent: 'failed' }, 0]);
 
     sendFails = true;
     c = await call('accountSetup', null, { email: 'casey@example.test', send: true });
