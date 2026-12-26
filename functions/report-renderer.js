@@ -516,7 +516,7 @@ function frontBackValue(row, phases, pk) {
 /**
  * @param {object} input
  * @param {string} [input.sessionName]   Saved/entered session name (cover title)
- * @param {string} [input.athleteName]   Legacy title field (old clients)
+ * @param {string} [input.athleteName]   Title when sessionName is empty (the page sends both, the same)
  * @param {string} [input.sessionDate]   YYYY-MM-DD
  * @param {string} [input.generatedISO]  YYYY-MM-DD in the caller's local time
  * @param {object} [input.rangeMeta]     { male, female } reference sampleCount

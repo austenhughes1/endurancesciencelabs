@@ -387,13 +387,38 @@ function makeHelpers(liveRanges, selectedSex) {
   return { getRange, getRangeStats, positionLabel, getPooledStats };
 }
 
+// The side a metric was read on, as the page writes it: "L" or "R". Anything
+// else in a payload or saved doc prints no label (cleanSavedPhase keeps the same two).
+function sideTag(v) { return v === "L" || v === "R" ? " (" + v + ")" : ""; }
 function metricSideLabel(key, m) {
   if (!m) return "";
-  if (key === "nearElbow" && m.nearElbowSide) return " (" + m.nearElbowSide + ")";
-  if ((key === "leadKnee" || key === "leadHip" || key === "leadFoot") && m.leadSide) return " (" + m.leadSide + ")";
-  if (key === "trailHip" && m.trailSide) return " (" + m.trailSide + ")";
-  if ((key === "plantKnee" || key === "plantHip") && m.plantSide) return " (" + m.plantSide + ")";
+  if (key === "nearElbow") return sideTag(m.nearElbowSide);
+  if (key === "leadKnee" || key === "leadHip" || key === "leadFoot") return sideTag(m.leadSide);
+  if (key === "trailHip") return sideTag(m.trailSide);
+  if (key === "plantKnee" || key === "plantHip") return sideTag(m.plantSide);
   return "";
+}
+
+// ────────────────────────────────────────────────────────────────
+//  A PDF request's own text and data (index.js parseReportInput).
+// ────────────────────────────────────────────────────────────────
+
+// The cover title fields (sessionName, and athleteName, which the page sends
+// with the same value): trimmed and cut to 120 characters.
+const TITLE_MAX = 120;
+function cleanTitle(v) { return typeof v === "string" ? v.trim().slice(0, TITLE_MAX).trim() : ""; }
+
+// A plain copy of request data (phases, lastIssues): own keys only, never
+// "__proto__", "constructor" or "prototype". The access-code fingerprint reads
+// own phase keys (access-codes.js canonicalAnalysis); with this copy the PDF
+// never draws a phase hidden in a prototype either.
+const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
+function plainCopy(v) {
+  if (Array.isArray(v)) return v.map(plainCopy);
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  Object.keys(v).forEach((k) => { if (UNSAFE_KEYS.indexOf(k) < 0) out[k] = plainCopy(v[k]); });
+  return out;
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -721,6 +746,9 @@ module.exports = {
   REPORT_DATA,
   makeHelpers,
   metricSideLabel,
+  TITLE_MAX,
+  cleanTitle,
+  plainCopy,
   sideMetricsIn,
   frontBackIn,
   inferMeasured,

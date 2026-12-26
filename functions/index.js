@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const { renderReport } = require("./report-renderer");
 const { renderComparisonReport } = require("./comparison-renderer");
 const reportImages = require("./report-images");
+const reportData = require("./esformlab-report-data");
 const formSession = require("./form-session");
 const eventReport = require("./event-report");
 const nodemailer = require("nodemailer");
@@ -1497,18 +1498,20 @@ async function creditUnlocksReport(uid, data) {
 // The report part of a PDF request (generateFormReport, sendEventReport),
 // each field validated; throws invalid-argument without an analysis.
 function parseReportInput(data) {
-  const phases = data.phases && typeof data.phases === "object" ? data.phases : {};
-  const lastIssues = data.lastIssues && typeof data.lastIssues === "object" ? data.lastIssues : null;
+  // Plain copies: no key hidden in a prototype reaches the PDF (esformlab-report-data.js plainCopy).
+  const phases = data.phases && typeof data.phases === "object" ? reportData.plainCopy(data.phases) : {};
+  const lastIssues = data.lastIssues && typeof data.lastIssues === "object" ? reportData.plainCopy(data.lastIssues) : null;
   if (!lastIssues) {
     throw new HttpsError("invalid-argument", "Complete an analysis before downloading the report.");
   }
   const selectedSex = data.selectedSex === "male" || data.selectedSex === "female" ? data.selectedSex : null;
-  const athleteName = typeof data.athleteName === "string" ? data.athleteName : "";
+  // The cover title: sessionName, else athleteName (the page sends both, the same).
+  // Both trimmed and cut to 120 characters.
+  const athleteName = reportData.cleanTitle(data.athleteName);
   // Optional (newer clients): the saved/entered session name + date, and the
   // caller's timezone offset so "Generated" is the user's local date. Each is
   // validated and ignored when invalid.
-  const sessionName = typeof data.sessionName === "string" && data.sessionName.trim().length <= 120
-    ? data.sessionName.trim() : "";
+  const sessionName = reportData.cleanTitle(data.sessionName);
   const sessionDate = typeof data.sessionDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.sessionDate)
     ? data.sessionDate : "";
   const generatedISO = localDateISO(data.tzOffsetMin);

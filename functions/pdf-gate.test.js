@@ -284,8 +284,8 @@ async function main() {
   eq('a session name of 120 characters is kept, trimmed', s.input && s.input.sessionName, name120);
   ok('... and names the file', s.res.res && s.res.res.filename.indexOf('esformlab-report-long-nnn') === 0, s.res.res && s.res.res.filename);
   s = await sent({ sessionName: name120 + 'n' });
-  eq('121 characters: dropped', s.input && s.input.sessionName, '');
-  eq('... and the file is named by date', s.res.res && s.res.res.filename, 'esformlab-report-2026-12-01.pdf');
+  eq('121 characters: cut to 120 (cleanTitle)', s.input && s.input.sessionName, name120);
+  ok('... and the file is still named by it', s.res.res && s.res.res.filename.indexOf('esformlab-report-long-nnn') === 0 && /-2026-12-01\.pdf$/.test(s.res.res.filename), s.res.res && s.res.res.filename);
   s = await sent({ sessionName: { toString: null } });
   eq('a session name that is not text: dropped', s.input && s.input.sessionName, '');
   before = renders.length;

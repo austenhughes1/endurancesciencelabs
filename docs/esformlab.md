@@ -2437,8 +2437,9 @@ Server (`functions/index.js:1360-1447`): rejects unauthenticated callers; requir
 `customers/{uid}/payments` within 90 days, `users/{uid}.features.esFormLab`
 or a future `formAnalyzerPassUntil`, or an active or trialing Premium coaching
 subscription); requires `lastIssues` to be an object; accepts `selectedSex` only as
-`male` or `female`; keeps `sessionName` (trimmed) only if it is 120 characters or
-fewer, otherwise uses an empty name; keeps `sessionDate` only if it matches
+`male` or `female`; trims `sessionName` and `athleteName` and cuts each to 120
+characters (`cleanTitle`); copies `phases` and `lastIssues` with own keys only and no
+`__proto__`, `constructor` or `prototype` key (`plainCopy`); keeps `sessionDate` only if it matches
 `YYYY-MM-DD`, otherwise uses none (neither is rejected); keeps an image only under a
 phase key the PDF draws, and only a `data:image/jpeg` strict base64 string of at most
 400,000 characters whose bytes are a JPEG (FF D8 FF, a baseline, extended or
@@ -2507,7 +2508,10 @@ from `compareRows` in `functions/esformlab-report-data.js`, the same rule as the
 page's Compare (4.10): a check missing from or not measured in either session reads
 "Not measured" with no Improved / Worsened, and torso flagged both times the other way
 reads "Changed". A side phase saved with `sideView: false` shows no values
-(`savedSideMetrics`).
+(`savedSideMetrics`). The cards cut each document's `name` to 200 characters and a
+`date` that is not `YYYY-MM-DD` to 40, and show `sex` only as `male` or `female`, as
+the page's `eflSanitizeSavedDoc` does. In both PDFs a metric's side label prints only
+as `(L)` or `(R)` (`metricSideLabel`).
 
 ---
 

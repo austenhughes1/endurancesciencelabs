@@ -99,10 +99,13 @@ function renderComparisonReport(input) {
     { label: "SESSION B", d: dB, x: margins.left + cardW + 8 },
   ].map((c) => {
     pdfSetText(doc, 11, "bold", C.text);
-    const rawName = typeof c.d.name === "string" ? c.d.name.trim() : "";
+    // Saved docs are written by their owner: name, date and sex cut the way the
+    // page's eflSanitizeSavedDoc cuts them (200 and 40 characters, male|female).
+    const rawName = typeof c.d.name === "string" ? c.d.name.slice(0, 200).trim() : "";
     const nameLines = pdfFitLines(doc, rawName || "Untitled session", cardW - 8, 2);
-    const date = fmtDate(c.d.date) || (typeof c.d.date === "string" ? c.d.date : "");
-    const meta = [date, cap(c.d.sex)].filter(Boolean).join("  ·  ");
+    const date = fmtDate(c.d.date) || (typeof c.d.date === "string" ? c.d.date.slice(0, 40) : "");
+    const sex = c.d.sex === "male" || c.d.sex === "female" ? c.d.sex : "";
+    const meta = [date, cap(sex)].filter(Boolean).join("  ·  ");
     return Object.assign(c, { nameLines, meta });
   });
   const cardH = 7 + Math.max(...cards.map((c) => c.nameLines.length)) * 4.6 + 6;

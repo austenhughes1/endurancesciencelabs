@@ -13,7 +13,8 @@
 //      foot-strike leadFoot label against the page's overstriding grade;
 //   3. which checks were measured, per side, and the side tag;
 //   4. the issue clean-up and the Compare verdicts;
-// then the server-only summaries ("Not measured", the headline) and,
+// then the server-only summaries ("Not measured", the headline), the
+// request's own text (side labels, the title, plain copies) and,
 // when jspdf is installed in functions/, the PDFs themselves.
 // Plain node, no npm install needed for 1-4:
 //
@@ -319,6 +320,42 @@ function summaryChecks() {
   eq("summary: not an object", S.reportSummary("x", "y", false).rows.length, 0);
 }
 
+// ── 5b. a PDF request's own text: side labels, the title, plain copies ──
+function payloadTextChecks() {
+  const m = { leadSide: "L", trailSide: "R", plantSide: "L", nearElbowSide: "R" };
+  ["leadKnee", "leadHip", "leadFoot", "trailHip", "plantKnee", "plantHip", "nearElbow", "trunk"].forEach((k) => {
+    page.__m = m;
+    eq("side label as the page: " + k, S.metricSideLabel(k, m), run("metricSideLabel(" + JSON.stringify(k) + ", __m)"));
+  });
+  delete page.__m;
+  const long = "L".repeat(100000);
+  eq("side label: only L or R print", ["leadHip", "trailHip", "plantKnee", "nearElbow"].map((k) =>
+    S.metricSideLabel(k, { leadSide: long, trailSide: "left", plantSide: "<b>", nearElbowSide: { a: 1 } })), ["", "", "", ""]);
+  eq("side label: lowercase is not a label", S.metricSideLabel("leadKnee", { leadSide: "l" }), "");
+  eq("side label: none, or no metrics", [S.metricSideLabel("leadKnee", {}), S.metricSideLabel("leadKnee", null)], ["", ""]);
+
+  eq("title: trimmed", S.cleanTitle("  Track day  "), "Track day");
+  eq("title: cut to 120 characters", S.cleanTitle(" " + "a".repeat(5000000)).length, 120);
+  eq("title: 120 kept whole", S.cleanTitle("b".repeat(120)), "b".repeat(120));
+  eq("title: no trailing space after the cut", S.cleanTitle("c".repeat(119) + "  d"), "c".repeat(119));
+  eq("title: not a string", [S.cleanTitle(null), S.cleanTitle(42), S.cleanTitle({ a: 1 })], ["", "", ""]);
+
+  const ok1 = { l_foot: { metrics: { trunk: 7.5, leadSide: "L" }, sideView: true }, mid_back_r: { frontBackMetrics: { hipDropDeg: 2.5, stanceSide: "right" } }, list: [1, { a: 2 }] };
+  eq("plain copy: valid data unchanged", S.plainCopy(ok1), ok1);
+  ok("plain copy: a new object", S.plainCopy(ok1) !== ok1 && S.plainCopy(ok1).l_foot !== ok1.l_foot);
+  // JSON.parse keeps "__proto__" as an own key; the callable decoder makes it the prototype.
+  const parsed = JSON.parse('{"l_foot":{"metrics":{"trunk":7.5},"constructor":{"x":1}},"__proto__":{"mid_front_r":{"metrics":{"hipDropDeg":9.9}}},"prototype":{"mid_back_l":{}}}');
+  const pc = S.plainCopy(parsed);
+  eq("plain copy: own __proto__, constructor and prototype keys dropped", [Object.keys(pc), Object.keys(pc.l_foot)], [["l_foot"], ["metrics"]]);
+  eq("plain copy: no phase from a prototype", [pc.mid_front_r, Object.getPrototypeOf(pc) === Object.prototype], [undefined, true]);
+  const decoded = Object.create({ mid_front_r: { metrics: { hipDropDeg: 9.9 } } });
+  decoded.l_foot = Object.create({ metrics: { trunk: 1 } });
+  decoded.l_foot.sideView = true;
+  const dc = S.plainCopy(decoded);
+  eq("plain copy: inherited keys dropped at every level", [Object.keys(dc), dc.mid_front_r, dc.l_foot], [["l_foot"], undefined, { sideView: true }]);
+  eq("plain copy: plain values as they are", [S.plainCopy(null), S.plainCopy("x"), S.plainCopy(3)], [null, "x", 3]);
+}
+
 // ── 6. the PDFs (needs jspdf from npm install in functions/) ──
 function pdfChecks() {
   let renderReport, renderComparisonReport;
@@ -370,6 +407,22 @@ function pdfChecks() {
     && count(t, "(SESSION COMPARISON)") === (t.match(/\/Type \/Page\b(?!s)/g) || []).length);
   const hostile = { name: { a: 1 }, issues: "x", phases: { mid: { metrics: { trunk: "9", plantKnee: {} } } } };
   ok("comparison pdf: hostile docs render", text(renderComparisonReport({ dA: hostile, dB: hostile, liveRanges: {} })).length > 1000);
+
+  // Text a request or a saved doc carries is printed short (made-up strings).
+  const sidePh = { l_foot: { metrics: { trunk: 9, leadKnee: 160, leadHip: 150, leadFoot: 0.1, nearElbow: 80, leadSide: "Q".repeat(200000), nearElbowSide: "L" }, sideView: true } };
+  const shortRun = renderReport(Object.assign({}, base, { phases: { l_foot: { metrics: Object.assign({}, sidePh.l_foot.metrics, { leadSide: "L" }), sideView: true } }, lastIssues: { overstriding: clear(true) } }));
+  const longRun = renderReport(Object.assign({}, base, { phases: sidePh, lastIssues: { overstriding: clear(true) } }));
+  t = text(longRun);
+  ok("pdf: a side label that is not L or R is not printed", t.indexOf("QQQQ") < 0 && t.indexOf("\\(L\\)") >= 0);
+  ok("pdf: a long side label adds nothing", longRun.length <= shortRun.length);
+  const big = "Z".repeat(1000000);
+  const dLong = Object.assign({}, dA, { name: "N".repeat(1000000), date: big, sex: big });
+  const cmpShort = renderComparisonReport({ dA, dB, liveRanges: {}, generatedISO: "2026-11-21" });
+  const cmpLong = renderComparisonReport({ dA: dLong, dB: dLong, liveRanges: {}, generatedISO: "2026-11-21" });
+  t = text(cmpLong);
+  ok("comparison pdf: an odd date prints its first 40 characters", t.indexOf("Z".repeat(40)) >= 0 && t.indexOf("Z".repeat(41)) < 0);
+  ok("comparison pdf: sex only male or female", t.indexOf("Zzzz") < 0);
+  ok("comparison pdf: long name, date and sex stay small", cmpLong.length < cmpShort.length + 20000, [cmpShort.length, cmpLong.length]);
 }
 
 try {
@@ -378,6 +431,7 @@ try {
   measuredChecks();
   cleanCompareChecks();
   summaryChecks();
+  payloadTextChecks();
   pdfChecks();
 } catch (e) {
   console.log("  FAIL threw: " + (e && e.stack || e));

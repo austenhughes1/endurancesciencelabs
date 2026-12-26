@@ -370,6 +370,32 @@ async function callableChecks() {
     ok('no SMTP: a warning in the logs', logged.some(function (l) { return l.indexOf('SMTP_USER / SMTP_PASS') !== -1; }));
     process.env.SMTP_PASS = 'app-pw';
 
+    // generateFormReport reads the request the same way (parseReportInput); the admin has a pass.
+    console.log('generateFormReport (the same request reader)');
+    var longName = '  ' + 'Made-up Session '.repeat(20000) + '  ';
+    var hidden = JSON.parse('{"l_foot":{"metrics":{"leadKnee":162.4,"leadSide":"L"},"sideView":true,"constructor":{"x":1}},'
+      + '"__proto__":{"mid_front_r":{"metrics":{"hipDropDeg":9.9}}},"prototype":{"mid_back_l":{}}}');
+    var issHidden = JSON.parse('{"overstriding":{"detected":false,"measured":true},"__proto__":{"hipDrop":{"detected":true,"severity":"notable"}}}');
+    var rendersBefore = renders.length;
+    c = await call('generateFormReport', ADMIN, payload({ athleteName: longName, sessionName: longName, phases: hidden, lastIssues: issHidden }));
+    ok('generateFormReport: rendered', c.res && renders.length === rendersBefore + 1, c.err && c.err.message);
+    rin = renders[renders.length - 1];
+    eq('title fields trimmed and cut to 120', [rin.sessionName.length, rin.athleteName.length, rin.sessionName === rin.athleteName, rin.sessionName.slice(0, 16)],
+      [119, 119, true, 'Made-up Session ']);
+    eq('a long name still names the file', c.res.filename, 'esformlab-report-made-up-session-made-up-session-made-up-2026-12-03.pdf');
+    eq('phases: own keys only, no __proto__, constructor or prototype', [Object.keys(rin.phases), Object.keys(rin.phases.l_foot), rin.phases.mid_front_r],
+      [['l_foot'], ['metrics', 'sideView'], undefined]);
+    eq('lastIssues: no finding hidden in a prototype', [Object.keys(rin.lastIssues), rin.lastIssues.hipDrop], [['overstriding'], undefined]);
+    // As the callable decoder builds it: "__proto__" became the prototype.
+    var decoded = Object.create({ mid_back_r: { metrics: { hipDropDeg: 9.9 } } });
+    decoded.l_foot = { metrics: { leadKnee: 162.4 }, sideView: true };
+    c = await call('generateFormReport', ADMIN, payload({ phases: decoded }));
+    eq('phases: inherited phases dropped', Object.keys(renders[renders.length - 1].phases).concat(String(renders[renders.length - 1].phases.mid_back_r)), ['l_foot', 'undefined']);
+    c = await call('generateFormReport', ADMIN, payload({ athleteName: 'Track day', sessionName: ' Track day ' }));
+    rin = renders[renders.length - 1];
+    eq('a valid request as sent', [rin.athleteName, rin.sessionName, rin.phases, rin.lastIssues, c.res.filename],
+      ['Track day', 'Track day', payload().phases, ISSUES, 'esformlab-report-track-day-2026-12-03.pdf']);
+
     console.log('accountSetup');
     c = await call('accountSetup', null, { email: 'Jamie@Example.test' });
     eq('pending account: setup', c.res, { setup: true });

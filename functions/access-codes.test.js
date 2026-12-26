@@ -325,6 +325,37 @@ async function main() {
   var junk = live(0); junk.phases.l_foot.metrics.lKnee = 999; junk.phases.mid_back_l.metrics.junk = 5;
   eq('readings the report does not use are not part of it', ac.fingerprintPayload(junk), ac.fingerprintPayload(live(0)));
   ok('an empty payload has its own fingerprint', ac.fingerprintPayload({}) !== ac.fingerprintPayload(live(0)));
+  // Pinned: a spent credit stores only this hash, so a change here stops every spent
+  // credit's PDF. The values are what the code gave on 2026-12-25 (f26c76b).
+  var GOLDEN = {
+    athleteName: 'Made-up Runner', sessionName: 'Made-up Runner', sessionDate: '2026-01-02', selectedSex: 'male', noFront: false,
+    phases: {
+      l_foot: { metrics: { trunk: 7.5, leadKnee: 158.25, leadHip: 151, leadFoot: 0.18, nearElbow: 81.5, lKnee: 150, leadSide: 'L', nearElbowSide: 'R' } },
+      l_toe: { metrics: { trunk: 8, leadHip: 149.5, trailHip: 194, nearElbow: 80, leadSide: 'R', trailSide: 'L' } },
+      mid: { metrics: { trunk: 6.5, plantKnee: 141, plantHip: 171.5, nearElbow: 79, plantSide: 'L' }, sideView: true },
+      mid_front_l: { metrics: { hipDrop: 2.5, hipDropAbs: 2.5, hipDropDeg: 3.75, lWristCross: 0.01, rWristCross: -0.02, lKneeValgusDeg: 4.5, rKneeValgusDeg: 5, avgConfidence: 0.8, stanceSide: 'left', hipDropRef: 'trunk' } },
+      mid_back_r: { frontBackMetrics: { hipDrop: 1.5, hipDropDeg: 2.25, rKneeValgusDeg: 6.5, stanceSide: 'right', hipDropRef: 'tilt-corrected' } },
+    },
+    lastIssues: {
+      overstriding: { detected: true, severity: 'mild', details: 'Lead foot ahead', measured: true, sideSev: { L: 'mild', R: null }, sideMeasured: { L: true, R: true }, sideTagLabel: 'side' },
+      hipDrop: { detected: false, severity: null, details: '', measured: true },
+      torsoPosition: { detected: true, severity: 'notable', details: 'Upright', cueKey: 'torsoUpright', measured: true },
+    },
+  };
+  var GOLDEN_FP = '330939181fe5671bf53d889829068f439c2c7c1ccd1a51ab015b425e435c53c3';
+  eq('pinned fingerprint of a fixed payload', ac.fingerprintPayload(GOLDEN), GOLDEN_FP);
+  eq('pinned fingerprint without a front clip', ac.fingerprintPayload(Object.assign({}, GOLDEN, { noFront: true })),
+    'ca65a71bcb7ea70de8e0d233f0485bd6d3129c34dd92a744286ff32b121e97ee');
+  eq('pinned fingerprint of the test analysis, live and saved', [ac.fingerprintPayload(live(0)), ac.fingerprintSavedDoc(saved(0))],
+    ['01b5108a3bfd83cd08cd2eac452644244aa304b0b0549d859c5f3931a1acf1b9', '01b5108a3bfd83cd08cd2eac452644244aa304b0b0549d859c5f3931a1acf1b9']);
+  // The PDF's text caps (index.js parseReportInput) leave the fingerprint alone.
+  var texty = JSON.parse(JSON.stringify(GOLDEN));
+  texty.athleteName = texty.sessionName = 'N'.repeat(100000);
+  texty.phases.l_foot.metrics.leadSide = 'L'.repeat(100000);
+  texty.phases.mid.metrics.plantSide = 'left';
+  eq('long names and side labels: the same fingerprint', ac.fingerprintPayload(texty), GOLDEN_FP);
+  var proto = JSON.parse(JSON.stringify(GOLDEN).replace('"phases":{', '"phases":{"__proto__":{"mid_back_l":{"metrics":{"hipDropDeg":9.9}}},'));
+  eq('a phase under "__proto__": the same fingerprint', ac.fingerprintPayload(proto), GOLDEN_FP);
   ok('hasReport: a real one', ac.hasReport(saved(0)));
   ok('hasReport: no phases', !ac.hasReport({ issues: issues(0), phases: {} }));
   ok('hasReport: nothing', !ac.hasReport(null));
