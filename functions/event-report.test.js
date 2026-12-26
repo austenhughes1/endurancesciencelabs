@@ -239,12 +239,15 @@ async function callableChecks() {
   var logged = [];
   console.warn = console.error = function () { logged.push(Array.prototype.join.call(arguments, ' ')); };
 
+  // A made-up 8 x 8 grey JPEG, and a 1 x 1 PNG labelled image/jpeg (functions/report-images.js).
+  var JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAAIAAgBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z';
+  var PNG_AS_JPEG = 'data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   function payload(over) {
     return Object.assign({
       runnerEmail: ' Jamie@Example.test ', runnerName: 'Jamie Test', eventName: 'Spring 5K',
       selectedSex: 'female', phases: { l_foot: { metrics: { leadKnee: 162.4 }, sideView: true } },
       savedPhases: SAVED_PHASES, lastIssues: ISSUES, noFront: true,
-      images: { l_foot: 'data:image/jpeg;base64,AAAA', bad: 'javascript:alert(1)' },
+      images: { l_foot: JPEG, r_foot: PNG_AS_JPEG, mid: 'data:image/jpeg;base64,AAAA', bad: 'javascript:alert(1)' },
       sessionDate: '2026-12-03', tzOffsetMin: 420,
     }, over || {});
   }
@@ -283,7 +286,7 @@ async function callableChecks() {
     eq('session saved to the account', [a.name, a.date, a.sex, a.noFront, a.source, Object.keys(a.phases).sort()], ['Spring 5K', '2026-12-03', 'female', true, 'event', ['l_foot', 'mid_back_l']]);
     var rin = renders[0];
     eq('PDF titled with their name', [rin.sessionName, rin.athleteName, rin.sessionDate, rin.selectedSex, rin.noFront], ['Jamie Test', 'Jamie Test', '2026-12-03', 'female', true]);
-    eq('PDF images: only data URLs', Object.keys(rin.images), ['l_foot']);
+    eq('PDF images: only real JPEGs under phase keys', rin.images, { l_foot: JPEG });
     var msg = lastMail();
     eq('emailed to the runner with the PDF', [msg.to, msg.attachments[0].filename, String(msg.attachments[0].content)], ['jamie@example.test', 'esformlab-report-jamie-test-2026-12-03.pdf', '%PDF-1']);
     has('with the setup link', msg.text, '/esformlab/?setup=1&email=jamie%40example.test');

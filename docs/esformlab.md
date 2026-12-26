@@ -2439,8 +2439,12 @@ or a future `formAnalyzerPassUntil`, or an active or trialing Premium coaching
 subscription); requires `lastIssues` to be an object; accepts `selectedSex` only as
 `male` or `female`; keeps `sessionName` (trimmed) only if it is 120 characters or
 fewer, otherwise uses an empty name; keeps `sessionDate` only if it matches
-`YYYY-MM-DD`, otherwise uses none (neither is rejected); keeps at most 12 images, each
-a `data:image/jpeg` or `data:image/png` base64 string of at most 400,000 characters;
+`YYYY-MM-DD`, otherwise uses none (neither is rejected); keeps an image only under a
+phase key the PDF draws, and only a `data:image/jpeg` strict base64 string of at most
+400,000 characters whose bytes are a JPEG (FF D8 FF, a baseline, extended or
+progressive frame header, 1 or 3 components) of at most 1920 px a side
+(`functions/report-images.js`; jsPDF goes by the bytes, so a PNG, GIF or BMP labelled
+JPEG would be decoded to raw pixels); any other image is left out without an error;
 reads the three `computed_ranges` documents itself, plus the male and female
 `sampleCount` for the cover line; renders with `functions/report-renderer.js`;
 returns `{pdfBase64, filename}`, the filename being

@@ -258,21 +258,27 @@ async function main() {
     var res = await call('generateFormReport', 'u_feat', payload(over));
     return { res: res, input: renders.length > n ? renders[renders.length - 1][1] : null };
   }
-  var tiny = 'data:image/jpeg;base64,AAAA';
-  var many = {};
-  for (var i = 1; i <= 13; i++) many['k' + (i < 10 ? '0' : '') + i] = tiny;
+  var tiny = 'data:image/jpeg;base64,AAAA'; // labelled JPEG, but not JPEG bytes
+  // A made-up 16x9 solid gray JPEG.
+  var JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAJABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwAoooqyD//Z';
+  // Every phase key the PDF draws reaches the renderer; any other key is left out
+  // (functions/report-images.js, through parseReportInput).
+  var PHASE_KEYS = ['l_foot', 'r_foot', 'l_toe', 'r_toe', 'mid', 'mid_front_l', 'mid_front_r', 'mid_back_l', 'mid_back_r'];
+  var many = { k01: JPEG, k02: JPEG };
+  PHASE_KEYS.forEach(function (k) { many[k] = JPEG; });
   var s = await sent({ images: many });
-  eq('13 images: the first 12 reach the renderer', s.input && Object.keys(s.input.images), Object.keys(many).slice(0, 12));
-  var prefix = 'data:image/jpeg;base64,';
-  var atCap = prefix + 'A'.repeat(400000 - prefix.length);
-  s = await sent({ images: { l_foot: atCap, r_foot: atCap + 'A' } });
-  eq('an image of 400,000 characters is kept, one more is dropped', s.input && Object.keys(s.input.images), ['l_foot']);
-  s = await sent({ images: { l_foot: 'data:image/png;base64,AAAA', r_foot: 'data:image/gif;base64,AAAA', l_toe: 'javascript:alert(1)', r_toe: 42 } });
-  eq('only JPEG and PNG data URLs', s.input && Object.keys(s.input.images), ['l_foot']);
+  eq('every phase key reaches the renderer, other keys do not', s.input && Object.keys(s.input.images).sort(), PHASE_KEYS.slice().sort());
+  // Padding a JPEG with whole base64 groups keeps it a JPEG; 399,999 characters is
+  // the longest whole-base64 data URL under the 400,000 cap.
+  var atCap = JPEG + 'A'.repeat(399999 - JPEG.length);
+  s = await sent({ images: { l_foot: atCap, r_foot: atCap + 'AAAA' } });
+  eq('a JPEG of 399,999 characters is kept, one of 400,003 is dropped', s.input && Object.keys(s.input.images), ['l_foot']);
+  s = await sent({ images: { l_foot: JPEG, r_foot: JPEG.replace('image/jpeg', 'image/png'), l_toe: 'javascript:alert(1)', r_toe: 42, mid: tiny } });
+  eq('only JPEG data URLs whose bytes are a JPEG', s.input && Object.keys(s.input.images), ['l_foot']);
   var dropped = [];
-  for (var j = 0; j < 12; j++) dropped.push('data:image/gif;base64,AAAA');
-  s = await sent({ images: Object.assign({}, dropped, { l_foot: tiny }) });
-  eq('a dropped image does not count toward the 12', s.input && Object.keys(s.input.images), ['l_foot']);
+  for (var j = 0; j < 12; j++) dropped.push(JPEG);
+  s = await sent({ images: Object.assign({}, dropped, { l_foot: JPEG }) });
+  eq('frames under keys the PDF does not draw are dropped', s.input && Object.keys(s.input.images), ['l_foot']);
   var name120 = 'Long ' + 'n'.repeat(115);
   s = await sent({ sessionName: '  ' + name120 + '  ' });
   eq('a session name of 120 characters is kept, trimmed', s.input && s.input.sessionName, name120);
@@ -291,8 +297,6 @@ async function main() {
   if (!real) {
     console.log('the captured frame in the PDF -- SKIPPED: run npm install in functions/ to render it');
   } else {
-    // A made-up 16x9 solid gray JPEG.
-    var JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAJABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwAoooqyD//Z';
     var count = function (t, needle) { return t.split(needle).length - 1; };
     passThrough = true;
     var none = await call('generateFormReport', 'u_feat', payload());

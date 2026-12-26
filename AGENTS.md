@@ -96,7 +96,9 @@ reference-data/     admin reference tables and measurement frameworks
 functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     comparison-renderer.js, esformlab-report-data.js (the PDFs'
                     copies of esFormLab's tables and rules, no dependencies; its
-                    .test.js checks them against the page's), garmin.js,
+                    .test.js checks them against the page's), report-images.js
+                    (the phase frames a PDF request may carry: real JPEGs of at
+                    most 1920 px a side under phase keys; + .test.js), garmin.js,
                     garmin-lib.js, garmin-series.js (every athlete's Garmin runs as
                     5-s series; every sport for listed uids; a file with pod data
                     also keeps the data field's values for every record,
@@ -146,7 +148,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-one suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-two suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -193,6 +195,7 @@ node esformlab/gait-metrics.test.js
 node esformlab/frame-store.test.js
 node esformlab/saved-analyses.test.js
 node functions/esformlab-report-data.test.js
+node functions/report-images.test.js
 node esformlab/page-flows.test.js
 node esformlab/event-report.test.js
 node esformlab/access-codes.test.js
@@ -274,6 +277,8 @@ shared/inline-scripts (before build-page --check) runs 15; esformlab/frame-store
 checks with `npm install`, 125 without (its captured-frame render prints SKIPPED).
 2026-12-25, pinned access-code fingerprints: functions/access-codes runs 142, esformlab/access-codes 90.
 2026-12-25, pass prices checked across copies: shared/pass-prices (after temp-password) runs 60.
+2026-12-25, PDF frames only real JPEGs: functions/report-images (after esformlab-report-data) runs 48,
+or 42 without `npm install` (its jsPDF section prints SKIPPED).
 
 ## Conventions
 

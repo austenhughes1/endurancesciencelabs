@@ -5,6 +5,7 @@ const admin = require("firebase-admin");
 const crypto = require("crypto");
 const { renderReport } = require("./report-renderer");
 const { renderComparisonReport } = require("./comparison-renderer");
+const reportImages = require("./report-images");
 const formSession = require("./form-session");
 const eventReport = require("./event-report");
 const nodemailer = require("nodemailer");
@@ -1516,24 +1517,10 @@ function parseReportInput(data) {
   const noFront = data.noFront === true;
 
   // Optional per-phase captured-frame screenshots (JPEG data URLs), passed in the
-  // request payload rather than persisted. Validate shape/size so a malformed or
-  // oversized payload can't bloat memory: only base64 image data URLs, capped in
-  // count and per-image length.
-  const rawImages = data.images && typeof data.images === "object" ? data.images : {};
-  const images = {};
-  const MAX_IMAGES = 12;
-  const MAX_IMG_LEN = 400000; // ~300KB decoded per image
-  let imgCount = 0;
-  for (const k of Object.keys(rawImages)) {
-    if (imgCount >= MAX_IMAGES) break;
-    const v = rawImages[k];
-    if (typeof v === "string" &&
-        /^data:image\/(jpeg|png);base64,/.test(v) &&
-        v.length <= MAX_IMG_LEN) {
-      images[k] = v;
-      imgCount++;
-    }
-  }
+  // request payload rather than persisted. Only real JPEGs of a sane size under the
+  // phase keys the PDF draws are kept (functions/report-images.js), so a small
+  // payload can't decode to gigabytes in jsPDF or in a PDF reader.
+  const images = reportImages.cleanReportImages(data.images);
   return { athleteName, sessionName, sessionDate, generatedISO, selectedSex, phases, lastIssues, images, noFront };
 }
 
