@@ -93,7 +93,10 @@ shared/             modules used across pages: site.js/.css, run-dynamics.js (vi
                     that its pass and coaching prices, the 90-day pass and its
                     price-ID reader match functions/index.js and coaching/index.html;
                     signOut clears esFormLab's frames and keys in the browser
-                    (sign-out.test.js)
+                    (sign-out.test.js); cdn-sri.test.js checks that
+                    every static CDN <script src> tag in a page carries an SRI
+                    hash (not the runtime loads in run-dynamics-data.js: jszip
+                    in loadFitLibs and fit-file-parser's +esm import())
 reference-data/     admin reference tables and measurement frameworks
 functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     comparison-renderer.js, esformlab-report-data.js (the PDFs'
@@ -150,7 +153,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-six suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-seven suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -164,6 +167,7 @@ node shared/analytics.test.js
 node shared/temp-password.test.js
 node shared/pass-prices.test.js
 node shared/sign-out.test.js
+node shared/cdn-sri.test.js
 node shared/run-load-model.test.js
 node shared/run-dynamics-format.test.js
 node shared/run-dynamics-archive.test.js
@@ -311,6 +315,7 @@ labels record it too).
 2026-12-25, reference ranges count sessions, not values, and the PDF says what graded each
 check: esformlab/gait-metrics runs 286; functions/esformlab-report-data 181, or 211 with
 `npm install`.
+2026-12-25, SRI on every static CDN script tag: shared/cdn-sri (after shared/sign-out) runs 547.
 
 ## Conventions
 

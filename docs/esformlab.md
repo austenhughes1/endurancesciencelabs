@@ -198,6 +198,17 @@ All scripts are classic blocking tags at the end of `<body>`:
 2. `/shared/site.js`.
 3. TensorFlow.js 4.10.0 (`tf.min.js`) and pose-detection 2.1.3, both from jsDelivr.
    No separate WASM or WebGPU backend script is loaded.
+   Every CDN tag (here and in 1) carries `integrity="sha384-..."` and
+   `crossorigin="anonymous"`, so the browser refuses a file whose bytes changed; both
+   CDNs send `Access-Control-Allow-Origin: *`. Every other page that loads these URLs
+   carries the same hashes, because Firebase keeps the session for the whole site. A
+   version change needs the new file's hash
+   (`curl -sSfL <url> | openssl dgst -sha384 -binary | openssl base64 -A`) on every page
+   that loads it; `shared/cdn-sri.test.js` scans every page's static `<script src>` tags
+   and fails on a tag without one, or on two hashes for one URL. It does not see code
+   loaded at runtime: shared/run-dynamics-data.js (not loaded here) adds jszip in
+   `loadFitLibs` and imports fit-file-parser's `+esm` URL, both with no hash. The model
+   weights (tfhub.dev) have no hash check either.
 4. `frame-store.js`, `report-render.js`, `saved-analyses.js`, `auth-paywall.js`,
    `gait-data.js`, `gait-engine.js`, each with `?v=20261121` (and `esformlab.css` in
    the head), so browsers fetch this round's copies instead of cached older ones. The

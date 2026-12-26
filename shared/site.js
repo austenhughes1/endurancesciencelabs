@@ -6,11 +6,22 @@
 //
 // Load order on a page:
 //   <link rel="stylesheet" href="/shared/site.css">
-//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
-//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
+//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"
+//           integrity="sha384-yuGdyIzzYtOBlBG6JOWn+Ey9kpq7HocusNuxEGyyohr1eEyXpeEyehIIXC/hznw4" crossorigin="anonymous"></script>
+//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"
+//           integrity="sha384-lI+CxEx/bCvWP1b0OK13j5HTrTZP7yf1xle8TVOFq2smz6KC1RChTarRV/RHP5PP" crossorigin="anonymous"></script>
+//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"
+//           integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
+//   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"
+//           integrity="sha384-nr3XW2E61lv+rhFoxO+G+2MytvPBcAHRBkVN+clME9hVhZBH+LxuUkYSsrIEUON+" crossorigin="anonymous"></script>
 //   <script src="/shared/site.js"></script>
+//
+// Every static CDN <script src> tag in a page carries its integrity hash (copy
+// the tags above as they are; shared/cdn-sri.test.js fails on a page without
+// them). Scripts loaded at runtime are not covered: run-dynamics-data.js's
+// jszip tag (loadFitLibs) and fit-file-parser import() have no hash. A new
+// library or version needs its own hash:
+//   curl -sSfL <url> | openssl dgst -sha384 -binary | openssl base64 -A
 //
 // Then call:
 //   esLabs.mountNav('#nav-mount', { active: 'esformlab' });
