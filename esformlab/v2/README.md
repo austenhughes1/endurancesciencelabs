@@ -20,7 +20,7 @@ How the previous detection works, and why it failed, is in `docs/esformlab.md`
 | file | what it is |
 |---|---|
 | `index.html` | A redirect to `/esformlab/` for links to the v2 preview. |
-| `build-page.js` | Keeps the v2 script tags in `esformlab/index.html` current: they sit between two marker comments after the inline script and before `initModel()`, and load with `?v=<content hash>` so an edited script is never served stale. After editing a v2 script, run `node esformlab/v2/build-page.js` and commit the page with it. `--check` (run by `npm test`) also fails when the page stops fitting v2: a global the v2 scripts use is no longer declared, or `autoScanAll` changed (`scan-v2.js` holds a copy of its body; update the copy, then `AUTO_SCAN_ALL_SHA`). |
+| `build-page.js` | Keeps the v2 script tags in `esformlab/index.html` current: they sit between two marker comments after the inline script and before `eflPageReady()`, and load with `?v=<content hash>` so an edited script is never served stale. After editing a v2 script, run `node esformlab/v2/build-page.js` and commit the page with it. `--check` (run by `npm test`) also fails when the page stops fitting v2: a global the v2 scripts use is no longer declared, or `autoScanAll` changed (`scan-v2.js` holds a copy of its body; update the copy, then `AUTO_SCAN_ALL_SHA`). |
 | `pose-v2.js` | `EslPoseV2`: finds the runner in every stored frame and poses a square crop around them, with no state carried between calls. |
 | `gait-events.js` | `EslGaitEvents.detect`: picks the phase frames from a whole clip's per-frame pose. Pure maths, no DOM; also runs in node. |
 | `scan-v2.js` | Wires the two into the page: replaces `autoScanAll` and routes every later pose (cards, inspector) through the tracked poses. |
@@ -192,6 +192,11 @@ labellers agreed, which makes them a somewhat easier test.
   300 frames on a phone. Phones now pose with Thunder; v1 scanned with Lightning.
 - On desktop, Lightning (used to locate the runner) is an extra download of about
   4.7 MB; the previous detection loaded it only on phones.
+- If Lightning has not loaded within `modelTimeoutMs` (90 s), the clip is tracked
+  with Thunder, and so is every later clip until that download lands: it keeps
+  going, is never started twice, and later waits for it give up at once
+  (`waitModel`). On phones the scan waits for the page's Lightning the same way,
+  with Cancel.
 - Front/back mid-stance at 15 fps is covered by synthetic tests only; no real
   15 fps front or back clip was available.
 - Side-view leg identity follows MoveNet's majority labels. A clip that MoveNet

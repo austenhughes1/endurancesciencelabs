@@ -65,7 +65,7 @@ var EslPoseV2 = (function () {
     rivalFrac: 0.5,       // a moving track dropped for overlapping the runner's frames, with at least this fraction of the
                           // runner's quality, makes the clip ambiguous (diag.rivals)
     minPoseScore: 0.25,   // poseAt answers null below this pose score, like pose-detection's estimatePoses
-    modelTimeoutMs: 90000 // a model download that takes longer than this is abandoned (the next call retries)
+    modelTimeoutMs: 90000 // a model download that takes longer than this is given up on (callers fall back; it keeps going)
   };
 
   var NAMES = ['nose', 'left_eye', 'right_eye', 'left_ear', 'right_ear', 'left_shoulder', 'right_shoulder',
@@ -712,6 +712,7 @@ var EslPoseV2 = (function () {
 
   // ═══════════════════════════ browser layer ════════════════════════════
   var _models = {};            // kind -> Promise<{model, size, kind}>
+  var _late = {};              // kind -> {p, ms}: a download a wait gave up on, still pending (waitModel)
   var _cache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;   // store -> last trackClip result
   var _cv = {};                // reusable canvases: crop-<T>, thumb
   var stats = { calls: {}, ms: {} };
@@ -762,7 +763,8 @@ var EslPoseV2 = (function () {
 
   // -> Promise<{model, size, kind, shared}>. Reuses the page's copy when it has one (also when
   // it appears while ours downloads: ours is then disposed). A failed load is forgotten so the
-  // next call retries. Callers inside this module wait through waitModel (cancel + timeout).
+  // next call retries; a slow one is kept, so there is never a second download of a kind.
+  // Callers inside this module wait through waitModel (cancel + timeout).
   function getModel(kind) {
     kind = kind || 'thunder';
     if (!MODELS[kind]) return Promise.reject(new Error('EslPoseV2: unknown model ' + kind));
@@ -788,17 +790,24 @@ var EslPoseV2 = (function () {
       }, function (e) { throw modelError('EslPoseV2: could not load the ' + kind + ' model: ' + (e && e.message || e), e); });
     });
     _models[kind] = p;
-    p.then(function (m) {
-      if (!_models[kind]) _models[kind] = p;   // finished after a timeout gave up on it: use it after all
-    }, function () { if (_models[kind] === p) delete _models[kind]; });
+    p.then(function () {
+      if (_late[kind] && _late[kind].p === p) delete _late[kind];   // finished after a timeout gave up on it: use it after all
+    }, function () {
+      if (_late[kind] && _late[kind].p === p) delete _late[kind];
+      if (_models[kind] === p) delete _models[kind];
+    });
     return p;
   }
-  // getModel, but gives up when checkCancel throws (polled) or after timeoutMs; a timed-out
-  // load is forgotten so the next call starts afresh. Load failures and timeouts reject with
+  // getModel, but gives up when checkCancel throws (polled) or after timeoutMs. A timed-out
+  // download keeps going and is remembered: until it lands, every later wait for that kind gives
+  // up at once (so each clip falls back to Thunder without waiting the timeout again, and nothing
+  // downloads it a second time); once it lands it is used. Load failures and timeouts reject with
   // an error carrying eslModelError = true; a cancel rejects with whatever checkCancel threw.
   function waitModel(kind, checkCancel, timeoutMs) {
     var p = getModel(kind);
     timeoutMs = timeoutMs > 0 ? timeoutMs : P.modelTimeoutMs;
+    var late = _late[kind] && _late[kind].p === p ? _late[kind] : null;
+    if (late) return Promise.reject(modelError('EslPoseV2: the ' + kind + ' model did not load within ' + Math.round(late.ms / 1000) + ' s (still loading)'));
     return new Promise(function (resolve, reject) {
       var done = false, iv = null, to = null;
       function fin(f, v) { if (done) return; done = true; if (iv) clearInterval(iv); if (to) clearTimeout(to); f(v); }
@@ -806,13 +815,13 @@ var EslPoseV2 = (function () {
       if (done) return;
       if (checkCancel) iv = setInterval(function () { try { checkCancel(); } catch (e) { fin(reject, e); } }, 200);
       to = setTimeout(function () {
-        if (_models[kind] === p) delete _models[kind];
+        if (_models[kind] === p) _late[kind] = { p: p, ms: timeoutMs };
         fin(reject, modelError('EslPoseV2: the ' + kind + ' model did not load within ' + Math.round(timeoutMs / 1000) + ' s'));
       }, timeoutMs);
     });
   }
   // For tests and tools: use a given graph model for a kind.
-  function setModel(kind, graphModel) { _models[kind] = Promise.resolve(wrapModel(graphModel, kind, true)); }
+  function setModel(kind, graphModel) { delete _late[kind]; _models[kind] = Promise.resolve(wrapModel(graphModel, kind, true)); }
 
   // Draw the square ROI of img into the T x T crop canvas (black outside the frame).
   function drawCrop(img, roi, T) {

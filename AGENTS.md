@@ -318,6 +318,9 @@ check: esformlab/gait-metrics runs 286; functions/esformlab-report-data 181, or 
 2026-12-25, SRI on every static CDN script tag: shared/cdn-sri (after shared/sign-out) runs 547.
 2026-12-25, a front or back clip that looks like the other view is flagged: esformlab/v2/gait-events
 runs 805, esformlab/v2/scan-v2 334 (with the detector switch checks above).
+2026-12-25, the pose model loads on first need, not on page load: esformlab/page-flows runs 217,
+esformlab/v2/scan-v2 346, esformlab/v2/pose-v2 196 (a timed-out model download is kept, not
+retried, and later clips use Thunder at once).
 
 ## Conventions
 

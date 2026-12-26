@@ -6,7 +6,7 @@
 //   node esformlab/v2/build-page.js --check   exit 1 if the block is out of date or the page drifted
 //
 // esformlab/index.html loads gait-events.js, pose-v2.js and scan-v2.js from v2/ after
-// its inline script and before initModel(). They replace the page's scan and pose
+// its inline script and before its last tag, eflPageReady(). They replace the page's scan and pose
 // functions (see esformlab/v2/README.md). Each script tag carries ?v=<hash of the
 // script>, so an edited script is never served stale: after editing one, run this
 // script and commit the page with it. `npm test` runs it with --check.
@@ -32,7 +32,7 @@ const V1_MODULES = ['frame-store', 'report-render', 'saved-analyses', 'auth-payw
 // the sampling and detection core changed. When the page's autoScanAll changes,
 // this hash stops matching and the check fails until the copy in scan-v2.js has
 // been brought up to date; then put the new hash here.
-const AUTO_SCAN_ALL_SHA = '28eed92449757cf6';
+const AUTO_SCAN_ALL_SHA = '8dcfc85770a45e77';
 
 // Names in the v2 scripts' /* global */ comments that are not the main page's.
 const NOT_V1_GLOBALS = ['EslPoseV2', 'EslGaitEvents', 'EslScanV2', 'tf', 'poseDetection', 'location'];
@@ -94,7 +94,7 @@ function build(src, v2, modules) {
   }
   const a = src.indexOf(BEGIN), b = src.indexOf(END);
   if (a < 0 || b < a || src.indexOf(BEGIN, a + 1) >= 0) {
-    throw new Error('build-page: esformlab/index.html must contain the v2 block markers exactly once, after the inline script and before initModel()');
+    throw new Error('build-page: esformlab/index.html must contain the v2 block markers exactly once, after the inline script and before eflPageReady()');
   }
   return src.slice(0, a) + block(v2) + src.slice(b + END.length);
 }

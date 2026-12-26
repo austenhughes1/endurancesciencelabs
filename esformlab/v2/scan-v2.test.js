@@ -543,7 +543,8 @@ function fakeElement(id, log) {
 // opts: front = videoEls.front (a store or null), uploadFront = a front file was chosen,
 // mobile = IS_MOBILE_RUNNER, noFrontBefore = eflNoFront left over from an earlier session,
 // isSideView = the page's (default: every pose is a side view), clipRoll = the page's
-// eflClipRoll (default: none, as when gait-engine.js lacks it). The fake analyzeCard records
+// eflClipRoll (default: none, as when gait-engine.js lacks it), page = a function of the context
+// returning page globals to set before scan-v2.js loads. The fake analyzeCard records
 // EslScanV2.hintsFor for its phase's clip and time when it is called (log.cardHints).
 function runScan(opts) {
   var vm = require('vm'), fs = require('fs');
@@ -637,6 +638,7 @@ function runScan(opts) {
   PAGE_LOAD_HELPERS.forEach(function (n) { vm.runInContext(pageDecl(n), ctx, { filename: 'index.html#' + n }); });
   ctx.eflPlaysHevc = function () { return !opts.noHevc; };
   if (opts.noFrontBefore != null) ctx.eflNoFront = opts.noFrontBefore;
+  if (opts.page) Object.assign(ctx, opts.page(ctx));
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'scan-v2.js'), 'utf8'), ctx);
   return { ctx: ctx, log: log, els: els };
 }
@@ -753,6 +755,82 @@ async function scanChecks() {
   var m3 = await scanned({ front: clipStore('front'), uploadFront: true, mobile: true });
   ok('scan, phone, three clips: resolves', !m3.threw, m3.threw);
   eq('scan, phone, three clips: two cool-downs', cooldowns(m3), 2);
+
+  // the page loads the pose model on first need (eflEnsureModel): a scan that finds it not
+  // started starts it, says so and waits for it, then tracks with the page's Thunder
+  function later(ms, f) { return new Promise(function (r) { setTimeout(function () { r(f()); }, ms); }); }
+  var fakeThunder = function () { return { estimatePoses: async function () { return []; } }; };
+  var inits = 0;
+  var lz = runScan({ front: null, uploadFront: false, page: function (c) {
+    return { detector: null, eflEnsureModel: function () { return c.initModel(); },
+      initModel: async function () { inits++; await later(30, function () { c.detector = fakeThunder(); }); } };
+  } });
+  await lz.ctx.autoScanAll();
+  eq('scan, model not started: started once', inits, 1);
+  ok('scan, model not started: says it is loading the model', lz.log.steps.indexOf('Loading the pose model…') >= 0, lz.log.steps.slice(0, 3));
+  ok('scan, model not started: tracks with the page\'s Thunder (proxy installed)', lz.ctx.detector && lz.ctx.detector.eslV2Proxy === true &&
+    lz.log.tracked.join() === 'side,back', lz.log.tracked);
+  var steps0 = lz.log.steps.length;
+  await lz.ctx.autoScanAll();
+  ok('scan, model not started: a rescan neither starts nor waits for it again', inits === 1 &&
+    lz.log.steps.slice(steps0).indexOf('Loading the pose model…') < 0, inits);
+  // phones: the scan waits for the page's Lightning through pose-v2's own getModel/waitModel
+  // (the real ones, run in the scan's context beside the fake trackClip). tf.loadGraphModel
+  // records any download pose-v2 would start beside the page's.
+  var poseSrc = require('fs').readFileSync(path.join(__dirname, 'pose-v2.js'), 'utf8');
+  function realModels(c, downloads) {
+    var fake = c.EslPoseV2;
+    c.clearTimeout = clearTimeout;
+    c.tf = { loadGraphModel: function () { downloads.push('lightning'); return new Promise(function () {}); },
+      keep: function (t) { return t; }, tidy: function (f) { return f(); }, zeros: function () { return {}; } };
+    require('vm').runInContext(poseSrc, c, { filename: 'pose-v2.js' });
+    var real = c.EslPoseV2;
+    fake.getModel = real.getModel; fake.waitModel = real.waitModel; fake.TRACK_MODEL = real.TRACK_MODEL;
+    return fake;
+  }
+  // initModel sets scanDetectorPromise before Thunder resolves; the scan waits for Thunder, then
+  // Lightning, then tracks (so Lightning's weights are not made inside the TF scope); a real
+  // setTimeout, so pose-v2's 90 s timeout does not fire first
+  var order = [], dl = [];
+  var lp = runScan({ front: null, uploadFront: false, mobile: true, page: function (c) {
+    return { EslPoseV2: realModels(c, dl), setTimeout: setTimeout, detector: null, eflEnsureModel: function () { return c.initModel(); },
+      initModel: async function () {
+        c.scanDetectorPromise = later(60, function () { order.push('lightning'); return (c.scanDetector = { moveNetModel: {} }); });
+        await later(20, function () { order.push('thunder'); c.detector = fakeThunder(); });
+      } };
+  } });
+  var tc = lp.ctx.EslPoseV2.trackClip;
+  lp.ctx.EslPoseV2.trackClip = function () { order.push('track'); return tc.apply(this, arguments); };
+  await lp.ctx.autoScanAll();
+  eq('scan, phone, model not started: Thunder, then Lightning, then tracking', order.slice(0, 3), ['thunder', 'lightning', 'track']);
+  eq('scan, phone, model not started: no Lightning downloaded beside the page\'s', dl, []);
+  // phones: Cancel gets through while the page's Lightning is still loading (it never finishes
+  // here; a real setTimeout, so pose-v2's 90 s timeout does not fire first)
+  var cancel = new Error('scan cancelled'), got = null, t0 = Date.now(), dl2 = [];
+  var hung = runScan({ front: null, uploadFront: false, mobile: true, page: function (c) {
+    return { EslPoseV2: realModels(c, dl2), setTimeout: setTimeout, scanDetectorPromise: new Promise(function () {}),
+      eflCheckCancel: function () { throw cancel; } };
+  } });
+  try { await hung.ctx.autoScanAll(); } catch (e) { got = e; }
+  ok('scan, phone, Lightning still loading: Cancel gets through within a poll', got === cancel && Date.now() - t0 < 1000, [got && got.message, Date.now() - t0]);
+  eq('scan, phone, Lightning still loading: no clip tracked after the cancel', hung.log.tracked, []);
+  // phones: the page's Lightning stalls and pose-v2's timeout fires (this context's setTimeout
+  // runs at once): the scan goes on, and pose-v2 remembers it, so the clips and a rescan do not
+  // wait again. Thunder tracking for those clips is pose-v2's (pose-v2.test.js §24).
+  var dl3 = [];
+  var st = runScan({ front: null, uploadFront: false, mobile: true, page: function (c) {
+    return { EslPoseV2: realModels(c, dl3), scanDetectorPromise: new Promise(function () {}) };
+  } });
+  var stErr = null;
+  try { await st.ctx.autoScanAll(); await st.ctx.autoScanAll(); } catch (e) { stErr = e; }
+  ok('scan, phone, Lightning stalled: the scan and a rescan go on after the timeout', !stErr && st.log.tracked.join() === 'side,back',
+    [stErr && stErr.message, st.log.tracked]);
+  ok('scan, phone, Lightning stalled: says it is loading the model while it waits', st.log.steps.indexOf('Loading the pose model…') >= 0);
+  var stLate = null;
+  try { await st.ctx.EslPoseV2.waitModel('lightning', null, 60000); } catch (e) { stLate = e; }
+  ok('scan, phone, Lightning stalled: pose-v2 gives up on it at once from then on', !!(stLate && stLate.eslModelError && /still loading/.test(stLate.message)),
+    stLate && stLate.message);
+  eq('scan, phone, Lightning stalled: no Lightning downloaded beside the page\'s', dl3, []);
 
   // no front file chosen but a store left in videoEls.front: never read
   var reads = [];
@@ -892,8 +970,8 @@ function buildChecks() {
     ok('build: v2/' + f + ' loads with its content hash', out.indexOf('<script src="v2/' + f + '?v=' + B.sha(inp.v2[f]) + '"></script>') >= 0);
   });
   eq('build: running it twice changes nothing', B.build(out, inp.v2, inp.modules), out);
-  ok('build: the v2 block sits after the inline script and before initModel()',
-    out.indexOf(B.END + '\n<script>initModel();</script>') > 0 && out.lastIndexOf('</script>', out.indexOf(B.BEGIN)) > out.indexOf('async function autoScanAll'));
+  ok('build: the v2 block sits after the inline script and before eflPageReady()',
+    out.indexOf(B.END + '\n<script>eflPageReady();</script>') > 0 && out.lastIndexOf('</script>', out.indexOf(B.BEGIN)) > out.indexOf('async function autoScanAll'));
   ok('build: phase labels record which detection ran', /isCorrect: !!isCorrect,\n    detector: eflDetectorUsed\(\),\n/.test(out));
   ok('build: isAdmin (the page\u2019s) is one of the page globals checked', B.v2Globals(inp.v2).indexOf('isAdmin') >= 0);
   var changed = Object.assign({}, inp.v2); changed['scan-v2.js'] += '\n// edit';

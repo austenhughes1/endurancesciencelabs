@@ -439,6 +439,52 @@ function navChecks() {
   });
 }
 
+// ── 6c. the pose model loads on first need, not on page load, behind nothing ──
+// eflEnsureModel, eflPageReady and acceptPickedFile run in a context of their own, with stand-ins
+// for initModel, loadFile and esLabs. Whether the browser really fetches nothing before a clip is
+// picked is not checked here (no browser).
+function modelLoadChecks() {
+  var log = [];
+  var mc = vm.createContext({
+    initModel: function () { log.push('initModel'); return Promise.resolve(); },
+    loadLiveRanges: function () { log.push('loadLiveRanges'); },
+    loadFile: function (vk) { log.push('loadFile ' + vk); },
+    showZoneError: function () {},
+    esLabs: { ackFormSessionReturn: function () { log.push('ack'); return false; }, track: function () {} },
+    document: document
+  });
+  ['isVideoFile', 'eflModelPromise', 'eflEnsureModel', 'eflPageReady', 'eflClipCounted', 'acceptPickedFile'].forEach(function (n) {
+    vm.runInContext(decl(n), mc, { filename: 'index.html#' + n });
+  });
+  mc.eflPageReady();
+  eq('model: page load reads the ranges and the checkout return, and starts no model', log, ['loadLiveRanges', 'ack']);
+  log.length = 0;
+  mc.acceptPickedFile('side', { name: 'notes.txt', type: 'text/plain' }, null);
+  eq('model: a file that is not a video starts nothing', log, []);
+  mc.acceptPickedFile('side', { name: 'side.mp4', type: 'video/mp4' }, null);
+  eq('model: the first clip picked starts it', log, ['loadFile side', 'initModel']);
+  var p1 = mc.eflEnsureModel();
+  mc.acceptPickedFile('back', { name: 'back.mov', type: '' }, null);
+  ok('model: started once, and every caller gets the same load', p1 === mc.eflEnsureModel() &&
+    log.filter(function (x) { return x === 'initModel'; }).length === 1, log);
+
+  // The page's own tags and markup
+  var tail = SRC.slice(SRC.lastIndexOf('<!-- /esFormLab v2 detection -->'));
+  ok('model: the last tag (after the v2 block) is eflPageReady, with no initModel call',
+    /^<!-- \/esFormLab v2 detection -->\n<script>eflPageReady\(\);<\/script>\n/.test(tail) && !/<script>\s*initModel\(/.test(SRC), tail.slice(0, 120));
+  ok('model: #loader starts hidden (only its failure panel ever shows)', /<div id="loader" style="display:none"><\/div>/.test(SRC));
+  ok('model: the failure panel is shown', /ldr\.style\.display = '';\s*\n\s*ldr\.classList\.add\('failed'\);/.test(decl('initModel')));
+  ok('model: initModel no longer hides a loader or answers the checkout return',
+    !/getElementById\('loader'\)\.style\.display='none'|ackFormSessionReturn|loadLiveRanges/.test(decl('initModel')));
+  ok('model: a scan starts it too (startAllVideos), after FrameStore.prime',
+    /FrameStore\.prime\(vid\);[\s\S]*eflEnsureModel\(\);\s*\n\s*loadAllVideos\(vid\)/.test(decl('startAllVideos')));
+  // ?detector=v1 keeps the page's autoScanAll: it waits for the model before the scan uses detector
+  var v1 = decl('autoScanAll');
+  ok('model: the v1 scan waits for the model, with the step text, before the Lightning wait and the scan',
+    /if\(!detector\)\{\s*\n\s*document\.getElementById\('scan-step'\)\.textContent = 'Loading the pose model\\u2026';\s*\n\s*await eflEnsureModel\(\);\s*\n\s*eflCheckCancel\(\);/.test(v1) &&
+    v1.indexOf('await eflEnsureModel()') < v1.indexOf('await scanDetectorPromise') && v1.indexOf('await eflEnsureModel()') < v1.indexOf('var sideVid'));
+}
+
 // ── 8. a card whose frame has no pose: no readings anywhere ──
 async function noPoseChecks() {
   load(['getVideoKeyForPhase', 'analyzeCard', 'eflPhasePayload']);
@@ -668,6 +714,7 @@ legSwapChecks();
 majorityChecks();
 copyChecks();
 navChecks();
+modelLoadChecks();
 cacheChecks();
 pdfChecks().then(noPoseChecks).then(loadChecks).then(labelChecks).then(function () {
   console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');

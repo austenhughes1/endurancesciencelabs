@@ -3,7 +3,7 @@
 // ==============================================================
 //
 // Loaded by the generated v2 page after the inline script, gait-events.js and
-// pose-v2.js, and before initModel() runs. Classic scripts share globals, so
+// pose-v2.js, and before the page's last tag (eflPageReady). Classic scripts share globals, so
 // this file replaces three things the inline script declared, without
 // touching its code:
 //
@@ -386,7 +386,7 @@ var EslScanV2 = (function () {
      applyStanceFrame, showScanWarningsSummary, buildPhaseGroups, buildSummaryTable, analyzeCard, selectedSex,
      eflSyncWalkthroughLine, isViewingSaved, eflTourDone, startTour, scanInProgress, eflTfScopeOpen, tf,
      EslPoseV2, EslGaitEvents, initModel, epReanalyze, analyzePoseAtT, normalizeAndRetry, epAnalyzing, expandKey,
-     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs, eflClipRoll, isAdmin */
+     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs, eflClipRoll, isAdmin, eflEnsureModel */
 
   // ?detector=v1 in the page URL: the previous detection (still in the main page's code), for
   // the admin's comparisons. Who is signed in is known only after this script loads, so each
@@ -662,15 +662,24 @@ var EslScanV2 = (function () {
     clearScanWarnings();
     // No front clip chosen: only the side and back clips are scanned (rescan comes here directly).
     eflNoFront = !uploadedFiles.front;
-    if (IS_MOBILE_RUNNER && scanDetectorPromise && !scanDetector) {
-      try { await scanDetectorPromise; } catch (e) {}
-    }
-    // v2: wait for the page's Thunder too, so pose-v2 reuses it instead of downloading a second
-    // copy it would keep for the session (the user can upload before Thunder has loaded)
+    // v2: wait for the page's Thunder, so pose-v2 reuses it instead of downloading a second copy
+    // it would keep for the session. The page starts it on the first clip picked (eflEnsureModel);
+    // start it here if it has not started.
+    if (!detector && !initPromise && typeof eflEnsureModel === 'function') eflEnsureModel();
     if (!detector && initPromise) {
       var stepEl = document.getElementById('scan-step');
       if (stepEl) stepEl.textContent = 'Loading the pose model…';
       await waitFor(initPromise, eflCheckCancel, 200);
+    }
+    // Phones: the page's Lightning too (initModel starts it before Thunder resolves), before the
+    // TF scope below opens, so its weights are not created inside it. pose-v2's waitModel waits
+    // for the page's copy with Cancel and its timeout; a timeout is remembered there, so every
+    // clip (and a rescan) tracks with Thunder at once instead of waiting again.
+    if (IS_MOBILE_RUNNER && scanDetectorPromise && !scanDetector) {
+      var stepL = document.getElementById('scan-step');
+      if (stepL) stepL.textContent = 'Loading the pose model…';
+      try { await EslPoseV2.waitModel(EslPoseV2.TRACK_MODEL, eflCheckCancel); }
+      catch (e) { if (!e || !e.eslModelError) throw e; }
     }
     installProxy();
     var tfScopeOpen = false;

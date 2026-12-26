@@ -12,11 +12,9 @@
 </head>
 <body>
 
-<div id="loader">
-  <div class="spinner"></div>
-  <div class="ld-title">Loading pose estimation model</div>
-  <div class="ld-sub">MoveNet Thunder · runs entirely in your browser</div>
-</div>
+<!-- The pose model's failure panel (initModel). The model loads in the background from the first
+     clip picked (eflEnsureModel), so nothing covers the page while it loads. -->
+<div id="loader" style="display:none"></div>
 
 <!-- Sign-in gate (rendered by /shared/site.js with esFormLab-specific copy) -->
 <div id="esfl-gate"></div>
@@ -775,7 +773,7 @@
 
 <!-- Extracted modules. Loaded before the main inline script so the
      functions/vars they declare are on window by the time the inline
-     script's top-level initModel() call runs. None of these files
+     script and the page's last tag (eflPageReady) run. None of these files
      execute anything at top-level beyond declarations, so they have no
      ordering dependency on the main script. -->
 <script src="frame-store.js?v=2026120304"></script>
@@ -1374,8 +1372,24 @@ function completeAnalysis(){
   document.body.classList.remove('bar-showing');
 }
 
-async function initModel(){
+// The pose models load on first need, never on page load: from the first clip picked
+// (acceptPickedFile), and at the latest when a scan starts (startAllVideos, autoScanAll). A
+// visitor who only signs in, opens My Sessions or a paid report downloads no model. Starts
+// initModel once (through scan-v2's wrapper, which is in place by then) and returns its promise.
+var eflModelPromise = null;
+function eflEnsureModel(){
+  if(!eflModelPromise) eflModelPromise = initModel();
+  return eflModelPromise;
+}
+
+// Runs from the page's last script tag, after the v2 scripts.
+function eflPageReady(){
   loadLiveRanges();
+  // Back from a session checkout (?session=paid): nothing covers the page now, so right away.
+  esLabs.ackFormSessionReturn();
+}
+
+async function initModel(){
   try{
     await tf.ready();
     // Mobile only: explicitly try to lock the WebGL backend. TF.js's auto-pick on
@@ -1392,8 +1406,8 @@ async function initModel(){
       }
     }
     console.log('[esfl] tf backend:', tf.getBackend(), '| mobile:', IS_MOBILE_RUNNER);
-    // Mobile only: kick off the Lightning load in parallel with Thunder. The user can
-    // already start uploading videos while Thunder finishes loading; autoScanAll will
+    // Mobile only: kick off the Lightning load in parallel with Thunder. The model starts
+    // on the first clip picked, so the other clips load while it downloads; autoScanAll will
     // await scanDetectorPromise before the scan begins, so by the time we actually need
     // Lightning it's almost certainly ready.
     if(IS_MOBILE_RUNNER){
@@ -1409,13 +1423,10 @@ async function initModel(){
       });
     }
     detector=await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet,{modelType:poseDetection.movenet.modelType.SINGLEPOSE_THUNDER});
-    document.getElementById('loader').style.display='none';
-    // Back from a session checkout (?session=paid): the toast sits under the loader, so only now.
-    esLabs.ackFormSessionReturn();
   }catch(e){
-    esLabs.ackFormSessionReturn();
     // Friendly failure state (efd-16): sits below the nav so the site stays usable.
     var ldr = document.getElementById('loader');
+    ldr.style.display = '';
     ldr.classList.add('failed');
     ldr.innerHTML = '<div class="ld-title" role="alert">Couldn\u2019t load the pose model</div>'
       + '<div class="ld-sub">This is usually a network problem or a content blocker. Check your connection, then reload the page.</div>'
@@ -1444,6 +1455,7 @@ function acceptPickedFile(viewKey, f, input){
     return;
   }
   loadFile(viewKey, f);
+  eflEnsureModel(); // signed in (the gate covers the page otherwise): the model loads while the clips do
   if(!eflClipCounted){ eflClipCounted = true; esLabs.track('video-added'); }
 }
 var eflClipCounted = false; // site traffic: one video-added per visit, not per clip
@@ -1545,6 +1557,7 @@ function startAllVideos() {
   eflResetCancel();
   eflAnalysisChanged(); // a new scan: nothing of it is saved yet
   eflResetClipSwap();
+  eflEnsureModel();
   loadAllVideos(vid).then(autoScanAll).then(function(){ esLabs.track('scan-finished'); }).catch(function(e){
     if(eflScanCancelled(e)) return;
     console.error('esFormLab: video load failed', e);
@@ -1758,6 +1771,12 @@ async function autoScanAll(){
   clearScanWarnings();
   // No front clip chosen: only the side and back clips are scanned (rescan comes here directly).
   eflNoFront = !uploadedFiles.front;
+  // The pose model loads on first need (eflEnsureModel): wait here if it is still loading.
+  if(!detector){
+    document.getElementById('scan-step').textContent = 'Loading the pose model\u2026';
+    await eflEnsureModel();
+    eflCheckCancel();
+  }
   // Mobile only: make sure the Lightning scan detector is ready before we start the
   // (heavy) loop. We started it in parallel with Thunder at init, so this usually
   // resolves immediately; only matters if the user uploaded videos blazingly fast.
@@ -4068,9 +4087,9 @@ document.addEventListener('keydown', function(e) {
 </script>
 <!-- esFormLab v2 detection (esformlab/v2/README.md). Tags kept current by esformlab/v2/build-page.js. -->
 <script src="v2/gait-events.js?v=4c75354137f1458b"></script>
-<script src="v2/pose-v2.js?v=161efdcd47db2b90"></script>
-<script src="v2/scan-v2.js?v=143400dbc51fefdb"></script>
+<script src="v2/pose-v2.js?v=be3b8ea3bd72ba0a"></script>
+<script src="v2/scan-v2.js?v=e48fab2ac91964d8"></script>
 <!-- /esFormLab v2 detection -->
-<script>initModel();</script>
+<script>eflPageReady();</script>
 </body>
 </html>

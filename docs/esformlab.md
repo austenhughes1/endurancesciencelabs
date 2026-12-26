@@ -219,10 +219,13 @@ All scripts are classic blocking tags at the end of `<body>`:
    keeps current. `scan-v2.js` replaces `autoScanAll`, `analyzeCard`, `epReanalyze`,
    `analyzePoseAtT`, `normalizeAndRetry` and `initModel` (all or none), so it must load
    after the inline script that declares them.
-7. `<script>initModel();</script>`, a tag of its own after the v2 block, so the call
-   goes through scan-v2's wrapper (which installs the detector proxy once Thunder is
-   loaded). `esformlab/v2/scan-v2.test.js` fails if this order changes, and
-   `build-page.js --check` (in `npm test`) fails if the tags are stale.
+7. `<script>eflPageReady();</script>`, a tag of its own after the v2 block: it reads the
+   live ranges and acknowledges a session checkout return, and loads no model. The pose
+   models start on first need, through `eflEnsureModel` (the first clip picked, and at
+   the latest a scan), so the call to `initModel` goes through scan-v2's wrapper (which
+   installs the detector proxy once Thunder is loaded). `esformlab/v2/scan-v2.test.js`
+   fails if this order changes, and `build-page.js --check` (in `npm test`) fails if
+   the tags are stale.
 
 `build-page.js --check` also hashes the body of v1's `autoScanAll` in `index.html`
 (`AUTO_SCAN_ALL_SHA`, `946b9452cb821d79` since the v1 wrong-view warning moved to the
@@ -281,11 +284,14 @@ siblings of `<main>` shown by adding class `open`.
 
 ### 4.1 Page load
 
-1. `#loader` covers the whole page (`z-index:2000`): spinner, "Loading pose estimation
-   model", "MoveNet Thunder · runs entirely in your browser" (`index.html:15-19`). It is
-   hidden when the Thunder model is ready (`index.html:1133-1134`). Nothing else gates
-   the Analyze button on the model being loaded.
-2. If the model fails to load, the loader becomes an error panel under the nav:
+1. No model loads on page load and nothing covers the page while one does. `initModel`
+   starts once, from `eflEnsureModel`, when a signed-in user picks the first clip
+   (`acceptPickedFile`), or at the latest when a scan starts (`startAllVideos`, and
+   `autoScanAll` in v1 and v2). A scan that reaches its pose pass before the model is
+   ready says "Loading the pose model…" and waits for it. A visitor who only signs in,
+   opens My Sessions or a paid report downloads no model. Nothing gates the Analyze
+   button on the model being loaded.
+2. If the model fails to load, `#loader` (hidden until then) becomes an error panel under the nav:
    "Couldn't load the pose model", a "Reload page" button and the error text in a
    details element (`index.html:1135-1145`). The tool is unusable in that state.
 3. The sign-in gate (`#esfl-gate`) shows a spinner while auth restores, the sign-in
@@ -1437,7 +1443,7 @@ and pose every frame.
 
 | Variable | Model | Loaded | Used for |
 |---|---|---|---|
-| `detector` | MoveNet SINGLEPOSE_THUNDER | always; the loader waits for it | refinement, card analysis, inspector analysis, admin labelling, and the coarse scans on desktop |
+| `detector` | MoveNet SINGLEPOSE_THUNDER | on first need (the first clip picked, or a scan) | refinement, card analysis, inspector analysis, admin labelling, and the coarse scans on desktop |
 | `scanDetector` | MoveNet SINGLEPOSE_LIGHTNING | phones only, in parallel | the coarse scans on phones, falling back to `detector` if it did not load (`index.html:1415`, `:1621`) |
 
 Both are created with `modelType` and nothing else. Every call is
@@ -1482,6 +1488,7 @@ Every pose-estimation call site:
 
 1. Clear warnings and set `eflNoFront = !uploadedFiles.front` (a re-scan comes here
    directly, so it is set again). On phones, wait for Lightning if it is still loading
+   (v2: through `EslPoseV2.waitModel`, with Cancel and its 90 s timeout, then Thunder)
    and open a TF.js engine scope that is closed after the cards are analysed.
 2. Warn about clips that did not decode (no front clip is not one).
 3. `initPhases(sideDur / 2)`: every phase of the session (`eflActivePhaseDefs()`) becomes
@@ -2301,7 +2308,7 @@ whether session B is closer than session A to the middle of the green band
 ### 9.2 Live ranges
 
 `loadLiveRanges()` (`auth-paywall.js:22-40`) reads three public Firestore documents
-at page load, `computed_ranges/male`, `/female` and `/combined`, and keeps each
+at page load (`eflPageReady`), `computed_ranges/male`, `/female` and `/combined`, and keeps each
 document's `phases` map. A document that fails to load or does not exist is skipped
 without a message; only an unexpected exception logs a warning. Defaults stay in
 force for whatever is missing. The sex card's note reads "Live <sex> ranges loaded"
@@ -3408,8 +3415,7 @@ strides" (`:1931`); the `phaseLabels` shape (`:787`; the code uses
 `{good: [], bad: []}`); "loaded after the inline block" in `report-render.js:11` and
 `saved-analyses.js:12`; and the comment above the module tags (`index.html:672-676`),
 which says the files "execute nothing at top level" (`auth-paywall.js` registers its
-listeners as it loads) and that the inline script makes a "top-level initModel()
-call" (it is a separate tag after the v2 block, section 2).
+listeners as it loads).
 
 Defined and never used: `lHipExt`, `rHipExt`, `lKnAngle`, `rKnAngle` on scan samples;
 `localTroughs`, `prominenceFilterMin` and the `dur` parameter of `findPhases`;

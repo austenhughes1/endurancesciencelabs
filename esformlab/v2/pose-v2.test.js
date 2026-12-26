@@ -513,8 +513,8 @@ function roiCentre(r) { return [r[0] + r[2] / 2, r[1] + r[2] / 2]; }
     eq('poseAt', msg2, 'EslPoseV2: unknown model thundr');
   });
 
-  await section('§23 model loading: weights kept, the page copy reused, failed or hung downloads retried', async function () {
-    var loads = [], kept = [], mode = {};
+  await section('§23 model loading: weights kept, the page copy reused, failed downloads retried, hung ones kept and reused', async function () {
+    var loads = [], kept = [], mode = {}, hung = [];
     function fakeModel(tag) {
       return { tag: tag, executed: 0, weights: { a: [{ id: tag + '.a' }], b: [{ id: tag + '.b' }, { id: tag + '.c' }] },
         execute: function () { this.executed++; return {}; }, dispose: function () {} };
@@ -523,7 +523,8 @@ function roiCentre(r) { return [r[0] + r[2] / 2, r[1] + r[2] / 2]; }
       loadGraphModel: function (url) {
         var kind = /lightning/.test(url) ? 'lightning' : /thunder/.test(url) ? 'thunder' : 'blaze';
         loads.push(kind);
-        if (mode[kind] === 'hang') return new Promise(function () {});
+        // a hung download ends only when the test ends it (hung[i].res / .rej)
+        if (mode[kind] === 'hang') { var tag = kind + loads.length; return new Promise(function (res, rej) { hung.push({ tag: tag, res: function () { res(fakeModel(tag)); }, rej: rej }); }); }
         if (mode[kind] === 'fail') return Promise.reject(new Error('Failed to fetch'));
         return Promise.resolve(fakeModel(kind + loads.length));
       },
@@ -531,6 +532,8 @@ function roiCentre(r) { return [r[0] + r[2] / 2, r[1] + r[2] / 2]; }
       tidy: function (f) { return f(); },
       zeros: function () { return {}; }
     };
+    function blazeLoads() { return loads.filter(function (k) { return k === 'blaze'; }).length; }
+    function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
     try {
       var m = await Pose.getModel('thunder');
       eq('one download', loads, ['thunder']);
@@ -565,9 +568,86 @@ function roiCentre(r) { return [r[0] + r[2] / 2, r[1] + r[2] / 2]; }
       try { await Pose.waitModel('blaze', null, 60); } catch (e) { err = e; }
       ok('a hung download times out with eslModelError', !!(err && err.eslModelError && /did not load within/.test(err.message)), err && err.message);
       ok('...on time', Date.now() - t0 < 600, Date.now() - t0);
-      mode.blaze = null;
+      eq('...after the cancel, the same download was waited for (no second one)', blazeLoads(), 2);
+      // after a timeout the download keeps going: later waits give up at once and start nothing
+      t0 = Date.now(); err = null;
+      try { await Pose.waitModel('blaze', function () {}, 10000); } catch (e) { err = e; }
+      ok('after a timeout the next wait gives up at once, with eslModelError', !!(err && err.eslModelError && /still loading/.test(err.message)) &&
+        Date.now() - t0 < 50, [err && err.message, Date.now() - t0]);
+      eq('...and starts no second download', blazeLoads(), 2);
+      // the kept download lands: it is used, nothing is downloaded again
+      hung[0].res(); await tick();
       var bm = await Pose.waitModel('blaze', null, 1000);
-      ok('after a timeout the next call downloads afresh and works', bm.kind === 'blaze' && bm.size === 256 && loads.filter(function (k) { return k === 'blaze'; }).length === 3);
+      ok('when the timed-out download lands, the next wait uses it', bm.kind === 'blaze' && bm.size === 256 && bm.model.tag === hung[0].tag && blazeLoads() === 2,
+        [bm.model.tag, blazeLoads()]);
+      ok('...and getModel returns the same', (await Pose.getModel('blaze')) === bm);
+    } finally {
+      delete global.tf; delete global.scanDetector; delete global.scanDetectorPromise;
+    }
+  });
+
+  // a fresh copy of the module (no model cached), for trackClip's pattern: each clip starts its
+  // Lightning (getModel), waits for it (waitModel), and on a model error falls back to Thunder
+  function freshPose() {
+    var file = require.resolve(path.join(__dirname, 'pose-v2.js'));
+    delete require.cache[file];
+    var fresh = require(file);
+    delete require.cache[file]; require(file);   // leave the cache as it was
+    return fresh;
+  }
+  async function clipModels(P2, timeoutMs) {
+    P2.getModel(P2.TRACK_MODEL).then(null, function () {});
+    var t0 = Date.now(), used;
+    try { used = await P2.waitModel(P2.TRACK_MODEL, function () {}, timeoutMs); }
+    catch (e) { if (!e || !e.eslModelError) throw e; used = await P2.waitModel('thunder', function () {}, timeoutMs); }
+    return { kind: used.kind, ms: Date.now() - t0 };
+  }
+
+  await section('§24 a Lightning download that stalls: one wait of the timeout per session, not per clip', async function () {
+    var loads = [], settle = [];
+    function fakeModel(tag) { return { tag: tag, weights: {}, execute: function () { return {}; }, dispose: function () {} }; }
+    global.tf = {
+      loadGraphModel: function (url) {
+        var kind = /lightning/.test(url) ? 'lightning' : /thunder/.test(url) ? 'thunder' : 'blaze';
+        loads.push(kind);
+        if (kind === 'lightning') return new Promise(function (res, rej) { settle.push({ res: function () { res(fakeModel('lightning')); }, rej: rej }); });
+        return Promise.resolve(fakeModel(kind));
+      },
+      keep: function (t) { return t; }, tidy: function (f) { return f(); }, zeros: function () { return {}; }
+    };
+    function lightningLoads() { return loads.filter(function (k) { return k === 'lightning'; }).length; }
+    try {
+      // desktop: no page Lightning; pose-v2 downloads its own
+      var P2 = freshPose();
+      var c1 = await clipModels(P2, 120), c2 = await clipModels(P2, 120), c3 = await clipModels(P2, 120);
+      ok('clip 1 waits the timeout, then tracks with Thunder', c1.kind === 'thunder' && c1.ms >= 100, c1);
+      ok('clips 2 and 3 track with Thunder at once', c2.kind === 'thunder' && c3.kind === 'thunder' && c2.ms < 50 && c3.ms < 50, [c2, c3]);
+      eq('one Lightning download for the three clips', lightningLoads(), 1);
+      // it lands later in the session: the next clip tracks with it
+      settle[0].res(); await new Promise(function (r) { setTimeout(r, 0); });
+      var c4 = await clipModels(P2, 120);
+      ok('once it lands, the next clip tracks with Lightning, still one download', c4.kind === 'lightning' && lightningLoads() === 1, [c4, lightningLoads()]);
+      // a download that fails after its timeout is forgotten: the next clip downloads again
+      var P3 = freshPose();
+      loads.length = 0; settle.length = 0;
+      await clipModels(P3, 60);
+      settle[0].rej(new Error('Failed to fetch')); await new Promise(function (r) { setTimeout(r, 0); });
+      var c5 = await clipModels(P3, 60);
+      ok('a timed-out download that then fails is retried by the next clip', lightningLoads() === 2 && c5.kind === 'thunder' && c5.ms >= 40, [lightningLoads(), c5]);
+
+      // phones: the page's Lightning (scanDetectorPromise) stalls; pose-v2 waits for it, downloads nothing
+      var P4 = freshPose(), resolvePage, pageModel = fakeModel('page');
+      loads.length = 0;
+      global.scanDetector = null;
+      global.scanDetectorPromise = new Promise(function (r) { resolvePage = r; });
+      var w1 = await clipModels(P4, 80), w2 = await clipModels(P4, 80);
+      ok('phone: the first wait for the page\'s Lightning times out, the next gives up at once', w1.kind === 'thunder' && w1.ms >= 60 &&
+        w2.kind === 'thunder' && w2.ms < 50, [w1, w2]);
+      eq('phone: no Lightning downloaded beside the page\'s', lightningLoads(), 0);
+      global.scanDetector = { moveNetModel: pageModel }; resolvePage(global.scanDetector);
+      await new Promise(function (r) { setTimeout(r, 0); });
+      var w3 = await P4.waitModel('lightning', null, 80);
+      ok('phone: when the page\'s Lightning lands, it is used', w3.model === pageModel && w3.shared && lightningLoads() === 0);
     } finally {
       delete global.tf; delete global.scanDetector; delete global.scanDetectorPromise;
     }
