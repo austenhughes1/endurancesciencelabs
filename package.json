@@ -69,6 +69,7 @@
     "node functions/pdf-gate.test.js",
     "node functions/new-accounts.test.js",
     "node admin/users/add-user.test.js",
+    "node functions/delete-user.test.js",
     "node functions/gear-testers.test.js",
     "node admin/testers/testers.test.js",
     "node shared/inline-scripts.test.js",

@@ -2595,10 +2595,14 @@ kps           17 keypoints
 metrics       metrics object or null (raw and functional keys, or the section 7.4 object)
 isCorrect     true for the chosen frame, false for its neighbours
 userUid, userEmail, createdAt
+actingAsUid   only while the admin acts as an athlete: that athlete's uid
 ```
 
-`userUid` and `userEmail` come from `currentUser`, so while the admin is acting as an
-athlete they are the athlete's, not the admin's.
+`userUid` and `userEmail` are the labeller, the signed-in admin (`esLabs.realUser`, as on
+reference-data), also while acting as an athlete (`eflLabelAuthor`). The athlete's email
+is never stored; their uid is kept as `actingAsUid` only so that `adminDeleteUser` deletes
+the labels with their account (it also deletes older labels whose `userUid` is theirs, from
+before this field).
 
 Feedback, `notifications/{autoId}`:
 `{recipientUid: <admin>, type: 'bug_report' | 'contact', message, senderUid, read: false, createdAt}`.

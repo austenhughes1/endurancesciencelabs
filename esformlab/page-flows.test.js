@@ -619,6 +619,45 @@ async function loadChecks() {
     'Side & Back videos couldn’t be loaded by this browser. If they have loaded before, close other apps and tabs and start a new analysis; otherwise re-export as H.264 .mp4!');
 }
 
+// The admin's Correct-frame labels (writePhaseLabelDoc): by the admin, never the athlete
+// they are acting as; while acting only the athlete's uid is kept, never their email.
+async function labelChecks() {
+  var lc = vm.createContext({});
+  lc.window = lc;
+  ['eflLabelAuthor', 'writePhaseLabelDoc', 'getVideoElForPhase'].forEach(function (n) { vm.runInContext(decl(n), lc); });
+  var added = [];
+  var admin = { uid: 'admin-made-up', email: 'coach@example.test' };
+  lc.esLabs = { realUser: admin,
+    db: { collection: function (c) { return { add: async function (d) { added.push([c, d]); return { id: 'l' + added.length }; } }; } } };
+  lc.firebase = { firestore: { FieldValue: { serverTimestamp: function () { return 'TS'; } } } };
+  lc.SESSION_ID = 's1'; lc.epAutoT = 1.2; lc.PHASE_DEFS = [{ key: 'mid', videoKey: 'side' }];
+  lc.videoEls = { side: { videoWidth: 640, videoHeight: 360, duration: 4 } };
+  var frame = { t: 1.24, kps: [{ x: 1, y: 2, score: 0.9, name: 'nose' }], metrics: null };
+
+  lc.currentUser = admin;
+  await lc.writePhaseLabelDoc('mid', frame, true);
+  var d = added[0] && added[0][1];
+  eq('label: written to phase_labels', added[0] && added[0][0], 'phase_labels');
+  eq('label: by the admin', [d.userUid, d.userEmail], ['admin-made-up', 'coach@example.test']);
+  ok('label: not acting: no actingAsUid', !('actingAsUid' in d), d);
+
+  lc.currentUser = { uid: 'athlete-made-up', email: 'runner@example.test', displayName: 'Made Up', isActingAs: true, realUid: admin.uid };
+  await lc.writePhaseLabelDoc('mid', frame, false);
+  d = added[1] && added[1][1];
+  eq('label: acting: still by the admin', [d.userUid, d.userEmail], ['admin-made-up', 'coach@example.test']);
+  eq('label: acting: the athlete only as actingAsUid', d.actingAsUid, 'athlete-made-up');
+  ok('label: acting: the athlete\u2019s email and name are stored nowhere',
+    JSON.stringify(d).indexOf('runner@example.test') === -1 && JSON.stringify(d).indexOf('Made Up') === -1, d);
+  eq('label: acting: the rest of the label as before', [d.sessionId, d.phase, d.videoView, d.videoW, d.t, d.isCorrect, d.createdAt],
+    ['s1', 'mid', 'side', 640, 1.24, false, 'TS']);
+
+  lc.esLabs.realUser = null; lc.currentUser = null;
+  await lc.writePhaseLabelDoc('mid', frame, true);
+  d = added[2] && added[2][1];
+  eq('label: nobody signed in: no author', [d.userUid, d.userEmail, 'actingAsUid' in d], [null, null, false]);
+  ok('label: the writer takes its author only from eflLabelAuthor', decl('writePhaseLabelDoc').indexOf('currentUser') === -1);
+}
+
 hintChecks();
 refreshChecks();
 swapChecks();
@@ -627,7 +666,7 @@ majorityChecks();
 copyChecks();
 navChecks();
 cacheChecks();
-pdfChecks().then(noPoseChecks).then(loadChecks).then(function () {
+pdfChecks().then(noPoseChecks).then(loadChecks).then(labelChecks).then(function () {
   console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);
 }, function (e) { console.log('page-flows: crashed: ' + (e && e.stack || e)); process.exit(1); });

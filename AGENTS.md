@@ -148,7 +148,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-four suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-five suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -184,6 +184,7 @@ node functions/access-codes.test.js
 node functions/pdf-gate.test.js
 node functions/new-accounts.test.js
 node admin/users/add-user.test.js
+node functions/delete-user.test.js
 node functions/gear-testers.test.js
 node admin/testers/testers.test.js
 node shared/inline-scripts.test.js        # every inline <script> of esformlab, reference-data and two admin pages compiles
@@ -293,6 +294,8 @@ write; no addresses in its logs: functions/mailerlite (after form-session) runs 
 runs 137 (with the PDF text caps above), esformlab/event-report 68.
 2026-12-25, typed access codes at least 8 characters, malformed codes not sent:
 functions/access-codes runs 156, esformlab/access-codes 115 (with the pinned fingerprints and text caps above).
+2026-12-25, frame labels by the admin, and deletion of labels and bell items about an
+account: functions/delete-user (after admin/users/add-user) runs 24; esformlab/page-flows 206.
 
 ## Conventions
 

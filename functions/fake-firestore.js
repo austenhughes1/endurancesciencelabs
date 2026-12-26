@@ -64,6 +64,7 @@ function field(d, f) { return f.split('.').reduce(function (o, k) { return o == 
 function cmp(a, op, b) {
   var x = a && a.toMillis ? a.toMillis() : a, y = b && b.toMillis ? b.toMillis() : b;
   if (op === '==') return x === y;
+  if (op === 'in') return Array.isArray(b) && b.indexOf(x) !== -1;
   if (x === undefined || x === null) return false;
   return op === '<' ? x < y : op === '<=' ? x <= y : op === '>' ? x > y : op === '>=' ? x >= y : false;
 }

@@ -2050,7 +2050,10 @@ exports.adminAssignCoach = onCall({ cors: true }, async (request) => {
 //    - training plans where they are the athlete (+ workouts,
 //      lifting weeks, synced activities)
 //    - notifications addressed to them or sent by them (incl.
-//      their coaching-request items)
+//      their coaching-request items), and the admin's bell items
+//      about them (athleteUid: payments, coaching subscriptions)
+//    - the admin's esFormLab frame labels (phase_labels) made while
+//      acting as them
 //    - coaching requests they sent or received
 //    - customers/{uid} (Stripe extension mirror)
 //    - the Firebase Auth account
@@ -2123,6 +2126,13 @@ exports.adminDeleteUser = onCall({ cors: true, timeoutSeconds: 300 }, async (req
     ...await queryRefs(db.collection("notifications").where("recipientUid", "==", uid)),
     // bug reports, contact messages and in-person requests they sent
     ...await queryRefs(db.collection("notifications").where("senderUid", "==", uid)),
+    // the admin's bell items about them: form session, in-person and
+    // coaching-subscription payments (these carry no senderUid)
+    ...await queryRefs(db.collection("notifications").where("athleteUid", "==", uid)),
+    // frame labels the admin made while acting as them (actingAsUid), and
+    // older ones that stored their uid as userUid
+    ...await queryRefs(db.collection("phase_labels").where("actingAsUid", "==", uid)),
+    ...await queryRefs(db.collection("phase_labels").where("userUid", "==", uid)),
     // access-code credits they redeemed, and their failed tries
     ...await queryRefs(db.collection("accessCredits").where("uid", "==", uid)),
     db.collection("accessCodeAttempts").doc(uid),

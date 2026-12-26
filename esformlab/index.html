@@ -2824,9 +2824,21 @@ async function analyzePoseAtT(t, phaseKey){
   return {t: t, kps: kps, metrics: metrics};
 }
 
+// Who a phase label is by: the signed-in admin (esLabs.realUser), as on reference-data,
+// never the athlete the admin may be acting as. While acting, the label keeps only that
+// athlete's uid (actingAsUid), so adminDeleteUser deletes it with their account; never
+// their email.
+function eflLabelAuthor(){
+  var real = (window.esLabs && esLabs.realUser) || null;
+  var by = {userUid: real ? real.uid : null, userEmail: real ? (real.email || null) : null};
+  if(currentUser && currentUser.isActingAs && currentUser.uid && currentUser.uid !== by.userUid) by.actingAsUid = currentUser.uid;
+  return by;
+}
+
 async function writePhaseLabelDoc(phaseKey, frameData, isCorrect){
   var db = esLabs.db;
   var vidEl = getVideoElForPhase(phaseKey);
+  var by = eflLabelAuthor();
   var payload = {
     sessionId: SESSION_ID,
     phase: phaseKey,
@@ -2840,10 +2852,11 @@ async function writePhaseLabelDoc(phaseKey, frameData, isCorrect){
     metrics: frameData.metrics || null,
     isCorrect: !!isCorrect,
     detector: (typeof EslScanV2 !== 'undefined' && EslScanV2.active) ? 'v2' : 'v1',
-    userUid: currentUser ? currentUser.uid : null,
-    userEmail: currentUser ? (currentUser.email || null) : null,
+    userUid: by.userUid,
+    userEmail: by.userEmail,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   };
+  if(by.actingAsUid) payload.actingAsUid = by.actingAsUid;
   return await db.collection('phase_labels').add(payload);
 }
 
