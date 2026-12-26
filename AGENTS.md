@@ -89,7 +89,9 @@ shared/             modules used across pages: site.js/.css, run-dynamics.js (vi
                     (+ .test.js), injury-patterns.js, device-matrix.js. site.js also sends
                     the site traffic counts (analytics.test.js; docs/analytics.md)
                     and asks someone added with a temporary password to choose
-                    their own (temp-password.test.js)
+                    their own (temp-password.test.js). pass-prices.test.js checks
+                    that its pass and coaching prices, the 90-day pass and its
+                    price-ID reader match functions/index.js and coaching/index.html
 reference-data/     admin reference tables and measurement frameworks
 functions/          Cloud Functions, Node 22: index.js, report-renderer.js,
                     comparison-renderer.js, esformlab-report-data.js (the PDFs'
@@ -144,7 +146,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-one suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -156,6 +158,7 @@ The suites one by one:
 ```bash
 node shared/analytics.test.js
 node shared/temp-password.test.js
+node shared/pass-prices.test.js
 node shared/run-load-model.test.js
 node shared/run-dynamics-format.test.js
 node shared/run-dynamics-archive.test.js
@@ -270,6 +273,7 @@ shared/inline-scripts (before build-page --check) runs 15; esformlab/frame-store
 2026-12-25, the PDF gate run for real: functions/pdf-gate (after functions/access-codes) runs 130
 checks with `npm install`, 125 without (its captured-frame render prints SKIPPED).
 2026-12-25, pinned access-code fingerprints: functions/access-codes runs 142, esformlab/access-codes 90.
+2026-12-25, pass prices checked across copies: shared/pass-prices (after temp-password) runs 60.
 
 ## Conventions
 

@@ -63,7 +63,8 @@ var STRIPE_PASS_PRICE_ID = 'price_1UPp34IFO8pppwnFSpUiY96l';  // $90 90-day pass
 // these unlocks esFormLab -- metabolic and coaching payments land in the
 // same customers/{uid}/payments collection and must not. If the pass price
 // ever changes after people have bought it, keep the old ID in this list.
-// Keep in sync with ESFORMLAB_PASS_PRICE_IDS in functions/index.js.
+// Keep in sync with ESFORMLAB_PASS_PRICE_IDS in functions/index.js
+// (shared/pass-prices.test.js checks them).
 var ESFORMLAB_PASS_PRICE_IDS = [
   STRIPE_PASS_PRICE_ID
 ];
@@ -678,7 +679,7 @@ function attachPassWatchers(uid) {
         var sec = toSeconds(p.created);
         if (sec === null) return;
         // Per-price detection. Look at line_items + price metadata recorded by the extension.
-        var paidPriceIds = paymentPriceIds(p);
+        var paidPriceIds = collectPriceIds(p);
         // esFormLab 90-day pass
         var isPassPayment = paidPriceIds.some(function (id) {
           return ESFORMLAB_PASS_PRICE_IDS.indexOf(id) !== -1;
@@ -758,27 +759,6 @@ function attachPassWatchers(uid) {
     });
 }
 
-// Extract the price IDs that a Stripe payment doc was for. The extension writes
-// `items[].price.id` for line items but older versions use `prices[]`. Try both.
-function paymentPriceIds(p) {
-  var out = [];
-  if (Array.isArray(p.items)) {
-    p.items.forEach(function (it) {
-      if (it && it.price && typeof it.price.id === 'string') out.push(it.price.id);
-      else if (typeof it.price === 'string') out.push(it.price);
-    });
-  }
-  if (Array.isArray(p.prices)) {
-    p.prices.forEach(function (pp) {
-      if (pp && typeof pp.id === 'string') out.push(pp.id);
-      else if (typeof pp === 'string') out.push(pp);
-    });
-  }
-  // Some checkout-sessions also record amount/price directly on the doc
-  if (typeof p.price === 'string') out.push(p.price);
-  return out;
-}
-
 function detachPassWatchers() {
   if (passWatchers.user) { passWatchers.user(); passWatchers.user = null; }
   if (passWatchers.payments) { passWatchers.payments(); passWatchers.payments = null; }
@@ -794,12 +774,17 @@ function onPassChange(cb) {
   };
 }
 
+// Price IDs on a Stripe-extension payment or subscription doc: `items[].price`
+// (line items; an object with .id or the id itself) and/or `prices[]`
+// (DocumentReferences to products/{p}/prices/{id}). The same shapes as
+// extractPriceIds in functions/index.js, which gates the PDFs, so the page
+// never unlocks a report the server refuses (shared/pass-prices.test.js).
 function collectPriceIds(sub) {
   var out = [];
   if (Array.isArray(sub.items)) {
     sub.items.forEach(function (it) {
       if (it && it.price && typeof it.price.id === 'string') out.push(it.price.id);
-      else if (typeof it.price === 'string') out.push(it.price);
+      else if (it && typeof it.price === 'string') out.push(it.price);
     });
   }
   if (Array.isArray(sub.prices)) {

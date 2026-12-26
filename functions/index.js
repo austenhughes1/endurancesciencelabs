@@ -1027,6 +1027,8 @@ const COACHING_PRICE_IDS = {
 
 // Price IDs on a Stripe-extension subscription or payment doc: `items[].price`
 // (line items) and/or `prices[]` (DocumentReferences to products/{p}/prices/{id}).
+// collectPriceIds in shared/site.js and extractSubPriceIds in coaching/index.html
+// read the same shapes (shared/pass-prices.test.js).
 function extractPriceIds(doc) {
   const ids = [];
   if (Array.isArray(doc.items)) {
@@ -1423,6 +1425,7 @@ function localDateISO(tzOffsetMin) {
 //  check (paid Stripe pass / admin grant / Premium coaching
 //  subscription) but reads via the admin SDK so it cannot be
 //  spoofed from the browser. Used to gate report PDF rendering.
+//  Unlike the page's passSnapshot, it also lets the admin through.
 // ═══════════════════════════════════════════════════════════
 async function verifyActivePass(uid) {
   if (uid === ADMIN_UID) return true;
