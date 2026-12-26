@@ -632,6 +632,8 @@ async function labelChecks() {
   lc.firebase = { firestore: { FieldValue: { serverTimestamp: function () { return 'TS'; } } } };
   lc.SESSION_ID = 's1'; lc.epAutoT = 1.2; lc.PHASE_DEFS = [{ key: 'mid', videoKey: 'side' }];
   lc.videoEls = { side: { videoWidth: 640, videoHeight: 360, duration: 4 } };
+  // eflDetectorUsed lives in saved-analyses.js (saved-analyses.test.js checks it); a stand-in here.
+  lc.eflDetectorUsed = function () { return 'v2'; };
   var frame = { t: 1.24, kps: [{ x: 1, y: 2, score: 0.9, name: 'nose' }], metrics: null };
 
   lc.currentUser = admin;
@@ -640,6 +642,7 @@ async function labelChecks() {
   eq('label: written to phase_labels', added[0] && added[0][0], 'phase_labels');
   eq('label: by the admin', [d.userUid, d.userEmail], ['admin-made-up', 'coach@example.test']);
   ok('label: not acting: no actingAsUid', !('actingAsUid' in d), d);
+  eq('label: records the detector the scan used (eflDetectorUsed)', d.detector, 'v2');
 
   lc.currentUser = { uid: 'athlete-made-up', email: 'runner@example.test', displayName: 'Made Up', isActingAs: true, realUid: admin.uid };
   await lc.writePhaseLabelDoc('mid', frame, false);

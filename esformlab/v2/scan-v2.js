@@ -54,8 +54,11 @@
 // posed by poseAt's single-frame search, as v1 posed any chosen frame. If one of
 // the page functions above is missing, nothing is replaced and the page runs v1
 // detection (console error, "[v2 NOT ACTIVE]" in the tab title). ?detector=v1 in the
-// URL also leaves the previous detection in place, for comparison. The pure helpers
-// are in EslScanV2._core and are tested in node by scan-v2.test.js.
+// URL runs the previous detection for a scan, for comparison, but only when the admin is
+// signed in (also while acting as an athlete); for anyone else it does nothing. A banner
+// says so while that scan's phases are on screen, and EslScanV2.detectorUsed() ('v2' |
+// 'v1') is what a saved analysis records. The pure helpers are in EslScanV2._core and
+// are tested in node by scan-v2.test.js.
 var EslScanV2 = (function () {
   'use strict';
 
@@ -347,11 +350,19 @@ var EslScanV2 = (function () {
     return TARGETS.filter(function (n) { return !types || types[n] !== 'function'; });
   }
 
+  // ?detector=v1: the page URL's query asks for the previous detection.
+  function wantsV1(search) { return /(?:^|[?&])detector=v1(?:&|$)/.test(String(search || '')); }
+  // The detection one scan runs: 'v1' only when the URL asks for it and the admin is signed in
+  // (admin: the page's isAdmin(), the real account, so also while acting as an athlete).
+  // Anyone else gets v2, whatever the link says.
+  function scanDetectorFor(search, admin) { return admin === true && wantsV1(search) ? 'v1' : 'v2'; }
+
   var core = {
     SIDE_KEYS: SIDE_KEYS, FB_KEYS: FB_KEYS, LEG_PAIRS: LEG_PAIRS, ARM_PAIRS: ARM_PAIRS, toDetectFrames: toDetectFrames, legSwapAt: legSwapAt,
     relabelLegs: relabelLegs, relabelArms: relabelArms, relabelPose: relabelPose, scaleKps: scaleKps, mapPicks: mapPicks, fpsOf: fpsOf,
     stepInfo: stepInfo, viewWarnings: viewWarnings, wrongView: wrongView, rollOf: rollOf, hintsOf: hintsOf, hintsAt: hintsAt,
-    poseOrSearch: poseOrSearch, waitFor: waitFor, trackPacing: trackPacing, TARGETS: TARGETS, missingTargets: missingTargets
+    poseOrSearch: poseOrSearch, waitFor: waitFor, trackPacing: trackPacing, TARGETS: TARGETS, missingTargets: missingTargets,
+    wantsV1: wantsV1, scanDetectorFor: scanDetectorFor
   };
   // EslScanV2.hintsFor when v2 is not running: nothing known
   function noHints() { return {}; }
@@ -364,16 +375,15 @@ var EslScanV2 = (function () {
      applyStanceFrame, showScanWarningsSummary, buildPhaseGroups, buildSummaryTable, analyzeCard, selectedSex,
      eflSyncWalkthroughLine, isViewingSaved, eflTourDone, startTour, scanInProgress, eflTfScopeOpen, tf,
      EslPoseV2, EslGaitEvents, initModel, epReanalyze, analyzePoseAtT, normalizeAndRetry, epAnalyzing, expandKey,
-     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs, eflClipRoll */
+     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs, eflClipRoll, isAdmin */
 
-  // ?detector=v1 in the page URL keeps the previous detection (still in the main page's code) for
-  // comparison: nothing is replaced.
-  var wantV1 = false;
-  try { wantV1 = /(?:^|[?&])detector=v1(?:&|$)/.test(String((typeof location !== 'undefined' && location.search) || '')); } catch (e) {}
-  if (wantV1) {
-    console.log('[esfl v2] ?detector=v1: running the previous detection');
-    return { _core: core, active: false, inactive: ['?detector=v1'], hintsFor: noHints };
-  }
+  // ?detector=v1 in the page URL: the previous detection (still in the main page's code), for
+  // the admin's comparisons. Who is signed in is known only after this script loads, so each
+  // scan decides (autoScanAll below, scanDetectorFor); for anyone but the admin the switch
+  // does nothing.
+  var loadSearch = '';   // the page URL's query when it loaded (the page later drops ?code= and ?paid=)
+  try { loadSearch = String((typeof location !== 'undefined' && location.search) || ''); } catch (e) {}
+  var wantV1 = wantsV1(loadSearch);
 
   // Replace all of the page's functions or none: if one is gone (renamed in the main page after
   // this page was built), the page stays v1 throughout and says so.
@@ -384,13 +394,51 @@ var EslScanV2 = (function () {
   if (missing.length) {
     console.error('[esfl v2] NOT ACTIVE: the page no longer has ' + missing.join(', ') + '; the page runs v1 detection. Run node esformlab/v2/build-page.js to see what changed.');
     try { document.title = '[v2 NOT ACTIVE] ' + document.title; } catch (e) {}
-    return { _core: core, active: false, inactive: missing, hintsFor: noHints };
+    return { _core: core, active: false, inactive: missing, hintsFor: noHints, detectorUsed: function () { return 'v1'; } };
   }
 
   var byStore = new WeakMap();   // store -> {frames, diag, gait, legSwap, armSwap, posed, hints} of its last scan
   var canvasCtx = new WeakMap(); // canvas -> {key, t}: which phase and time the canvas was drawn from
   var anonCtx = null;            // {key, t} of the analyzePoseAtT call in flight (its canvas is private)
   var realDetector = null;
+  // The detection behind the phases on screen: 'v2', or 'v1' after an admin's ?detector=v1 scan
+  // (until the next scan). Under 'v1' the proxy passes every call to Thunder and there are no hints.
+  var scanMode = 'v2';
+
+  // This scan's detection (scanDetectorFor), with the banner that says when it is the previous one.
+  function chooseScanMode() {
+    var admin = false;
+    try { admin = wantV1 && typeof isAdmin === 'function' && isAdmin() === true; } catch (e) {}
+    scanMode = scanDetectorFor(loadSearch, admin);
+    if (wantV1) {
+      console.log(scanMode === 'v1' ? '[esfl v2] ?detector=v1 (admin): running the previous detection'
+        : '[esfl v2] ?detector=v1 is for the admin only: running v2');
+    }
+    showV1Banner(scanMode === 'v1');
+    return scanMode;
+  }
+  // A warning callout at the top of the page while a v1 scan's phases are on screen.
+  function showV1Banner(on) {
+    try {
+      var el = document.getElementById('efl-v1-banner');
+      if (!on) { if (el) el.style.display = 'none'; return; }
+      if (!el) {
+        var host = document.getElementById('main') || document.body;
+        if (!host || typeof document.createElement !== 'function') return;
+        el = document.createElement('div');
+        el.id = 'efl-v1-banner';
+        el.className = 'esl-callout esl-callout--warn';
+        el.setAttribute('role', 'status');
+        el.style.margin = '12px auto';
+        el.style.maxWidth = '960px';
+        el.innerHTML = '<p class="esl-callout-title">Previous detection (?detector=v1, admin only)</p>' +
+          'The last scan on this page ran the retired v1 detection, not v2. Its phases, metrics and report are v1’s, ' +
+          'and an analysis saved from it records detector: v1. Remove ?detector=v1 from the URL and re-scan for v2.';
+        host.insertBefore(el, host.firstChild);
+      }
+      el.style.display = '';
+    } catch (e) {}
+  }
 
   function labelsByKey() {
     var o = {};
@@ -422,6 +470,7 @@ var EslScanV2 = (function () {
   // been scanned by v2, or its scan is stale (a new upload is a new store; its poses are cached
   // with the scan).
   function hintsFor(videoKey, t) {
+    if (scanMode === 'v1') return {};
     var store = videoEls && videoEls[videoKey];
     var st = store ? byStore.get(store) : null;
     if (!st || !st.hints) return {};
@@ -439,6 +488,7 @@ var EslScanV2 = (function () {
       reset: function () { if (real.reset) real.reset(); },
       dispose: function () { if (real.dispose) real.dispose(); },
       estimatePoses: async function (input, cfg) {
+        if (scanMode === 'v1') return real.estimatePoses(input, cfg);   // v1's own Thunder calls, as before v2
         var ctx = input && canvasCtx.get(input);
         if (!ctx && anonCtx && input && !(input.id)) ctx = anonCtx;
         if (!ctx) {
@@ -594,7 +644,10 @@ var EslScanV2 = (function () {
   }
 
   // ── autoScanAll: v1's body, with the sampling and detection core replaced ──
+  // (the admin's ?detector=v1 scans run the page's own v1 autoScanAll instead)
+  var _autoScanAll = autoScanAll;
   autoScanAll = async function () {
+    if (chooseScanMode() === 'v1') return _autoScanAll.apply(this, arguments);
     clearScanWarnings();
     // No front clip chosen: only the side and back clips are scanned (rescan comes here directly).
     eflNoFront = !uploadedFiles.front;
@@ -786,6 +839,7 @@ var EslScanV2 = (function () {
     poseFor: poseFor,
     hintsFor: hintsFor,
     lastScan: function (view) { var s = videoEls[view]; return s ? byStore.get(s) || null : null; },
+    detectorUsed: function () { return scanMode; },
     realDetector: function () { return realDetector; }
   };
 })();

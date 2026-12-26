@@ -14,6 +14,8 @@
 //   - Save and the pre-checkout autosave share one phase-entry builder
 //     that records sideView; opening a session restores it; Save marks
 //     the run saved with the new doc id;
+//   - a saved doc records the detection that found its phases (detector:
+//     'v2' | 'v1', from EslScanV2.detectorUsed()), and a reopened doc keeps it;
 //   - checkout: the act-as refusal comes before any write; a run already
 //     saved is reused; the typed name/date (else "Session <date>") is
 //     used; the phase frames are kept locally (a fake IndexedDB) and
@@ -614,6 +616,51 @@ async function saveChecks() {
   run('isViewingSaved = false; currentSavedId = null;');
 }
 
+// ── 5b. the detector a saved doc records ──
+async function detectorChecks() {
+  freshDom();
+  run('eflNoFront = false; selectedSex = "female"; currentUser = {uid: "u_test"}; isViewingSaved = false; lastIssues = null;');
+  run('phases = ' + JSON.stringify(livePhases()) + ';');
+  delete ctx.EslScanV2;
+  eq('detector: no v2 scripts on the page: v1', run('eflDetectorUsed()'), 'v1');
+  ctx.EslScanV2 = { active: true };
+  eq('detector: v2 active, no detectorUsed (an older scan-v2.js): v2', run('eflDetectorUsed()'), 'v2');
+  ctx.EslScanV2 = { active: false, detectorUsed: function () { return 'v1'; } };
+  eq('detector: v2 not active (a page function missing): v1', run('eflDetectorUsed()'), 'v1');
+  ctx.EslScanV2 = { active: true, detectorUsed: function () { return 'v1'; } };
+  eq('detector: an admin ?detector=v1 scan: v1, though v2 is active', run('eflDetectorUsed()'), 'v1');
+  ctx.EslScanV2 = { active: true, detectorUsed: function () { return 'v3'; } };
+  eq('detector: an unknown answer falls back to active', run('eflDetectorUsed()'), 'v2');
+  ctx.EslScanV2 = { active: true, detectorUsed: function () { throw new Error('boom'); } };
+  eq('detector: a throwing detectorUsed falls back to active', run('eflDetectorUsed()'), 'v2');
+
+  els['save-name'] = new FakeEl('save-name'); els['save-name'].value = 'Easy run';
+  els['save-date'] = new FakeEl('save-date'); els['save-date'].value = '2026-11-22';
+  var mode = 'v2';
+  ctx.EslScanV2 = { active: true, detectorUsed: function () { return mode; } };
+  store.adds = []; store.docs = {};
+  await run('saveAnalysis()');
+  eq('detector: Save records v2', store.adds.length === 1 ? store.adds[0].data.detector : null, 'v2');
+  var v2Doc = store.adds[0].data;
+  mode = 'v1';
+  run('window.__eflSavedThisRun = false;');
+  store.adds = []; store.docs = {};
+  await run('saveAnalysis()');
+  eq('detector: Save after an admin v1 scan records v1', store.adds.length === 1 ? store.adds[0].data.detector : null, 'v1');
+  var v1Doc = store.adds[0].data;
+  eq('detector: the autosave’s builder records it too', run('eflBuildAnalysisDoc("Auto", "2026-11-22", { autosave: true }).detector'), 'v1');
+  eq('detector: nothing else in the doc changes with it', [v1Doc.sex, v1Doc.noFront, JSON.stringify(v1Doc.phases), JSON.stringify(v1Doc.issues)],
+    [v2Doc.sex, v2Doc.noFront, JSON.stringify(v2Doc.phases), JSON.stringify(v2Doc.issues)]);
+  // the clean-up keeps a known detector and drops anything else; old docs have none
+  var clean = run('eflSanitizeSavedDoc');
+  eq('detector: kept by the clean-up', [clean(v1Doc).detector, clean(v2Doc).detector], ['v1', 'v2']);
+  eq('detector: an unknown value is dropped', 'detector' in clean({ name: 'x', detector: XSS }), false);
+  eq('detector: an old doc has none', 'detector' in clean(normalDoc('Old', '2026-09-01')), false);
+  eq('detector: the clean-up stays idempotent', JSON.stringify(clean(clean(v1Doc))), JSON.stringify(clean(v1Doc)));
+  delete ctx.EslScanV2;
+  run('window.__eflSavedThisRun = false; isViewingSaved = false; currentSavedId = null;');
+}
+
 // ── 6. checkout: act-as, reuse, naming, snapshots ──
 async function checkoutChecks() {
   freshDom();
@@ -969,6 +1016,7 @@ async function comparisonPdfChecks() {
     summaryTableChecks();
     await compareChecks();
     await saveChecks();
+    await detectorChecks();
     await checkoutChecks();
     await snapshotChecks();
     await authChecks();

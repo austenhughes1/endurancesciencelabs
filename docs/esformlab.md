@@ -9,8 +9,9 @@ is stored, and where phase detection goes wrong.
 **Phase detection now runs the v2 code in `esformlab/v2/`** (see
 `esformlab/v2/README.md`): it replaces the scan and per-frame pose functions at
 load time. Sections 5.2, 5.3, 6, 13 and 14 describe the previous detection, which is
-still in `index.html` and runs when the page URL has `?detector=v1` (13 says what v2
-changes in the contract). Elsewhere the text describes v2 and says where
+still in `index.html` and runs when the page URL has `?detector=v1` and the admin is
+signed in (anyone else gets v2; a banner shows while a v1 scan's phases are on screen;
+13 says what v2 changes in the contract). Elsewhere the text describes v2 and says where
 `?detector=v1` differs: the scanning screen (4.3), the inspector's Analyze (4.6), the
 phone table (4.14), the pipeline (section 5) and card analysis (5.4).
 The UI, metrics, rules, report and data are the same under both, apart from the scan
@@ -2576,6 +2577,9 @@ phases      { [phaseKey]: {
                                   front phases when noFront is true; a phase with no
                                   pose keeps t and detected, no readings, quality null
 autosave    true                  pre-checkout autosaves only
+detector    'v2' | 'v1'           the detection that found the phases ('v1': an admin's
+                                  ?detector=v1 scan); absent on documents saved before
+                                  2026-12-25; not part of the access-code fingerprint
 ```
 
 Save and the autosave build the document with one builder (`eflBuildAnalysisDoc`),

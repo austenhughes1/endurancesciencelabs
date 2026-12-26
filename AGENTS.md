@@ -305,6 +305,9 @@ admin page drops its codes on sign-out); esformlab/saved-analyses 239.
 2026-12-25, event hand-off on the admin's device (no Escape, Graded as, Terms in the dialog,
 a sent analysis refused and cleared, no admin profile sex): esformlab/event-report runs 119
 (with the accountSetup checks above).
+2026-12-25, ?detector=v1 for the admin only, saved analyses record their detector: esformlab/v2/scan-v2
+runs 325, esformlab/saved-analyses 253, esformlab/access-codes 120, esformlab/page-flows 207 (the admin's
+labels record it too).
 
 ## Conventions
 

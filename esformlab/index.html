@@ -2857,7 +2857,7 @@ async function writePhaseLabelDoc(phaseKey, frameData, isCorrect){
     kps: frameData.kps,
     metrics: frameData.metrics || null,
     isCorrect: !!isCorrect,
-    detector: (typeof EslScanV2 !== 'undefined' && EslScanV2.active) ? 'v2' : 'v1',
+    detector: eflDetectorUsed(),
     userUid: by.userUid,
     userEmail: by.userEmail,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -4069,7 +4069,7 @@ document.addEventListener('keydown', function(e) {
 <!-- esFormLab v2 detection (esformlab/v2/README.md). Tags kept current by esformlab/v2/build-page.js. -->
 <script src="v2/gait-events.js?v=89fe724947e99620"></script>
 <script src="v2/pose-v2.js?v=161efdcd47db2b90"></script>
-<script src="v2/scan-v2.js?v=ef0a76d293e33e34"></script>
+<script src="v2/scan-v2.js?v=61474c73047c8a41"></script>
 <!-- /esFormLab v2 detection -->
 <script>initModel();</script>
 </body>

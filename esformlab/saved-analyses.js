@@ -139,6 +139,7 @@ function eflSanitizeSavedDoc(raw) {
     issues: eflCleanIssues(d.issues)
   };
   if (d.autosave === true) out.autosave = true;
+  if (d.detector === 'v2' || d.detector === 'v1') out.detector = d.detector;
   return out;
 }
 function eflSanitizeSavedItem(item) {
@@ -176,7 +177,18 @@ function eflBuildSavedPhases() {
   });
   return out;
 }
+// The detection that found the phases on screen: 'v2', or 'v1' (an admin's ?detector=v1 scan,
+// or v2 not running on the page). EslScanV2.detectorUsed() when the v2 scripts give it.
+function eflDetectorUsed() {
+  var s = typeof EslScanV2 !== 'undefined' ? EslScanV2 : null;
+  var d = null;
+  try { d = s && typeof s.detectorUsed === 'function' ? s.detectorUsed() : null; } catch (e) {}
+  if (d === 'v2' || d === 'v1') return d;
+  return s && s.active === true ? 'v2' : 'v1';
+}
 // The whole doc for users/{uid}/analyses, ready for add() (undefined fields dropped).
+// detector is a record of how the phases were found; it is not part of the access-code
+// fingerprint (canonicalAnalysis in functions/access-codes.js reads phases, issues, sex, noFront).
 function eflBuildAnalysisDoc(name, date, opts) {
   var data = {
     name: name,
@@ -186,7 +198,8 @@ function eflBuildAnalysisDoc(name, date, opts) {
     // True when the session has no front clip: no front phases, no arms-crossing check.
     noFront: eflNoFront === true,
     phases: eflBuildSavedPhases(),
-    issues: lastIssues || detectIssues()
+    issues: lastIssues || detectIssues(),
+    detector: eflDetectorUsed()
   };
   if (opts && opts.autosave) data.autosave = true;
   return stripUndefinedDeep(data);

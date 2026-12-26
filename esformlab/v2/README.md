@@ -6,8 +6,11 @@ report, saving and checkout are the page's own code; v2 changes only how the pha
 frames are found and how each card's pose is computed.
 
 The previous detection is still in `esformlab/index.html` (its scan functions are
-replaced at load time, not deleted). Add `?detector=v1` to the page URL to run it,
-for comparison. `/esformlab/v2/`, where v2 was first tried, redirects to `/esformlab/`.
+replaced at load time, not deleted). The admin can add `?detector=v1` to the page URL
+to run it, for comparison: each scan checks `isAdmin()` (the real account, so also
+while acting as an athlete), and for anyone else the switch does nothing. While a v1
+scan's phases are on screen a warning banner says so. `/esformlab/v2/`, where v2 was
+first tried, redirects to `/esformlab/`.
 
 How the previous detection works, and why it failed, is in `docs/esformlab.md`
 (sections 6 and 14). This file covers what v2 does instead.
@@ -131,9 +134,11 @@ it ("Loading the pose model…") rather than downloading a second copy. On phone
 tracking pauses 60 ms every 10 model calls, as v1's phone scan did.
 
 **What v2 writes.** The same documents as before, with one addition: admin
-`phase_labels` docs carry `detector: 'v2'` (or `'v1'` under `?detector=v1`; docs
-written before v2 shipped have no `detector` field). Saved analyses are not tagged
-with the detector. Since the front clip became optional they carry `noFront` (`true`
+`phase_labels` docs carry `detector: 'v2'` (or `'v1'` after an admin's `?detector=v1`
+scan; docs written before v2 shipped have no `detector` field), and so do saved
+analyses since 2026-12-25 (`EslScanV2.detectorUsed()`, through `eflDetectorUsed` in
+`saved-analyses.js`; not part of the access-code fingerprint; older docs and the
+event hand-off's docs have none). Since the front clip became optional they carry `noFront` (`true`
 when the session had no front clip, which then has no front phases); older docs have
 no `noFront` field and are three-clip sessions.
 

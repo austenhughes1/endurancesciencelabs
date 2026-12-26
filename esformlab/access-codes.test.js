@@ -397,6 +397,9 @@ async function main() {
   eq('the PDF of this analysis renders', await server.creditUnlocks('u1', pdfLive), 'PODCAST');
   eq('the page and the server agree on the fingerprint', run('eflCurrentFingerprint()'), server.fingerprintPayload(pdfLive));
   eq('... and with the saved doc', run('eflCurrentFingerprint()'), server.fingerprintSavedDoc(ff.store.get('users/u1/analyses/' + savedId)));
+  var savedDoc = ff.store.get('users/u1/analyses/' + savedId);
+  eq('the saved doc’s detector is not part of the fingerprint', server.fingerprintSavedDoc(Object.assign({}, savedDoc, { detector: 'v1' })),
+    server.fingerprintSavedDoc(Object.assign({}, savedDoc, { detector: 'v2' })));
 
   // "Complete analysis" again: the saved-doc link is cleared, the analysis is the same.
   run('eflAnalysisChanged(); applyPaywallState()');

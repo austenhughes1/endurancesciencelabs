@@ -8,7 +8,9 @@
 // scan's own card analysis and at inspector times), the camera roll through the
 // page's real eflClipRoll and the arm relabel through its real
 // computeFrontBackMetrics (gait-engine.js in a vm; these fail, never skip, if it
-// cannot load), and build-page.js's guards. Run with plain node:
+// cannot load), the ?detector=v1 switch (the admin's only: a scan runs the page's own
+// v1 autoScanAll, under a banner, and EslScanV2.detectorUsed() says which ran), and
+// build-page.js's guards. Run with plain node:
 //
 //   node esformlab/v2/scan-v2.test.js
 //
@@ -433,6 +435,18 @@ eq('trackPacing: desktop uses trackClip defaults', C.trackPacing(false), {});
   eq('missingTargets: a renamed function is reported', C.missingTargets(all), ['analyzePoseAtT']);
 })();
 
+// ── wantsV1 and scanDetectorFor: the ?detector=v1 switch is the admin's only ──
+eq('wantsV1: ?detector=v1', C.wantsV1('?detector=v1'), true);
+eq('wantsV1: among other parameters', C.wantsV1('?paid=1&detector=v1&x=2'), true);
+eq('wantsV1: ?detector=v12 is not it', C.wantsV1('?detector=v12'), false);
+eq('wantsV1: ?xdetector=v1 is not it', C.wantsV1('?xdetector=v1'), false);
+eq('wantsV1: no query', C.wantsV1(''), false);
+eq('scanDetectorFor: the admin with ?detector=v1: v1', C.scanDetectorFor('?detector=v1', true), 'v1');
+eq('scanDetectorFor: anyone else with ?detector=v1: v2', C.scanDetectorFor('?detector=v1', false), 'v2');
+eq('scanDetectorFor: not sure who is signed in: v2', C.scanDetectorFor('?detector=v1', undefined), 'v2');
+eq('scanDetectorFor: a truthy non-boolean is not the admin', C.scanDetectorFor('?detector=v1', 'yes'), 'v2');
+eq('scanDetectorFor: the admin without the switch: v2', C.scanDetectorFor('?code=ABC', true), 'v2');
+
 // ── browser part: all of the page's functions are replaced, or none ──
 function runBrowserPart(omit, search) {
   var vm = require('vm'), fs = require('fs');
@@ -458,10 +472,11 @@ async function browserPartChecks() {
   ok('browser part, all present: every function replaced', Object.keys(r2.orig).every(function (n) { return r2.ctx[n] !== r2.orig[n]; }));
   ok('browser part, all present: reports itself active', r2.ctx.EslScanV2.active === true);
   var r3 = runBrowserPart(null, '?paid=1&detector=v1');
-  ok('browser part, ?detector=v1: nothing replaced', Object.keys(r3.orig).every(function (n) { return r3.ctx[n] === r3.orig[n]; }));
-  ok('browser part, ?detector=v1: reports itself inactive', r3.ctx.EslScanV2.active === false);
-  eq('browser part, ?detector=v1: no hints for the metrics', r3.ctx.EslScanV2.hintsFor('side', 1), {});
+  ok('browser part, ?detector=v1: every function still replaced (each scan decides)', Object.keys(r3.orig).every(function (n) { return r3.ctx[n] !== r3.orig[n]; }));
+  ok('browser part, ?detector=v1: reports itself active', r3.ctx.EslScanV2.active === true);
+  eq('browser part, ?detector=v1: v2 until a scan says otherwise', r3.ctx.EslScanV2.detectorUsed(), 'v2');
   eq('browser part, a page function missing: no hints for the metrics', r.ctx.EslScanV2.hintsFor('back'), {});
+  eq('browser part, a page function missing: the page\u2019s v1 detection is what ran', r.ctx.EslScanV2.detectorUsed(), 'v1');
   var r4 = runBrowserPart(null, '?detector=v12');
   ok('browser part, ?detector=v12 is not the escape hatch', r4.ctx.EslScanV2.active === true);
   await r2.ctx.initModel();
@@ -502,7 +517,9 @@ function pageDecl(name) {
 // a page element: records the scan bar's widths and the scan step's texts
 function fakeElement(id, log) {
   var classes = [], width = '', text = '';
-  var el = { id: id, innerHTML: '', hidden: false, width: 0, height: 0, style: {},
+  var el = { id: id, innerHTML: '', hidden: false, width: 0, height: 0, style: {}, children: [],
+    setAttribute: function (k, v) { this['attr:' + k] = String(v); },
+    insertBefore: function (c) { this.children.unshift(c); if (log.inserted) log.inserted(c); return c; },
     classList: { add: function (c) { if (classes.indexOf(c) < 0) classes.push(c); }, contains: function (c) { return classes.indexOf(c) >= 0; } },
     getContext: function () { return { drawImage: function () {} }; } };
   Object.defineProperty(el.style, 'width', { enumerable: true, get: function () { return width; },
@@ -519,19 +536,24 @@ function fakeElement(id, log) {
 function runScan(opts) {
   var vm = require('vm'), fs = require('fs');
   var noop = function () {};
-  var log = { bar: [], steps: [], warnings: [], tracked: [], detected: [], stance: [], cards: [], cardHints: {} };
+  var log = { bar: [], steps: [], warnings: [], tracked: [], detected: [], stance: [], cards: [], cardHints: {}, v1Scans: 0, real: [] };
   var els = {}, tracks = new Map(), ctx;
+  // an element made by createElement is found by id only once it is in the page
+  log.inserted = function (c) { if (c.id) els[c.id] = c; };
   var full = [{ leg: 'left', strike: 1, toeOff: 5 }, { leg: 'right', strike: 9, toeOff: 13 }, { leg: 'left', strike: 17, toeOff: 21 }];
   ctx = {
-    console: { error: noop, warn: noop, log: noop }, location: { search: '' },
+    console: { error: noop, warn: noop, log: noop }, location: { search: opts.search || '' },
     document: { title: 'esFormLab',
+      createElement: function (tag) { var e = fakeElement('', log); e.tagName = tag; return e; },
       getElementById: function (id) {
+        if (id === 'efl-v1-banner') return els[id] || null;
         // as on the page, a phase-list row exists only once the scan has written the list
         if (/^spl-/.test(id) && (els['scan-phase-list'] ? els['scan-phase-list'].innerHTML : '').indexOf('id="' + id + '"') < 0) return null;
         return els[id] || (els[id] = fakeElement(id, log));
       } },
     setTimeout: function (fn) { fn(); return 0; }, setInterval: setInterval, clearInterval: clearInterval,
-    detector: { estimatePoses: async function () { return []; } }, scanDetector: null, scanDetectorPromise: null,
+    detector: { estimatePoses: async function (input) { log.real.push(input); return []; }, reset: function () { log.real.push('reset'); } },
+    scanDetector: null, scanDetectorPromise: null,
     IS_MOBILE_RUNNER: !!opts.mobile, LOAD_BAR_PCT: 30,
     videoEls: { side: clipStore('side'), front: opts.front, back: clipStore('back') },
     uploadedFiles: { side: { name: 'side.mp4' }, front: opts.uploadFront ? { name: 'front.mp4' } : null, back: { name: 'back.mp4' } },
@@ -563,7 +585,8 @@ function runScan(opts) {
         if (tEl) tEl.textContent = 'manual';
       }
     },
-    autoScanAll: async function () {},
+    // the page's own (v1) autoScanAll
+    autoScanAll: async function () { log.v1Scans++; ctx.scanInProgress = false; },
     analyzeCard: function (key) {
       log.cards.push(key);
       var ph = ctx.phases[key];
@@ -594,6 +617,7 @@ function runScan(opts) {
     }
   };
   if (opts.clipRoll) ctx.eflClipRoll = opts.clipRoll;
+  if (opts.isAdmin) ctx.isAdmin = opts.isAdmin;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gait-data.js'), 'utf8'), ctx);
   // the page's own clip-load helpers, taken out of index.html; the browser plays HEVC unless opts.noHevc
@@ -777,6 +801,59 @@ async function scanChecks() {
   eq('wrong view: the first five side poses frontal, the rest side: no warning', firstFew.log.warnings, []);
   var mostly = await scanned({ front: null, uploadFront: false, isSideView: function (k) { return k[0].x >= 5; } });
   eq('wrong view: 5 in 7 side poses frontal: the warning', mostly.log.warnings, [WRONG_VIEW]);
+
+  await detectorSwitchChecks();
+}
+
+// ?detector=v1: the admin's scans run the page's own v1 autoScanAll under a banner; anyone else's
+// run v2 as if the switch were not there. isAdmin is the page's (esLabs.isAdmin(): the real account).
+async function detectorSwitchChecks() {
+  var yes = function () { return true; }, no = function () { return false; };
+  var stranger = await scanned({ front: null, uploadFront: false, search: '?detector=v1', isAdmin: no });
+  ok('switch, not the admin: resolves', !stranger.threw, stranger.threw);
+  eq('switch, not the admin: v2 scans', [stranger.log.v1Scans, stranger.log.tracked], [0, ['side', 'back']]);
+  eq('switch, not the admin: v2 recorded', stranger.ctx.EslScanV2.detectorUsed(), 'v2');
+  ok('switch, not the admin: no banner', !stranger.els['efl-v1-banner']);
+  ok('switch, not the admin: hints as for any v2 scan', stranger.ctx.EslScanV2.hintsFor('side').facing === 1);
+  var signedOut = await scanned({ front: null, uploadFront: false, search: '?detector=v1' });
+  eq('switch, nobody signed in (no isAdmin yet): v2', [signedOut.log.v1Scans, signedOut.ctx.EslScanV2.detectorUsed()], [0, 'v2']);
+  var throws = await scanned({ front: null, uploadFront: false, search: '?detector=v1', isAdmin: function () { throw new Error('x'); } });
+  eq('switch, isAdmin throws: v2', [throws.log.v1Scans, throws.ctx.EslScanV2.detectorUsed()], [0, 'v2']);
+  var adminNoSwitch = await scanned({ front: null, uploadFront: false, search: '?code=ABC', isAdmin: yes });
+  eq('switch, the admin without it: v2', [adminNoSwitch.log.v1Scans, adminNoSwitch.ctx.EslScanV2.detectorUsed()], [0, 'v2']);
+  ok('switch, the admin without it: no banner', !adminNoSwitch.els['efl-v1-banner']);
+
+  var admin = false;
+  var w = runScan({ front: null, uploadFront: false, search: '?paid=1&detector=v1', isAdmin: function () { return admin; } });
+  var S = w.ctx.EslScanV2;
+  admin = true;
+  await w.ctx.autoScanAll();
+  eq('switch, the admin: the page\u2019s own v1 scan ran', [w.log.v1Scans, w.log.tracked], [1, []]);
+  eq('switch, the admin: v1 recorded', S.detectorUsed(), 'v1');
+  var banner = w.els['efl-v1-banner'];
+  ok('switch, the admin: a banner at the top of the page', banner && w.els.main && w.els.main.children[0] === banner);
+  ok('switch, the admin: the banner is a warning callout that says v1', banner && banner.className === 'esl-callout esl-callout--warn' &&
+    /Previous detection/.test(banner.innerHTML) && /detector: v1/.test(banner.innerHTML) && banner.style.display === '', banner && banner.innerHTML);
+  eq('switch, the admin: no v2 hints under v1', S.hintsFor('side', 1), {});
+  // the detector proxy hands the page's own calls straight to Thunder, as before v2
+  await w.ctx.initModel();
+  ok('switch, the admin: the proxy is installed', w.ctx.detector && w.ctx.detector.eslV2Proxy === true);
+  var canvas = { id: 'canvas-l_foot', width: 640, height: 360 };
+  w.ctx.phases.l_foot = { t: 0.1 };
+  w.els['canvas-l_foot'] = canvas;
+  w.ctx.analyzeCard('l_foot');
+  w.log.real.length = 0;
+  await w.ctx.detector.estimatePoses(canvas);
+  eq('switch, the admin: a card\u2019s pose comes from Thunder, no reset', w.log.real, [canvas]);
+  // signed out (or another account) before the next scan: v2 again, the banner hidden
+  admin = false;
+  await w.ctx.autoScanAll();
+  eq('switch, next scan not the admin: v2 again', [w.log.v1Scans, w.log.tracked, S.detectorUsed()], [1, ['side', 'back'], 'v2']);
+  eq('switch, next scan not the admin: the banner hidden', banner.style.display, 'none');
+  ok('switch, next scan not the admin: hints back', S.hintsFor('side').facing === 1);
+  w.log.real.length = 0;
+  await w.ctx.detector.estimatePoses(canvas);
+  eq('switch, next scan not the admin: a card\u2019s pose is v2\u2019s again (Thunder not called)', w.log.real, []);
 }
 
 // ── build-page.js: the v2 script tags in the main page, and its drift guards ──
@@ -795,7 +872,8 @@ function buildChecks() {
   eq('build: running it twice changes nothing', B.build(out, inp.v2, inp.modules), out);
   ok('build: the v2 block sits after the inline script and before initModel()',
     out.indexOf(B.END + '\n<script>initModel();</script>') > 0 && out.lastIndexOf('</script>', out.indexOf(B.BEGIN)) > out.indexOf('async function autoScanAll'));
-  ok('build: phase labels record which detection ran', /isCorrect: !!isCorrect,\n    detector: \(typeof EslScanV2 !== 'undefined' && EslScanV2\.active\) \? 'v2' : 'v1',\n/.test(out));
+  ok('build: phase labels record which detection ran', /isCorrect: !!isCorrect,\n    detector: eflDetectorUsed\(\),\n/.test(out));
+  ok('build: isAdmin (the page\u2019s) is one of the page globals checked', B.v2Globals(inp.v2).indexOf('isAdmin') >= 0);
   var changed = Object.assign({}, inp.v2); changed['scan-v2.js'] += '\n// edit';
   ok('build: an edited v2 script gets a new hash', B.build(out, changed, inp.modules).indexOf('scan-v2.js?v=' + B.sha(changed['scan-v2.js'])) > 0);
   fails('build: missing markers fail', inp.src.replace(B.BEGIN, ''), null, null, /markers/);
