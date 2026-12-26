@@ -784,7 +784,7 @@
 <script src="access-codes.js?v=2026122501"></script>
 <script src="auth-paywall.js?v=2026122501"></script>
 <script src="gait-data.js?v=20261225"></script>
-<script src="gait-engine.js?v=20261121"></script>
+<script src="gait-engine.js?v=20261225"></script>
 <script src="event-report.js?v=2026122501"></script>
 
 <script>
@@ -3684,7 +3684,7 @@ function renderExpandMetricsFrontBack(fbm) {
   html += '<div class="ep-ml" style="margin-bottom:6px"><div class="ep-dot" style="background:var(--purple)"></div><strong>Hip drop' + stanceLabel + '</strong></div>';
   var hipDropRefNote = fbm.hipDropRef === 'tilt-corrected' ? ' Measured against level, with the camera\u2019s tilt taken out.'
     : fbm.hipDropRef === 'trunk' ? ' On this frame it is measured against the trunk, so a sideways lean adds to it.' : '';
-  html += '<div class="ep-metric-bio">How far the pelvis drops on the swing-leg side during single-leg stance, a sign of glute medius control.'+hipDropRefNote+(isFront?'':eflNoFront?' With no front clip, hip drop is measured from this back view.':' This back view is used to confirm hip drop findings from the front view.')+'</div>';
+  html += '<div class="ep-metric-bio">How far the pelvis tilts from level during single-leg stance, whichever hip is lower (shown beside the value), a sign of glute medius control.'+hipDropRefNote+(isFront?'':eflNoFront?' With no front clip, hip drop is measured from this back view.':' This back view is used to confirm hip drop findings from the front view.')+'</div>';
   html += '<div class="ep-metric-measured">Value: <span class="ep-mv">'+(fbm.hipDropDeg!==null?fbm.hipDropDeg.toFixed(1)+'\u00b0':'--')+'</span>';
   if(fbm.hipDrop!==null) html += ' — <span style="color:var(--muted2)">'+(fbm.hipDrop>0?'Left hip lower':'Right hip lower')+'</span>';
   html += '</div></div>';

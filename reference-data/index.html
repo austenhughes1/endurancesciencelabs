@@ -575,7 +575,7 @@ main{display:block}
   <div class="thr-hdr">
     <div class="thr-hdr-txt">
       <h2 class="thr-title">Frame-selection diagnostic</h2>
-      <p class="thr-sub">Compares the detector's auto-picked frame against admin "Correct frame" labels. Numbers are <strong>stride-aware</strong> — running gait is cyclic, so a delta of one full step usually means the detector picked a different (still valid) stride, not a wrong event. We collapse the raw delta by an estimated stride period (~700ms) so only the within-stride miss counts. Hit = auto landed within 40 ms of the labeled correct frame's beat.</p>
+      <p class="thr-sub">Compares the detector's auto-picked frame against admin "Correct frame" labels. Numbers are <strong>stride-aware</strong> — running gait is cyclic, so a delta of one full step usually means the detector picked a different (still valid) stride, not a wrong event. We collapse the raw delta by an estimated stride period (~700ms) so only the within-stride miss counts. Hit = auto landed within 60 ms (one frame plus tolerance) of the labeled correct frame's beat.</p>
     </div>
     <div class="thr-ctl">
       <button type="button" id="diag-run-btn" class="esl-btn" onclick="runFrameDiagnostic()">Run diagnostic</button>
@@ -597,7 +597,7 @@ main{display:block}
         <tr>
           <th style="width:18%">Phase</th>
           <th class="num" style="width:8%">n</th>
-          <th class="num" style="width:14%">Hit rate (≤40 ms)</th>
+          <th class="num" style="width:14%">Hit rate (≤60 ms)</th>
           <th class="num" style="width:16%">Within-stride bias</th>
           <th class="num" style="width:16%">Median miss</th>
           <th class="num">Distribution (0 / 40 / 80 / 120+ ms off)</th>
@@ -906,12 +906,12 @@ function renderThresholds() {
     const notableT = sex === 'female' ? 13 : 12;
     rows.push({
       anomaly: 'Hip drop',
-      meta: 'Pelvic obliquity at mid-stance (degrees): front view blended 2:1 with the back view, or the back view alone when the front has no reading (always, with no front clip). L-stance and R-stance graded separately against literature thresholds (Bramah 2018, Dingenen 2019). Asymmetry \u22653\u00b0 flags the higher side as mild when it exceeds the 4\u00b0 noise floor, and upgrades an existing mild to notable.',
+      meta: 'Pelvic obliquity at mid-stance (degrees), unsigned: the size of the tilt, whichever hip is lower; the stance side is not checked. Front view blended 2:1 with the back view, or the back view alone when the front has no reading (always, with no front clip). L-stance and R-stance graded separately against literature thresholds (Bramah 2018, Dingenen 2019). Asymmetry \u22653\u00b0 flags the higher side as mild when it exceeds the 4\u00b0 noise floor, and upgrades an existing mild to notable.',
       source: 'fixed',
       mild:    'side &gt; ' + mildT + '\u00b0',
       notable: 'side &gt; ' + notableT + '\u00b0',
-      mildRule: 'per-stance CPD > ' + mildT + '\u00b0',
-      notableRule: 'per-stance CPD > ' + notableT + '\u00b0',
+      mildRule: 'per-stance pelvic tilt > ' + mildT + '\u00b0',
+      notableRule: 'per-stance pelvic tilt > ' + notableT + '\u00b0',
       ruleCtx: sex === 'female'
         ? 'female +1\u00b0 above male thresholds (Frontiers 2025: females run ~1\u20132\u00b0 higher pelvic obliquity)'
         : 'male baseline thresholds from CPD literature (2D carries \u00b13\u20135\u00b0 vs 3D)',
@@ -947,8 +947,8 @@ function renderThresholds() {
       n: livePhases > 0 ? minN : 0,
       mild:    '|avg z| &gt; 1',
       notable: '|avg z| &gt; 2',
-      mildRule:    'mean |z| > 1',
-      notableRule: 'mean |z| > 2',
+      mildRule:    '|mean z| > 1',
+      notableRule: '|mean z| > 2',
       ruleCtx: livePhases + ' of ' + TRUNK_PHASES.length + ' phases have live trunk stats (min n=' + (livePhases>0?minN:0) + ')',
     });
   }
@@ -979,7 +979,7 @@ function renderThresholds() {
     const notableT = sex === 'female' ? 11 : 10;
     rows.push({
       anomaly: 'Knee valgus',
-      meta: '2D Frontal Plane Projection Angle (FPPA) at peak knee flexion during stance: per leg from the front view, or the back view when the front has no reading for that leg (always, with no front clip). L-stance and R-stance graded separately against running-specific literature thresholds (Bramah 2018, Maykut 2015, Powers 2010 framework). Asymmetry \u22653\u00b0 flags the higher side as mild when it exceeds the 4\u00b0 noise floor, and upgrades an existing mild to notable.',
+      meta: '2D Frontal Plane Projection Angle (FPPA) at the mid-stance frame (stance foot under the hips): per leg from the front view, or the back view when the front has no reading for that leg (always, with no front clip). L-stance and R-stance graded separately against running-specific literature thresholds (Bramah 2018, Maykut 2015, Powers 2010 framework). Asymmetry \u22653\u00b0 flags the higher side as mild when it exceeds the 4\u00b0 noise floor, and upgrades an existing mild to notable.',
       source: 'fixed',
       mild:    'side &gt; ' + mildT + '\u00b0',
       notable: 'side &gt; ' + notableT + '\u00b0',

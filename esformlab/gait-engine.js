@@ -453,10 +453,10 @@ var REPORT_DATA = {
     title: 'Hip drop',
     clear: 'No significant hip drop detected',
     summary: {
-      notable: 'Your hip is dropping significantly on the swing side during stance, which increases stress on the knee and IT band.',
-      mild: 'Your hip is dropping slightly on the swing side during stance -- a sign that your glute medius could be working harder.'
+      notable: 'Your pelvis tilts significantly away from level during stance, which increases stress on the knee and IT band.',
+      mild: 'Your pelvis tilts slightly away from level during stance -- a sign that your glute medius could be working harder.'
     },
-    whatThisMeans: 'During stance, your pelvis tilts so the swing-leg side drops below horizontal instead of staying level. Healthy recreational runners typically sit in the 3\u20138\u00b0 range; values above ~10\u00b0 are consistent with higher injury risk per Bramah et al. 2018. 2D video carries roughly \u00b13\u20135\u00b0 of measurement uncertainty vs 3D motion capture, so a single value near a threshold is a prompt for further assessment, not a diagnosis. A left\u2013right asymmetry of 3\u00b0 or more is itself clinically meaningful, even when both sides are within the healthy range.',
+    whatThisMeans: 'During stance, your pelvis tilts away from horizontal instead of staying level. The value is the size of that tilt at each leg\u2019s mid-stance frame, not which hip is lower, so the swing-side hip dropping and the stance-side hip dropping give the same number. Healthy recreational runners typically sit in the 3\u20138\u00b0 range; values above ~10\u00b0 are consistent with higher injury risk per Bramah et al. 2018. 2D video carries roughly \u00b13\u20135\u00b0 of measurement uncertainty vs 3D motion capture, so a single value near a threshold is a prompt for further assessment, not a diagnosis. A left\u2013right asymmetry of 3\u00b0 or more is itself clinically meaningful, even when both sides are within the healthy range.',
     whyItMatters: 'Greater pelvic drop and related hip mechanics are commonly observed in runners with patellofemoral pain, ITBS, MTSS, and other lower-chain overload patterns (Bramah 2018: each 1\u00b0 increase raises the odds of injured classification by ~80%). Not every runner with pelvic drop will have symptoms, but persistent elevation with marked asymmetry warrants a closer look.',
     whyItMattersRef: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3984468/',
     possibleReasons: [
@@ -549,7 +549,7 @@ var REPORT_DATA = {
       notable: 'Your knee is collapsing noticeably inward during stance, which increases stress on the ACL and patellofemoral joint.',
       mild: 'There is slight inward movement of the knee during stance. This is very common and often responds well to targeted exercises.'
     },
-    whatThisMeans: 'Your knee collapses inward from the hip\u2013ankle line during stance (measured as 2D Frontal Plane Projection Angle (FPPA) at peak knee flexion). Healthy recreational runners typically sit in the 2\u20136\u00b0 range; values above ~10\u00b0 are uncommon in uninjured cohorts. 2D video carries roughly \u00b13\u20135\u00b0 of measurement uncertainty vs 3D motion capture, and FPPA is a composite that captures hip adduction and pelvic drop alongside true knee motion -- so an elevated FPPA usually indicates upstream hip control issues, not isolated knee dysfunction. A left\u2013right asymmetry of 3\u00b0 or more is itself clinically meaningful even when both sides look "OK".',
+    whatThisMeans: 'Your knee collapses inward from the hip\u2013ankle line during stance (measured as 2D Frontal Plane Projection Angle (FPPA) at the mid-stance frame, with the foot under the body). Healthy recreational runners typically sit in the 2\u20136\u00b0 range; values above ~10\u00b0 are uncommon in uninjured cohorts. 2D video carries roughly \u00b13\u20135\u00b0 of measurement uncertainty vs 3D motion capture, and FPPA is a composite that captures hip adduction and pelvic drop alongside true knee motion -- so an elevated FPPA usually indicates upstream hip control issues, not isolated knee dysfunction. A left\u2013right asymmetry of 3\u00b0 or more is itself clinically meaningful even when both sides look "OK".',
     whyItMatters: 'Visible medial knee collapse is associated with patellofemoral pain (PFP), iliotibial band syndrome (ITBS), and medial tibial stress syndrome in runners (Powers 2010; Bramah 2018). Most of that association runs through hip adduction and pelvic drop -- "knee valgus" in running is largely a downstream expression of hip/glute control. A runner with elevated FPPA should also look at their hip drop result, since strengthening hips/core is usually higher-yield than knee-focused work.',
     whyItMattersRef: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9818693/',
     possibleReasons: [
@@ -677,7 +677,8 @@ function detectIssues() {
     }
   }
 
-  // 2. HIP DROP -- per-stance pelvic obliquity (degrees), bilateral asymmetry.
+  // 2. HIP DROP -- per-stance pelvic obliquity (degrees), bilateral asymmetry. Unsigned
+  // (hipDropDeg): the size of the tilt, whichever hip is lower; the stance side is not read.
   // Computes CPD angle at L-stance and R-stance from the front frame, blended 2:1 with the
   // back frame for that same stance side when available, or from the back frame alone when
   // the front has no reading (always the case with no front clip). Thresholds are in degrees and

@@ -623,8 +623,9 @@ Right column:
   stance side and which hip is lower, L and R wrist crossing as a percentage of
   shoulder width (front only), stance-knee valgus (FPPA) and the average keypoint
   confidence, with no range grading (`renderExpandMetricsFrontBack`,
-  `index.html:3409-3460`). Hip drop is explained as "How far the pelvis drops on the
-  swing-leg side during single-leg stance, a sign of glute medius control.", followed
+  `index.html:3409-3460`). Hip drop is explained as "How far the pelvis tilts from
+  level during single-leg stance, whichever hip is lower (shown beside the value), a
+  sign of glute medius control.", followed
   by what this frame's value is measured against (`hipDropRef`, section 7.4):
   "Measured against level, with the camera’s tilt taken out." or "On this frame it is
   measured against the trunk, so a sideways lean adds to it." (the trunk is used when

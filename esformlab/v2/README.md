@@ -154,12 +154,19 @@ In an offline lab (outside this repo; it holds private athlete clips) every foot
 strike and toe-off of real user clips was hand-labelled. Each event was labelled
 twice independently, and disagreements were settled on zoomed original frames.
 The previous and the v2 detection were then driven headless through upload, scan and card analysis on
-the same clips and scored against those labels. A pick counts as correct when it
-is within 2 frames of the labelled event on the correct leg; mid-stance counts
-when it lies within 30-70% of a labelled stance of the correct leg. The labels mark
-the first frame the shoe appears to touch; a foot-strike pick is scored against the
-frame nearest that frame + 0.07 s (first full contact). The table below was
-measured before that change, when foot strike was the earliest touch.
+the same clips and scored against those labels. Frames are counted without the
+duplicate frames of a screen recording. A foot-strike or toe-off pick counts as
+correct when it is within 2 frames of the labelled event on the correct leg (3 when
+that label is marked low-confidence); within 1 frame (2 for a low-confidence label)
+is graded exact. A mid-stance pick counts as correct when it lies within 15-85% of
+a labelled stance (30-70% is graded exact): of the correct leg for the front and
+back views, and of either leg for the side view's single mid-stance. The labels
+mark the first frame the shoe appears to touch; a foot-strike pick is scored against
+the frame nearest that frame + 0.07 s (first full contact), never past the middle of
+that stance. The table below was measured before that change, when foot strike was the earliest
+touch. The detector itself places foot strike 0.055 s after its own first-contact
+estimate (`C.LOAD_DELAY` in `gait-events.js`), so the grader's target sits about
+15 ms later than the moment the detector reports.
 
 | | previous | v2 |
 |---|---|---|

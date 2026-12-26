@@ -1026,7 +1026,7 @@ function renderReport(input) {
   y = pdfCallout(doc, {
     kind: "warn",
     title: "If a measurement looks wildly out of range",
-    body: 'If a measurement looks wildly out of range, first check that the right frame was picked for that phase. The most common cause of an extreme outlier is the wrong gait phase being selected (e.g. a frame partway between foot-strike and mid-stance) or a side-view frame where the runner was at an angle to the camera instead of dead-on side. Re-open that phase in the analyzer, click "Show example frames for this phase", scrub until your frame matches the helper photo as closely as possible, and click Analyze again. A clean frame almost always brings extreme values back into a sensible range.',
+    body: 'If a measurement looks wildly out of range, first check that the right frame was picked for that phase. The most common cause of an extreme outlier is the wrong gait phase being selected (e.g. a frame partway between foot-strike and mid-stance) or a side-view frame where the runner was at an angle to the camera instead of dead-on side. Re-open that phase card in the analyzer, compare your frame to the helper photos, step to the frame that matches them most closely, and click Analyze again. A clean frame almost always brings extreme values back into a sensible range.',
   }, y, margins) + 8;
 
   y = drawWrapped("The following pages show each measured angle for every analyzed gait phase, with a bell curve showing where your value falls relative to the reference population. The shaded band represents the reference range, and the dashed line marks your measured value.",
