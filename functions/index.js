@@ -1529,24 +1529,30 @@ function parseReportInput(data) {
 
 // The same computed_ranges docs the browser uses, via admin SDK. Anyone can
 // read these (rules allow read:true), but we fetch server-side so the
-// renderer is fully self-contained. Falls back to the defaults on failure.
+// renderer is fully self-contained. Each document is read on its own, as the
+// page's loadLiveRanges does: one that fails or is missing leaves only its own
+// set on the defaults. Used by every esFormLab PDF (form, event, comparison).
 async function fetchLiveRanges() {
   const liveRanges = { male: null, female: null, combined: null };
   const rangeMeta = { male: null, female: null };
   try {
-    const reads = await Promise.all([
-      db.collection("computed_ranges").doc("male").get(),
-      db.collection("computed_ranges").doc("female").get(),
-      db.collection("computed_ranges").doc("combined").get(),
-    ]);
+    const keys = ["male", "female", "combined"];
+    const reads = await Promise.allSettled(keys.map((k) => db.collection("computed_ranges").doc(k).get()));
+    const docs = reads.map((r, i) => {
+      if (r.status === "rejected") {
+        console.warn("computed_ranges/" + keys[i] + " fetch failed, falling back to defaults:", r.reason && r.reason.message);
+        return null;
+      }
+      return r.value.exists ? r.value.data() : null;
+    });
     // The computed_ranges docs are structured { phases: { <phaseKey>: { <metricKey>: {...} } } }.
     // The renderer expects the inner `.phases` map, matching how the client populates liveRanges.
-    if (reads[0].exists) liveRanges.male = reads[0].data().phases || null;
-    if (reads[1].exists) liveRanges.female = reads[1].data().phases || null;
-    if (reads[2].exists) liveRanges.combined = reads[2].data().phases || null;
+    if (docs[0]) liveRanges.male = docs[0].phases || null;
+    if (docs[1]) liveRanges.female = docs[1].phases || null;
+    if (docs[2]) liveRanges.combined = docs[2].phases || null;
     // Reference-set size for the cover line ("Female elite runners (7 sessions)").
-    if (reads[0].exists && typeof reads[0].data().sampleCount === "number") rangeMeta.male = reads[0].data().sampleCount;
-    if (reads[1].exists && typeof reads[1].data().sampleCount === "number") rangeMeta.female = reads[1].data().sampleCount;
+    if (docs[0] && typeof docs[0].sampleCount === "number") rangeMeta.male = docs[0].sampleCount;
+    if (docs[1] && typeof docs[1].sampleCount === "number") rangeMeta.female = docs[1].sampleCount;
   } catch (e) {
     console.warn("computed_ranges fetch failed, falling back to defaults:", e && e.message);
   }
@@ -1768,19 +1774,7 @@ exports.generateComparisonReport = onCall({ cors: true, memory: "512MiB" }, asyn
   const dA = aSnap.data();
   const dB = bSnap.data();
 
-  const liveRanges = { male: null, female: null, combined: null };
-  try {
-    const reads = await Promise.all([
-      db.collection("computed_ranges").doc("male").get(),
-      db.collection("computed_ranges").doc("female").get(),
-      db.collection("computed_ranges").doc("combined").get(),
-    ]);
-    if (reads[0].exists) liveRanges.male = reads[0].data().phases || null;
-    if (reads[1].exists) liveRanges.female = reads[1].data().phases || null;
-    if (reads[2].exists) liveRanges.combined = reads[2].data().phases || null;
-  } catch (e) {
-    console.warn("computed_ranges fetch failed, falling back to defaults:", e && e.message);
-  }
+  const { liveRanges } = await fetchLiveRanges();
 
   let buf;
   try {

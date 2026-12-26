@@ -148,7 +148,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-two suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-three suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -196,6 +196,7 @@ node esformlab/frame-store.test.js
 node esformlab/saved-analyses.test.js
 node functions/esformlab-report-data.test.js
 node functions/report-images.test.js
+node functions/report-ranges.test.js
 node esformlab/page-flows.test.js
 node esformlab/event-report.test.js
 node esformlab/access-codes.test.js
@@ -283,6 +284,8 @@ or 42 without `npm install` (its jsPDF section prints SKIPPED).
 functions/access-codes 147 (with the pinned fingerprints above); esformlab-report-data 134, or 157 with `npm install`.
 2026-12-25, compressed PDFs with the logos made once: functions/esformlab-report-data runs 161
 with `npm install`.
+2026-12-25, one PDF range document that fails to load no longer drops the other two:
+functions/report-ranges (after report-images) runs 26.
 
 ## Conventions
 

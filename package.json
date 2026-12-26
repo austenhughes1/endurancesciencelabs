@@ -81,6 +81,7 @@
     "node esformlab/saved-analyses.test.js",
     "node functions/esformlab-report-data.test.js",
     "node functions/report-images.test.js",
+    "node functions/report-ranges.test.js",
     "node esformlab/page-flows.test.js",
     "node esformlab/event-report.test.js",
     "node esformlab/access-codes.test.js",

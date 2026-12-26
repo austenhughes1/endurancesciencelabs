@@ -2446,8 +2446,10 @@ phase key the PDF draws, and only a `data:image/jpeg` strict base64 string of at
 progressive frame header, 1 or 3 components) of at most 1920 px a side
 (`functions/report-images.js`; jsPDF goes by the bytes, so a PNG, GIF or BMP labelled
 JPEG would be decoded to raw pixels); any other image is left out without an error;
-reads the three `computed_ranges` documents itself, plus the male and female
-`sampleCount` for the cover line; renders with `functions/report-renderer.js`;
+reads the three `computed_ranges` documents itself (`fetchLiveRanges`, each on
+its own as the page does: one that fails to load or is missing stays on the
+defaults, the others are used), plus the male and female `sampleCount` for the
+cover line; renders with `functions/report-renderer.js`;
 returns `{pdfBase64, filename}`, the filename being
 `esformlab-report-<name slug>-<sessionDate or generated date>.pdf`. It writes
 nothing.
@@ -2500,7 +2502,7 @@ tzOffsetMin}` (plus `ownerUid` when an admin is acting as another user) to
 `generateComparisonReport`. The server checks the pass, rejects a missing or equal
 pair, uses `ownerUid` only when the caller is the admin (anyone else gets their own
 uid), reads both documents from `users/{ownerUid}/analyses` (not-found if either is
-missing), reads the `computed_ranges` documents, and renders with
+missing), reads the `computed_ranges` documents (the same `fetchLiveRanges`), and renders with
 `functions/comparison-renderer.js` (`functions/index.js:1457-1516`). The filename is
 `esformlab-comparison-<dateA>-vs-<dateB>.pdf`. It writes nothing. The renderer leaves
 the arms-crossing row out when either document has `noFront: true`. Its verdicts come
