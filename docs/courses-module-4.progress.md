@@ -35,8 +35,14 @@ the papers. The work copy is `courses-content/update-2026-12-26/work/`.
 - [x] (f1) the equation sheet: 30 cards over lessons 1 to 11, the validator's equation check
       0 errors and 0 warnings; still to be read against the lessons
 - [x] (e) lessons drafted to the standard and the voice, with figures
-- [ ] (f) questions (hints, own numbers, option order), the equation sheet, the module file
+- [x] (f) questions (hints, own numbers, option order), the equation sheet, the module file:
+      45 questions given new ids (m4-62 to m4-106) and the old ones retired, 16 changed in
+      place, every live question has a hint; answers recomputed by script and a sample by hand;
+      contentVersion 2026-12-26.1; validator 0 errors, 0 warnings. Lessons assembled with their
+      20 figures and the 20 stored papers copied into the work copy
 - [ ] (g) checks: validator, answers recomputed, renders at 390 and 1280 px in light and dark,
-      a fresh reader
+      a fresh reader. 390 px light rendered clean (the harness needed a fix of its own first:
+      its mock Firebase failed the pages' new integrity hashes; the live hashes match the real
+      files). The fresh reader is running
 - [ ] (h) drafts to the owner: `update-2026-12-26/DRAFTS.md`
 - [ ] (i) into the import folder and imported again, on the owner's OK
