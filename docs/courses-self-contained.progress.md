@@ -14,7 +14,7 @@ Steps:
 - [x] (a) lesson blocks: a tool or a writing box placed before a named heading (app.js, validator, import)
 - [x] (b) spring-mass lib: one contact at 1 ms (the lesson's spreadsheet) and the accurate multi-step
       runner; reproduce the lesson's checkpoint numbers and map counts
-- [ ] (c) the spring-mass tool: the contact sheet with mirror searches, steps before falling, the map
+- [x] (c) the spring-mass tool: the contact sheet with mirror searches, steps before falling, the map (20e23ff; rendered 390 light and 1280 dark, saves restore on returning to the lesson)
 - [ ] (d) drafts: Module 3 lesson 11 parts A, B, D; Module 4 lesson 11's writing boxes
 - [ ] (e) the 15 open-access PDFs into the work copy's papers folders
 - [ ] (f) to the owner: drafts, media question; on OK push + import
