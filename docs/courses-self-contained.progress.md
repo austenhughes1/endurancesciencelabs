@@ -20,5 +20,7 @@ Steps:
       position), doneWhen (module.json and course.json), build.task, one test prompt's wording (same id),
       one equation card's text, contentVersion 2026-12-27.2; M4 l11 two sentences and blocks (reasons,
       test-plan). Checker, validator (0/0), equations, render 390 light + 1280 dark all clean
-- [ ] (e) the 15 open-access PDFs into the work copy's papers folders
+- [x] (e) open-access PDFs: 9 of 15 in the work copy (Module 1: 4, Module 4: 5), each checked against its
+      citation. The other 6 (Module 1: 3, Module 2: 1, Module 3: 2) refuse scripted downloads (publisher
+      blocks, or PMC copies outside its open-access set): the owner saves them from a browser
 - [ ] (f) to the owner: drafts, media question; on OK push + import
