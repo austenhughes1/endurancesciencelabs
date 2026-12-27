@@ -537,7 +537,16 @@ var FN = {
     return y === 0 ? err('#DIV/0!') : x - y * Math.floor(x / y);
   } },
   POWER: { min: 2, max: 2, f: function (a, X) { return binary('^', scalar(X, a[0]), scalar(X, a[1])); } },
-  PI: { min: 0, max: 0, f: function () { return Math.PI; } }
+  PI: { min: 0, max: 0, f: function () { return Math.PI; } },
+  // Angles in radians, as in Excel; RADIANS and DEGREES convert.
+  SIN: one(Math.sin),
+  COS: one(Math.cos),
+  TAN: one(Math.tan),
+  ASIN: one(function (x) { return x < -1 || x > 1 ? err('#NUM!', 'trig') : Math.asin(x); }),
+  ACOS: one(function (x) { return x < -1 || x > 1 ? err('#NUM!', 'trig') : Math.acos(x); }),
+  ATAN: one(Math.atan),
+  RADIANS: one(function (x) { return x * Math.PI / 180; }),
+  DEGREES: one(function (x) { return x * 180 / Math.PI; })
 };
 FN['FORECAST.LINEAR'] = FN.FORECAST;
 // The numbers of two ranges in pairs, as CORREL reads them: a pair counts only
@@ -947,7 +956,7 @@ function explain(v, here, names) {
       : '"' + why.slice(5) + '" isn’t a cell or a function. Text in a formula goes in quotes: "like this".';
     break;
   case '#N/A': s = why === 'size' ? 'its two ranges hold different numbers of cells.' : why === 'match2d' ? 'MATCH looks along one row or one column.' : 'MATCH didn’t find it.'; break;
-  case '#NUM!': s = why === 'sqrt' ? 'it takes the square root of a negative number.' : why === 'log' ? 'it takes the log of zero or a negative number.' : why === 'fisher' ? 'FISHER needs a correlation between −1 and 1, not 1 or −1 itself.' : 'the answer isn’t a number the sheet can show.'; break;
+  case '#NUM!': s = why === 'sqrt' ? 'it takes the square root of a negative number.' : why === 'log' ? 'it takes the log of zero or a negative number.' : why === 'fisher' ? 'FISHER needs a correlation between −1 and 1, not 1 or −1 itself.' : why === 'trig' ? 'ASIN and ACOS need a number from −1 to 1.' : 'the answer isn’t a number the sheet can show.'; break;
   case '#CIRC!': s = 'it needs its own answer to work out its answer, directly or through other cells.'; break;
   case '#ERROR!': s = 'it can’t read the formula: ' + why.replace(/^parse:/, '') + '.'; break;
   default: s = 'the formula gives an error.';

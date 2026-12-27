@@ -12,7 +12,7 @@ to do anything." Audit of Modules 0-4 (the ones written so far), the same day:
 
 Steps:
 - [ ] (a) lesson blocks: a tool or a writing box placed before a named heading (app.js, validator, import)
-- [ ] (b) spring-mass lib: one contact at 1 ms (the lesson's spreadsheet) and the accurate multi-step
+- [x] (b) spring-mass lib: one contact at 1 ms (the lesson's spreadsheet) and the accurate multi-step
       runner; reproduce the lesson's checkpoint numbers and map counts
 - [ ] (c) the spring-mass tool: the contact sheet with mirror searches, steps before falling, the map
 - [ ] (d) drafts: Module 3 lesson 11 parts A, B, D; Module 4 lesson 11's writing boxes

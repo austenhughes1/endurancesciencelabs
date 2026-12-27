@@ -130,6 +130,12 @@ eq('MOD takes the divisor’s sign', f1('=MOD(-3,2)'), 1);
 eq('POWER, EXP, LN, LOG10', [f1('=POWER(2,10)'), f1('=LN(EXP(2))'), f1('=LOG10(1000)')], [1024, 2, 3]);
 close('PI', f1('=PI()'), Math.PI, 1e-15);
 eq('the square root of a negative', code(f1('=SQRT(-1)')), '#NUM!');
+// Trigonometry, in radians as in Excel.
+close('SIN of 30° in radians', f1('=SIN(RADIANS(30))'), 0.5, 1e-15);
+close('COS of π/3', f1('=COS(PI()/3)'), 0.5, 1e-15);
+close('TAN of 45°', f1('=TAN(RADIANS(45))'), 1, 1e-15);
+close('ASIN, ACOS and ATAN in degrees', f1('=DEGREES(ASIN(0.5))+DEGREES(ACOS(0.5))+DEGREES(ATAN(1))'), 30 + 60 + 45, 1e-12);
+eq('ASIN outside −1 to 1', code(f1('=ASIN(1.5)')), '#NUM!');
 eq('the log of zero', code(f1('=LN(0)')), '#NUM!');
 eq('0^0', code(f1('=0^0')), '#NUM!');
 eq('a function the sheet doesn’t know', code(f1('=TRAPZ(A2:A3)')), '#NAME?');
@@ -166,7 +172,7 @@ eq('explained, from a cell', S.explain(chainErr.values[0][0][2], 0, tabNames), '
 eq('explained on another tab, the tab is named', S.explain(chainErr.values[1][0][0], 1, tabNames), 'It comes from Curve!A1: it divides by zero, or by an empty cell.');
 eq('explained, a cell of its own', S.explain(S.compute(book([['=1/0']])).values[0][0][0]), 'It divides by zero, or by an empty cell.');
 eq('explained, text in a sum', S.explain(f1('=A2+1', [['kg']])), 'It does arithmetic with text ("kg").');
-ok('explained, a function it doesn’t know, lists the ones it does', /knows ABS, AND, AVERAGE/.test(S.explain(f1('=TRAPZ(1)'))));
+ok('explained, a function it doesn’t know, lists the ones it does', /knows ABS, ACOS, AND, ASIN, ATAN, AVERAGE/.test(S.explain(f1('=TRAPZ(1)'))));
 ok('explained, a loop', /its own answer/.test(S.explain(loop.values[0][0][0])));
 eq('explained, unreadable', S.explain(f1('=SUM(1')), 'It can’t read the formula: a "(" needs its ")".');
 eq('explained, a range where one number goes', S.explain(f1('=A2:A3*2')), 'It uses a range where one number goes. Pick one cell, or put the range inside a function like SUM.');

@@ -102,6 +102,7 @@
     "node courses/stride-build.test.js",
     "node courses/force-hr.test.js",
     "node courses/stiffness.test.js",
+    "node courses/spring-mass.test.js",
     "node admin/overlay/overlay-lib.test.js"
   ]
 }
