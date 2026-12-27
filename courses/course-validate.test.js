@@ -271,6 +271,25 @@ expect('widgetData: too big', withData(JSON.stringify({ t: new Array(200002).joi
 var wdNoWidget = run(withData('{}', function (d) { delete d.lessons[1].widget; }));
 eq('widgetData: without a widget it is a warning, not an error', [wdNoWidget.errors.length, wdNoWidget.warnings.map(V.formatProblem)], [0, ['practice-course/module-00/module.json: lessons[1].widgetData: the lesson names no widget, so nothing reads this']]);
 
+// ── A lesson's blocks: a tool or a box to write in (made-up text) ──
+function withBlocks(blocks, body) {
+  return F.withJson(COURSE, 'module-00/module.json', function (d) { d.lessons[1].blocks = blocks; }).map(function (f) {
+    return /02-pretend-build\.md$/.test(f.path) ? { path: f.path, text: body === undefined ? f.text + '\n## Pretend part two\n\nMore pretend text.\n' : body } : f;
+  });
+}
+var blOk = run(withBlocks([{ id: 'sim', tool: 'stride-calculator', before: 'Pretend part two' }, { id: 'page', write: 'Your page', hint: 'Say *why*.', words: 300 }]));
+eq('blocks: a tool before a heading and a box after the text are fine', [blOk.errors.map(V.formatProblem), blOk.warnings.map(V.formatProblem)], [[], []]);
+expect('blocks: not a list', withBlocks({}), 'module-00/module.json', 'lessons[1].blocks', /must be a list/);
+expect('blocks: a bad id', withBlocks([{ id: 'Part D', write: 'x' }]), 'module-00/module.json', 'lessons[1].blocks[0].id', /lowercase/);
+expect('blocks: the same id twice', withBlocks([{ id: 'a', write: 'x' }, { id: 'a', write: 'y' }]), 'module-00/module.json', 'lessons[1].blocks[1].id', /duplicate/);
+expect('blocks: neither tool nor write', withBlocks([{ id: 'a' }]), 'module-00/module.json', 'lessons[1].blocks[0]', /exactly one of tool/);
+expect('blocks: both tool and write', withBlocks([{ id: 'a', tool: 't', write: 'w' }]), 'module-00/module.json', 'lessons[1].blocks[0]', /exactly one of tool/);
+expect('blocks: a heading the lesson lacks', withBlocks([{ id: 'a', write: 'w', before: 'No such part' }]), 'module-00/module.json', 'lessons[1].blocks[0].before', /has no "## No such part" heading/);
+expect('blocks: a hint on a tool', withBlocks([{ id: 'a', tool: 't', hint: 'h' }]), 'module-00/module.json', 'lessons[1].blocks[0].hint', /only a box to write in/);
+expect('blocks: words out of range', withBlocks([{ id: 'a', write: 'w', words: 5 }]), 'module-00/module.json', 'lessons[1].blocks[0].words', /20 to 2,000/);
+expect('blocks: an unknown field', withBlocks([{ id: 'a', write: 'w', after: 'x' }]), 'module-00/module.json', 'lessons[1].blocks[0].after', /not a block field/);
+expect('blocks: too many', withBlocks([1, 2, 3, 4, 5, 6, 7].map(function (n) { return { id: 'b' + n, write: 'w' }; })), 'module-00/module.json', 'lessons[1].blocks', /at most 6/);
+
 var one = run(qs(function (d) { d.questions[1].correct = 9; })).errors[0];
 eq('formatted problem: file, field and message', V.formatProblem(one), 'practice-course/module-00/questions.json: questions[1].correct: must be an option index from 0 to 2, not 9');
 

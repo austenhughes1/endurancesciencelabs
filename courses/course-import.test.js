@@ -127,6 +127,13 @@ var wdStore = apply(JSON.parse(JSON.stringify(store)), pw.ops);
 eq('widgetData: the same again changes nothing, whatever order Firestore keeps', plan(withWd, wdStore).ops.length, 0);
 var wdEdited = withWd.map(function (f) { return /l02-example\.json$/.test(f.path) ? { path: f.path, text: JSON.stringify(Object.assign({}, WD, { settings: { mass: '61', time: 'ms' } })) } : f; });
 eq('widgetData: a change to the file rewrites that lesson only', plan(wdEdited, wdStore).ops.map(function (o) { return o.path; }), ['courses/practice-course/modules/module-00/lessons/l02']);
+// A lesson's blocks are part of its module.json entry, so they go into the module doc only.
+var BL = [{ id: 'page', write: 'Your page', words: 300 }];
+var withBl = F.withJson(COURSE, 'module-00/module.json', function (d) { d.lessons[1].blocks = BL; });
+var blDocs = I.docsFor(I.buildPackage(withBl)).modules[0];
+eq('blocks: in the module doc’s lesson list', blDocs.data.lessons[1].blocks, BL);
+eq('blocks: not in the lesson doc', 'blocks' in blDocs.lessons.l02, false);
+eq('blocks: the module doc is rewritten, the lessons aren’t', plan(withBl, store).ops.map(function (o) { return o.type + ' ' + o.path; }), ['set courses/practice-course/modules/module-00']);
 var eqEdited = F.withJson(COURSE, 'module-00/equations.json', function (d) { d.equations[1].title = 'Pretend weight, renamed'; d.equations.shift(); });
 var pe = plan(eqEdited, store);
 eq('edited equations: the module doc only', pe.ops.map(function (o) { return o.type + ' ' + o.path; }), ['set courses/practice-course/modules/module-00']);

@@ -94,6 +94,36 @@ function checkWidgetData(c, f, mod, l, at) {
   else if (body !== undefined && bytes + utf8Bytes(body) > MAX_LESSON_BYTES) c.err(df, '(file)', 'with the lesson\'s text, over 900 KB: too large to store');
   if (!isStr(l.widget)) c.warn(f, field, 'the lesson names no widget, so nothing reads this');
 }
+// A lesson's blocks (docs/courses.md, "Lesson blocks"): a tool or a box to
+// write in, placed before one of the lesson's "## " headings or after its text.
+var MAX_BLOCKS = 6, BLOCK_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+function checkBlocks(c, f, mod, l, at) {
+  if (l.blocks === undefined || l.blocks === null) return;
+  var field = at + '.blocks';
+  if (!Array.isArray(l.blocks)) { c.err(f, field, 'must be a list'); return; }
+  if (l.blocks.length > MAX_BLOCKS) c.err(f, field, 'at most ' + MAX_BLOCKS + ' blocks in a lesson');
+  var body = isStr(l.file) && mod.files ? mod.files[l.file] : undefined, heads = [], seen = {};
+  if (body !== undefined) String(body).split(/\r?\n/).forEach(function (line) { var m = /^##\s+(.+?)\s*$/.exec(line); if (m) heads.push(m[1].replace(/\s+/g, ' ')); });
+  l.blocks.forEach(function (b, i) {
+    var bf = field + '[' + i + ']';
+    if (!isObj(b)) { c.err(f, bf, 'must be an object'); return; }
+    if (!isStr(b.id) || !BLOCK_ID.test(b.id)) c.err(f, bf + '.id', 'must be lowercase letters, digits and dashes, at most 40');
+    else if (seen[b.id]) c.err(f, bf + '.id', 'duplicate block id "' + b.id + '"');
+    else seen[b.id] = true;
+    var tool = b.tool !== undefined, write = b.write !== undefined;
+    if (tool === write) c.err(f, bf, 'needs exactly one of tool (a widget id) or write (the box\'s heading)');
+    if (tool && !isStr(b.tool)) c.err(f, bf + '.tool', 'must be a widget id');
+    if (write && !isStr(b.write)) c.err(f, bf + '.write', 'must be the box\'s heading');
+    if (b.hint !== undefined && (!isStr(b.hint) || b.hint.length > 1200)) c.err(f, bf + '.hint', 'must be text of at most 1,200 characters');
+    if (b.hint !== undefined && tool) c.err(f, bf + '.hint', 'only a box to write in takes a hint');
+    if (b.words !== undefined && (!isInt(b.words) || b.words < 20 || b.words > 2000)) c.err(f, bf + '.words', 'must be a whole number of words from 20 to 2,000');
+    if (b.before !== undefined) {
+      if (!isStr(b.before)) c.err(f, bf + '.before', 'must name one of the lesson\'s "## " headings');
+      else if (body !== undefined && heads.indexOf(b.before.replace(/\s+/g, ' ').trim()) === -1) c.err(f, bf + '.before', 'the lesson has no "## ' + b.before + '" heading');
+    }
+    Object.keys(b).forEach(function (k) { if (['id', 'tool', 'write', 'hint', 'words', 'before'].indexOf(k) === -1) c.err(f, bf + '.' + k, 'is not a block field (id, tool, write, hint, words, before)'); });
+  });
+}
 function isUrl(v) { return typeof v === 'string' && /^https?:\/\/[^\s]+$/i.test(v); }
 
 // Required fields: kind is 'string' | 'number' | 'int' | 'bool' | 'array' | 'object'.
@@ -267,6 +297,7 @@ function validateModule(c, mod, courseInfo) {
     noEstimate(c, f, l, at, 'minutes');
     optional(c, f, l, at, 'widget', 'string');
     checkWidgetData(c, f, mod, l, at);
+    checkBlocks(c, f, mod, l, at);
     if (RESERVED_LESSON_IDS.indexOf(l.id) !== -1) c.err(f, at + '.id', '"' + l.id + '" is reserved; choose another lesson id');
     checkSourceRefs(l.sources, at + '.sources');
     if (isStr(l.file)) {

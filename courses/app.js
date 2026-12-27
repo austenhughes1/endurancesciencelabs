@@ -483,7 +483,7 @@ function viewModule(p, token) {
       var key = mid + '/' + l.id, done = !!lessonsDone[key], id = 'crs-ld-' + esc(l.id);
       return '<li class="crs-lesson' + (done ? ' is-done' : '') + '"><input type="checkbox" id="' + id + '" data-lesson-done="' + esc(l.id) + '"' + (done ? ' checked' : '') + ' aria-label="Done: ' + esc(l.title) + '">' +
         '<a class="crs-lesson-title" href="' + href(cid, mid, l.id) + '"><span class="crs-num">' + (i + 1) + '</span>' + esc(l.title) + '</a>' +
-        '<span class="esl-small">' + (l.widget ? 'tool' : '') + '</span></li>';
+        '<span class="esl-small">' + (l.widget || (l.blocks || []).some(function (b) { return b && b.tool; }) ? 'tool' : '') + '</span></li>';
     }).join('') + '</ol>' + sheetLink(cid, mid, null, (Array.isArray(mod.equations) ? mod.equations : []).length, 'module'));
 
     var core = (mod.readings || []).filter(function (r) { return r.role === 'core'; }), ext = (mod.readings || []).filter(function (r) { return r.role !== 'core'; });
@@ -761,6 +761,7 @@ function viewLesson(p, token) {
           (next ? '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid, next.id) + '">' + esc(next.title) + ' &rarr;</a>' : '<a class="esl-btn esl-btn--outline esl-btn--sm" href="' + href(cid, mid) + '">Back to the module &rarr;</a>') +
         '</nav></div>';
       paint(token, html, function () {
+        placeBlocks(cid, key, lesson.blocks || entry.blocks);
         if (widget) CourseWidgets.render(widget, document.getElementById('crs-widget-host'), widgetCtx(cid, key, lesson.widgetData));
         var btn = document.getElementById('crs-mark');
         btn.addEventListener('click', function () {
@@ -779,6 +780,67 @@ function viewLesson(p, token) {
       });
     });
   });
+}
+
+// ── a lesson's blocks: a tool or a box to write in, in the lesson ──
+// module.json can place blocks in a lesson (docs/courses.md, "Lesson
+// blocks"): each goes just before the "## " heading it names, or after the
+// lesson's text. A tool is a widget with its own saved state,
+// builds["{module}/{lesson}/{block}"]; a box to write in saves as you type,
+// to writing["{module}/{lesson}/{block}"].
+// A block sits between the lesson's text before its heading and the text
+// from it on (the article is split there), so a tool isn't styled as text.
+function placeBlocks(cid, key, blocks) {
+  var first = document.querySelector('.crs-body');
+  if (!first || !Array.isArray(blocks)) return;
+  var parent = first.parentNode;
+  function norm(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
+  function articles() { return Array.prototype.slice.call(parent.querySelectorAll(':scope > .crs-body')); }
+  blocks.forEach(function (b) {
+    if (!b || typeof b.id !== 'string') return;
+    var host = document.createElement('div');
+    host.className = 'crs-block';
+    var all = articles(), at = null;
+    if (b.before) all.some(function (art) {
+      at = Array.prototype.slice.call(art.children).filter(function (h) { return h.tagName === 'H2' && norm(h.textContent) === norm(b.before); })[0] || null;
+      return !!at;
+    });
+    if (at) {
+      var art = at.parentNode, rest = document.createElement('article');
+      rest.className = art.className;
+      while (at.parentNode === art && art.lastChild) {
+        var n = art.lastChild;
+        rest.insertBefore(n, rest.firstChild);
+        if (n === at) break;
+      }
+      parent.insertBefore(host, art.nextSibling);
+      parent.insertBefore(rest, host.nextSibling);
+    } else {
+      var last = all[all.length - 1];
+      parent.insertBefore(host, last.nextSibling);
+    }
+    var bkey = key + '/' + b.id;
+    if (typeof b.tool === 'string') CourseWidgets.render(b.tool, host, widgetCtx(cid, bkey, null));
+    else if (typeof b.write === 'string') writeBox(cid, bkey, b, host);
+  });
+}
+function writeBox(cid, bkey, b, host) {
+  var id = 'crs-w-' + bkey.replace(/[^a-z0-9]+/gi, '-'), saved = stateMap(cid, 'writing')[bkey] || {};
+  host.innerHTML = '<section class="crs-write" aria-labelledby="' + id + '-t"><h3 class="esl-h3 crs-write-h" id="' + id + '-t">' + esc(b.write) + '</h3>' +
+    (b.hint ? '<div class="crs-prose crs-write-hint">' + md(b.hint) + '</div>' : '') +
+    '<label class="esl-sr-only" for="' + id + '">' + esc(b.write) + '</label><textarea class="esl-textarea crs-memo" id="' + id + '" rows="' + (b.words > 250 ? 12 : 7) + '">' + esc(saved.text || '') + '</textarea>' +
+    '<p class="crs-save-row"><span class="esl-small" data-w="words"></span><span class="esl-small" data-w="status" aria-live="polite">' + (saved.updatedAt ? 'Saved ' + esc(fmtDate(saved.updatedAt)) : 'Saves as you type.') + '</span></p></section>';
+  typeset(host);
+  var ta = host.querySelector('textarea'), words = host.querySelector('[data-w="words"]'), status = host.querySelector('[data-w="status"]');
+  var count = function () { var n = (ta.value.trim().match(/\S+/g) || []).length; words.textContent = plural(n, 'word') + (b.words ? ' (aim for about ' + b.words + ')' : ''); };
+  count();
+  var save = function () {
+    var text = ta.value, patch = { writing: {} };
+    patch.writing[bkey] = { text: text, updatedAt: FV().serverTimestamp() };
+    return writeState(cid, patch, function (st) { st.writing = st.writing || {}; st.writing[bkey] = { text: text, updatedAt: Date.now() }; });
+  };
+  ta.addEventListener('input', function () { count(); saveLater('write:' + cid + ':' + bkey, save, status); });
+  ta.addEventListener('blur', function () { var p = C.pending['write:' + cid + ':' + bkey]; if (p) p.flush(); });
 }
 
 // ── equation sheet ────────────────────────────────────────────────

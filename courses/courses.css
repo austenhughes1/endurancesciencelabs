@@ -76,6 +76,11 @@ a.crs-modtitle:hover { color:var(--accent-ink); text-decoration:underline }
 .crs-media li { padding:12px 16px; background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg) }
 .crs-media .esl-small { margin:6px 0 0 }
 .crs-memo { width:100%; box-sizing:border-box; margin-top:10px; font:400 14px/1.6 var(--ui) }
+.crs-block { margin:28px 0 }
+.crs-write { padding:16px 18px; background:var(--panel2); border:1px solid var(--border); border-radius:var(--r-lg) }
+.crs-write-h { margin:0 0 6px }
+.crs-write-hint > :first-child { margin-top:0 }
+.crs-write-hint > :last-child { margin-bottom:0 }
 .crs-tests { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px }
 .crs-test-card .crs-prose p { margin:0 0 6px }
 .crs-attempts { margin-top:12px }

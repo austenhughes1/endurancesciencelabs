@@ -273,6 +273,34 @@ self-contained (owner, 20 Dec 2026: a lesson never needs outside data or
 tools), so data a lesson's exercise needs comes this way, credited when it is
 published data.
 
+### Lesson blocks
+
+A lesson's entry in module.json can place up to six blocks in the lesson
+(owner, 27 Dec 2026: "The entire course should be self contained and not need
+them to go out anywhere to do anything"), each either a tool or a box to
+write in:
+
+```json
+"blocks": [
+  { "id": "runner", "tool": "spring-mass-build", "before": "Part C: your own stiffness, with error bars" },
+  { "id": "part-d", "write": "Part D: your page", "hint": "Markdown with LaTeX.", "words": 400 }
+]
+```
+
+`before` names one of the lesson's `## ` headings; without it the block goes
+after the lesson's text (and before the lesson's own `widget`). The page splits
+the lesson's article there, so a block isn't styled as lesson text. A tool is
+any widget id, saved as `builds["{module}/{lesson}/{id}"]`, with no
+widgetData. A box to write in shows its heading, its hint and a word count
+(with `words`, "aim for about …"), and saves as you type to the learner's
+course state, `writing["{module}/{lesson}/{id}"]: { text, updatedAt }`. The
+blocks travel in the module doc's lesson list, so a change to them rewrites
+the module doc only. The validator checks the ids (lowercase, digits and
+dashes, unique in the lesson), exactly one of `tool` and `write`, the heading,
+`hint` (write only, at most 1,200 characters), `words` (20 to 2,000) and that
+there are no other fields. The module page marks a lesson "tool" when its
+widget or a block is one.
+
 ### Metric table
 
 The owner's request (15 Dec 2026): the build lesson's table of a wearable's
