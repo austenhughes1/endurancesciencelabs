@@ -57,14 +57,16 @@ courses/            Courses (admin only): one hash-routed page (app.js), widgets
                     sheets"), force-hr.js (Module 4 lesson 11: heart rate against
                     body weight over contact time; "Force and heart rate"),
                     stiffness.js (Module 3 lesson 11 part C: stiffness from a watch;
-                    "Stiffness from your watch"),
+                    "Stiffness from your watch"), spring-mass.js (Module 3 lesson 11
+                    parts A and B: the spring-mass runner, a 1 ms sheet and many steps;
+                    "Spring-mass runner"; placed as a lesson block, "Lesson blocks"),
                     garmin-link.js (its
                     Connect Garmin Connect card; the coaching page finishes the link
                     and returns to the lesson; + .test.js),
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
                     model, stride-build (its checks and slips), force-curve, sheet
-                    (the spreadsheet's formulas, fill and paste), force-hr and stiffness (those two sheets' layouts and readers), course-formula: the equation sheet's expression reader and
+                    (the spreadsheet's formulas, fill and paste), force-hr and stiffness (those two sheets' layouts and readers), spring-mass (the runner worked out, its sheet and searches), course-formula: the equation sheet's expression reader and
                     its conversions from a runner's metrics;
                     pure, + .test.js beside it), test-fixture/ (a made-up
                     course). The equation sheet (#/{course}/equations) is each
@@ -159,7 +161,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-nine suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all sixty suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -228,6 +230,7 @@ node courses/sheet.test.js
 node courses/stride-build.test.js
 node courses/force-hr.test.js
 node courses/stiffness.test.js
+node courses/spring-mass.test.js
 node admin/overlay/overlay-lib.test.js
 ```
 
@@ -332,6 +335,9 @@ retried, and later clips use Thunder at once).
 2026-12-27, Module 4 lesson 11's force and heart rate sheet: courses/force-hr (after stride-build)
 runs 56; courses/sheet 210 (CORREL, STDEV, AVERAGEIFS, COUNTIFS, FISHER, FISHERINV).
 2026-12-27, Module 3 lesson 11's stiffness sheet: courses/stiffness (after force-hr) runs 83.
+2026-12-27, a course that needs nothing outside the page: courses/spring-mass (after stiffness) runs 90;
+courses/sheet 215 (SIN to DEGREES); lesson blocks (a tool or a box to write in, placed in a lesson):
+course-validate runs 171, course-import 89.
 
 ## Conventions
 

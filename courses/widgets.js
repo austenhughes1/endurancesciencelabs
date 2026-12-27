@@ -5,7 +5,7 @@
 // may name a widget id; CourseWidgets.render(id, host, ctx) draws a known one and
 // a neutral "not available yet" note for any other, so content naming a
 // future widget never breaks the page. Browser only; the arithmetic lives in
-// courses/lib/ (stride-model.js, stride-build.js, metric-table.js, force-curve.js, force-hr.js, stiffness.js), which has its own suites.
+// courses/lib/ (stride-model.js, stride-build.js, metric-table.js, force-curve.js, force-hr.js, stiffness.js, spring-mass.js), which has its own suites.
 // ctx (from app.js) is what a widget that reads runs or saves needs.
 // ════════════════════════════════════════════════════════════════
 (function () {
@@ -74,7 +74,8 @@ var WIDGETS = {
   'force-curve-check': function (host, ctx) { CourseForceCurveView.mount(host, ctx); },
   'stride-build': function (host, ctx) { CourseStrideBuildView.mount(host, ctx); },
   'force-hr-build': function (host, ctx) { CourseForceHrView.mount(host, ctx); },
-  'stiffness-build': function (host, ctx) { CourseStiffnessView.mount(host, ctx); }
+  'stiffness-build': function (host, ctx) { CourseStiffnessView.mount(host, ctx); },
+  'spring-mass-build': function (host, ctx) { CourseSpringMassView.mount(host, ctx); }
 };
 
 function render(widgetId, host, ctx) {

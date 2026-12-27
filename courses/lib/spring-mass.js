@@ -19,7 +19,7 @@
 // ground). Speeds at landing: vx forward, vy downward (both positive).
 // Pure, no DOM. Browser: window.CourseSpringMass. Node: require('./spring-mass.js').
 // ════════════════════════════════════════════════════════════════
-(function (root) {
+(function (global) {
 'use strict';
 
 var G = 9.81, RAD = Math.PI / 180;
@@ -266,30 +266,30 @@ function sheetResults(o) {
     ['g', 4, 'g (m/s²)', v(o.g, '9.81')],
     ['K', 5, 'Scaled stiffness, K_LEG', v(o.K, '15.49')],
     ['k', 6, 'Leg stiffness (N/m)', '=B5*B2*B4/B3'],
-    ['alpha', 7, 'Landing angle (° from ground)', v(o.alpha, '=90-DEGREES(0.5)')],
-    ['vx', 8, 'Forward speed at landing (m/s)', v(o.vx, '=1.6*SQRT(B4*B3)')],
-    ['vy', 9, 'Speed down at landing (m/s)', v(o.vy, '=0.245*SQRT(B4*B3)')],
+    ['alpha', 7, 'Landing angle (°)', v(o.alpha, '=90-DEGREES(0.5)')],
+    ['vx', 8, 'Landing: forward (m/s)', v(o.vx, '=1.6*SQRT(B4*B3)')],
+    ['vy', 9, 'Landing: down (m/s)', v(o.vy, '=0.245*SQRT(B4*B3)')],
     ['dt', 10, 'Time step (s)', v(o.dt, '0.001')],
     [null, 12, 'One contact', ''],
     ['tc', 13, 'Contact time (s)', '=COUNTIF(Contact!L:L,1)*B10'],
-    ['peak', 14, 'Peak vertical force (BW)', '=MAX(Contact!J:J)'],
+    ['peak', 14, 'Peak vertical (BW)', '=MAX(Contact!J:J)'],
     ['sink', 15, 'Body sinks (cm)', '=100*(Contact!C2-MIN(Contact!C:C))'],
-    ['brake', 16, 'Peak braking force (BW)', '=MIN(Contact!K:K)'],
-    ['push', 17, 'Peak push-off force (BW)', '=MAX(Contact!K:K)'],
-    ['vyTo', 18, 'Speed up at take-off (m/s)', '=INDEX(Contact!E:E,MATCH(0,Contact!L:L,0))'],
-    ['gap', 19, 'Take-off less landing (m/s)', '=B18-B9'],
-    ['lost', 20, 'Speed lost by mid-contact (m/s)', '=B8-MIN(Contact!D:D)'],
+    ['brake', 16, 'Peak braking (BW)', '=MIN(Contact!K:K)'],
+    ['push', 17, 'Peak push-off (BW)', '=MAX(Contact!K:K)'],
+    ['vyTo', 18, 'Take-off: up (m/s)', '=INDEX(Contact!E:E,MATCH(0,Contact!L:L,0))'],
+    ['gap', 19, 'Take-off less landing', '=B18-B9'],
+    ['lost', 20, 'Speed lost (m/s)', '=B8-MIN(Contact!D:D)'],
     ['impulse', 21, 'Braking impulse (N·s)', '=B2*B20'],
     ['flight', 22, 'Flight time (s)', '=2*B18/B4'],
     ['rate', 23, 'Step rate (steps/min)', '=60/(B13+B22)'],
     [null, 25, 'Part B: against the start', ''],
-    ['sAlpha', 26, 'Start: landing angle (°)', v(o.sAlpha, '')],
-    ['sTc', 27, 'Start: contact time (s)', v(o.sTc, '')],
-    ['sFlight', 28, 'Start: flight time (s)', v(o.sFlight, '')],
+    ['sAlpha', 26, 'Start: angle (°)', v(o.sAlpha, '')],
+    ['sTc', 27, 'Start: contact (s)', v(o.sTc, '')],
+    ['sFlight', 28, 'Start: flight (s)', v(o.sFlight, '')],
     ['sRate', 29, 'Start: step rate', v(o.sRate, '')],
     ['sK', 30, 'Start: K_LEG', v(o.sK, '')],
-    ['sImpulse', 31, 'Start: braking impulse', v(o.sImpulse, '')],
-    ['dAlpha', 32, 'Closer to upright by (°)', '=IF(B26="","",B7-B26)'],
+    ['sImpulse', 31, 'Start: braking (N·s)', v(o.sImpulse, '')],
+    ['dAlpha', 32, 'Closer to upright (°)', '=IF(B26="","",B7-B26)'],
     ['dTc', 33, 'Contact time (%)', '=IF(B27>0,100*(B13/B27-1),"")'],
     ['dFlight', 34, 'Flight time (%)', '=IF(B28>0,100*(B22/B28-1),"")'],
     ['dRate', 35, 'Step rate (%)', '=IF(B29>0,100*(B23/B29-1),"")'],
@@ -403,5 +403,5 @@ var api = { G: G, contact: contact, gap: gap, mirror: mirror, step: step, brakeL
   root: root, SHEET_TABS: SHEET_TABS, SHEET_ROWS: SHEET_ROWS, CHEAD: CHEAD, sheetResults: sheetResults, SAT: SAT, contactSheet: contactSheet,
   euler: euler, readContact: readContact, sheetMirror: sheetMirror, sheetFollow: sheetFollow };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
-else root.CourseSpringMass = api;
+else global.CourseSpringMass = api;
 })(this);

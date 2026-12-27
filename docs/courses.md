@@ -554,7 +554,8 @@ change Undo takes back, leaving the rest.
   COUNT, SUMIF, COUNTIF, SUMPRODUCT, SLOPE, INTERCEPT, FORECAST (and
   FORECAST.LINEAR), CORREL, STDEV (and STDEV.S), AVERAGEIFS, COUNTIFS,
   FISHER, FISHERINV, INDEX, MATCH, IF, AND, OR, NOT, ABS, SQRT, EXP, LN, LOG10,
-  INT, SIGN, ROUND (half away from zero), MOD, POWER, PI. No `eval`: a parser
+  INT, SIGN, ROUND (half away from zero), MOD, POWER, PI, SIN, COS, TAN, ASIN,
+  ACOS, ATAN (radians, as in Excel), RADIANS, DEGREES. No `eval`: a parser
   and an evaluator that works through the cells in dependency order, so a
   thousand-row running total needs no recursion. A loop shows `#CIRC!`.
 - **Errors** are Excel's (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`,
@@ -716,7 +717,7 @@ Module 3's build lesson (lesson 11), part C: `courses/stiffness.js` (a stretch
 sheet spec), the sheet in `courses/lib/stiffness.js` (pure, suite
 `courses/stiffness.test.js`). Widget id `stiffness-build`. Built 27 Dec 2026 on
 the owner's word ("use the tool for Module 3 lesson 11 too"). Parts A and B
-(the spring-mass simulation) have no tool yet.
+are the spring-mass runner, below.
 
 - **Whose stretches.** One's own runs need a cadence and a contact time; the
   page says a workout's whole-run average mixes repetitions with recoveries,
@@ -750,6 +751,51 @@ the owner's word ("use the tool for Module 3 lesson 11 too"). Parts A and B
   one) or "beyond" (check cadence and the watch first), with at least three
   easy stretches and one workout stretch.
 - **Saved** as `courseState.builds["module-03/l11"]` (see Stretch sheets).
+
+### Spring-mass runner
+
+Module 3's build lesson (lesson 11), parts A and B, in the page: the view
+`courses/spring-mass.js`, the maths `courses/lib/spring-mass.js` (pure, suite
+`courses/spring-mass.test.js`). Widget id `spring-mass-build`, placed in the
+lesson as a block (Lesson blocks), so it saves as
+`courseState.builds["module-03/l11/{block id}"]`. Built 27 Dec 2026 on the
+owner's word: "The entire course should be self contained and not need them to
+go out anywhere to do anything". It replaces the Python, notebook or outside
+spreadsheet the lesson used to send learners to.
+
+- **One contact, a row a millisecond.** The lesson's spreadsheet, filled in.
+  Contact (300 rows, 0.3 s): time, x, y, the two speeds (new speed = old
+  speed + acceleration × the step, then new position = old + new speed × the
+  step), leg length, spring force (zero once the leg is back to L0),
+  accelerations, the two forces in body weights and "foot down" (1 until the
+  first row the leg is back to full length). Results: settings in B2 to B10
+  (checkpoint 1's runner: 72 kg, 1 m, K_LEG 15.49, 0.5 rad from upright,
+  1.6 and 0.245 √(gL0)); one contact in B13 to B23 (contact time, peaks, sink,
+  take-off speed up, B19 take-off less landing, speed lost, braking impulse,
+  flight, step rate); part B's start in B26 to B31 and the changes in B32 to
+  B38. The sheet's trig functions (SIN … DEGREES) came with it. The graph is
+  both forces against time.
+- **Buttons.** Find the K_LEG, or the speed down, that makes take-off mirror
+  landing (`sheetMirror`, a root search on `euler()`, which does the sheet's
+  sums in the same order, so the answer is the sheet's own); "Keep these as
+  the start" (B26 to B31); part B's third way, stiffness rising 1% for each 1%
+  of step rate from the start (`sheetFollow`, needs the start). Each is one
+  change that Undo takes back. A line under the buttons says what the contact
+  gives, whether it mirrors, and part B's changes against the start.
+- **Many steps.** The same runner worked out accurately (Dormand-Prince 5(4),
+  relative tolerance 1e-10, take-off and falls found by bisection), apex to
+  apex up to 24 steps: mass, leg, first top, speed, stiffness (kN/m) and
+  angle, starting as Seyfarth et al.'s runner (80 kg, 1 m, 5 m/s, 20 kN/m,
+  67°). "Run it" gives the steps, why it stopped and a chart of each top's
+  height; "Try 65 to 70°" is checkpoint 2's table (6, 15, 24 … 24, 3, 1); the
+  map counts 494 pairs (62–74° by 1°, 8–45 kN/m by 1) at 5, 4, 3.5 or 3 m/s
+  (78, 27, 5, 0 last 24 steps), drawn a row at a time so the page stays
+  responsive, with the rule k = 1600/(1 − sin α0) over it and the lasting
+  band in words below.
+- **Saved:** `{ sheet: { tabs, active, graphs }, many, mapSpeed }`. The
+  Contact tab is saved as `{ fresh: true, cells: '' }` while it matches the
+  starting sheet (300 rows of formulas would be about 200 KB); the whole save
+  is then under 2 KB.
 
 ## Equation sheet
 

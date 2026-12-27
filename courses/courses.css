@@ -299,6 +299,23 @@ html[data-theme="light"] .crs-fc { --fc-up:#088776; --fc-brake:#ce4606 }
 .crs-fh-before { width:100%; max-width:var(--w-prose); margin:6px 0 0 }
 .crs-fh-ul li strong { color:var(--text) }
 .crs-fh-res { margin:12px 0 0; max-width:var(--w-prose); font:400 14px/1.6 var(--ui); color:var(--text) }
+/* The spring-mass runner (spring-mass.js): inputs, the apex chart and the map. */
+.crs-smr-in { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px 12px; max-width:540px; margin:4px 0 8px }
+.crs-smr-in .esl-field { margin:0 }
+.crs-smr-in .esl-input { width:100% }
+.crs-smr-scroll { max-width:100%; overflow-x:auto }
+.crs-smr-fig { margin:12px 0 0; max-width:var(--w-prose) }
+.crs-smr-fig svg { display:block; height:auto }
+.crs-smr-fig figcaption { margin-top:6px; color:var(--text) }
+.crs-smr-ax { font:400 10px var(--ui); fill:var(--text) }
+.crs-smr-line { fill:none; stroke:var(--accent-ink); stroke-width:2; stroke-linejoin:round }
+.crs-smr-dot { fill:var(--accent-ink); stroke:var(--panel); stroke-width:1.5 }
+.crs-smr-td { stroke:var(--muted2); stroke-width:1.5; stroke-dasharray:5 4 }
+.crs-smr-on { fill:var(--accent-ink) }
+.crs-smr-mid { fill:var(--accent-ink); fill-opacity:.5 }
+.crs-smr-low { fill:var(--accent-ink); fill-opacity:.14 }
+.crs-smr-off { fill:none; stroke:var(--border); stroke-width:.75 }
+.crs-smr-rule { fill:none; stroke:var(--gold-ink); stroke-width:2.5; stroke-linejoin:round; stroke-dasharray:6 3 }
 .crs-sb-sec .esl-label { display:block; max-width:var(--w-prose) }
 .crs-sb-sec [data-act="show"] { margin-top:12px }
 @media (max-width:700px) {

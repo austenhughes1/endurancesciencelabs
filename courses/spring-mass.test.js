@@ -130,5 +130,13 @@ function viaSheet(mode, hi) {
 });
 eq('no mirror between the ends, none found', M.sheetMirror(Object.assign({}, base, { K: 15.49, alpha: 89 }), 'vy'), null);
 
+// ── in a browser it lands on window, not on a function inside it ──
+(function () {
+  var vm = require('vm'), fs = require('fs'), path = require('path'), w = {};
+  vm.createContext(w);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'lib', 'spring-mass.js'), 'utf8'), w);
+  ok('a page gets window.CourseSpringMass', w.CourseSpringMass && typeof w.CourseSpringMass.steps === 'function' && typeof w.CourseSpringMass.root === 'function');
+})();
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'spring-mass: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);
