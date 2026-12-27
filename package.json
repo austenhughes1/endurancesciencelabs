@@ -100,6 +100,7 @@
     "node courses/force-curve.test.js",
     "node courses/sheet.test.js",
     "node courses/stride-build.test.js",
+    "node courses/force-hr.test.js",
     "node admin/overlay/overlay-lib.test.js"
   ]
 }

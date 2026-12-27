@@ -12,7 +12,10 @@
 // each in its own panel on the same x axis.
 //
 //   var sh = CourseSheetView.mount(host, { id, tabs: [{ name, cells }], active,
-//            graphs, start: { r, c }, label, onChange(), onCompute(result) })
+//            graphs, start: { r, c }, label, onChange(), onCompute(result),
+//            widths: { tabName: { col: px } }, noGraph: [tabName] })
+//   widths sets a column's least width on a tab, for labels below row 1;
+//   noGraph names tabs that show no graph (a tab of results, say).
 //   sh.state()           -> { tabs: [{ name, cells }] (trimmed), active, graphs }, to save
 //   sh.result()          -> the last compute (courses/lib/sheet.js)
 //   sh.evalIn(tab, src), sh.headers(tab), sh.setBlock(tab, r, c, rows),
@@ -80,6 +83,7 @@ function mount(host, opts) {
     graphs[k] = { x: clamp(g.x | 0, 0, COLS - 1), ys: (Array.isArray(g.ys) ? g.ys : []).map(Number).filter(function (c) { return c >= 0 && c < COLS; }).slice(0, 3), dots: !!g.dots, fit: !!g.fit };
   });
   var start = opts.start || { r: 0, c: 0 };
+  var widths = opts.widths || {}, noGraph = Array.isArray(opts.noGraph) ? opts.noGraph.map(String) : [];
   var pos = {};
   var anchor = { r: start.r, c: start.c }, cur = { r: start.r, c: start.c };
   var result = null, nRows = 0, shown = [], ed = null, drag = null, clip = null, undo = [], redo = [], note = '', hiPrev = null, headSig = '';
@@ -193,9 +197,10 @@ function mount(host, opts) {
     var base = parseFloat(getComputedStyle(root).getPropertyValue('--sh-cell')) || 88, css = '';
     if (!measure) { try { measure = document.createElement('canvas').getContext('2d'); } catch (e) { measure = null; } }
     if (measure) measure.font = '400 12px ' + getComputedStyle(grid).fontFamily;
+    var least = widths[tabs[act].name] || {};
     texts.forEach(function (t, c) {
-      if (!t) return;
-      var w = Math.min(WIDE_MAX, Math.ceil(measure ? measure.measureText(t).width : t.length * 7.3) + 16);
+      var w = t ? Math.min(WIDE_MAX, Math.ceil(measure ? measure.measureText(t).width : t.length * 7.3) + 16) : 0;
+      if (least[c] > 0) w = Math.max(w, Math.min(WIDE_MAX, least[c]));
       if (w > base) css += '#' + grid.id + ' td:nth-child(' + (c + 2) + '){width:' + w + 'px;min-width:' + w + 'px;max-width:' + w + 'px}';
     });
     colStyle.textContent = css;
@@ -759,6 +764,9 @@ function mount(host, opts) {
     notify();
   });
   function drawGraph() {
+    var panel = root.querySelector('.crs-sh-graph');
+    panel.hidden = noGraph.indexOf(tabs[act].name) >= 0;
+    if (panel.hidden) return;
     var box = gq('plot'), noteEl = gq('note'), g = graphOf(act), hs = headers(act), vals = (result && result.values[act]) || [];
     var rows = [];
     for (var r = 0; r < vals.length; r++) {

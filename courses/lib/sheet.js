@@ -540,6 +540,93 @@ var FN = {
   PI: { min: 0, max: 0, f: function () { return Math.PI; } }
 };
 FN['FORECAST.LINEAR'] = FN.FORECAST;
+// The numbers of two ranges in pairs, as CORREL reads them: a pair counts only
+// when both cells hold numbers, so text, blanks and "" from an IF leave it out.
+function numPairs(X, a, b) {
+  if (isErr(a)) return a;
+  if (isErr(b)) return b;
+  var p = list(X, a), q = list(X, b);
+  if (p.v.length !== q.v.length) return err('#N/A', 'size');
+  var xs = [], ys = [];
+  for (var i = 0; i < p.v.length; i++) {
+    var x = p.v[i], y = q.v[i];
+    if (isErr(x)) return x;
+    if (isErr(y)) return y;
+    if (typeof x === 'number' && typeof y === 'number') { xs.push(x); ys.push(y); }
+  }
+  return { x: xs, y: ys };
+}
+// Whether every criteria pair of AVERAGEIFS or COUNTIFS holds at one place in
+// the ranges, given as [range, criterion, range, criterion, ...] from args[k].
+function conditions(X, a, k, shape) {
+  var out = [];
+  for (; k < a.length; k += 2) {
+    var rg = a[k];
+    if (isErr(rg)) return rg;
+    if (!isRange(rg)) return err('#VALUE!', 'needrange:' + shape.fn);
+    if (rg.r2 - rg.r1 !== shape.h - 1 || rg.c2 - rg.c1 !== shape.w - 1) return err('#VALUE!', 'size');
+    var c = scalar(X, a[k + 1]); if (isErr(c)) return c;
+    out.push({ rg: rg, test: criterion(c) });
+  }
+  return out;
+}
+function allHold(X, ts, i, j) {
+  for (var t = 0; t < ts.length; t++) {
+    var v = cellAt(X, ts[t].rg.tab, ts[t].rg.r1 + i, ts[t].rg.c1 + j);
+    if (isErr(v) || !ts[t].test(v)) return false;
+  }
+  return true;
+}
+// A range's size (B:B already reads to the last row in use).
+function shapeOf(X, rg) { return { h: rg.r2 - rg.r1 + 1, w: rg.c2 - rg.c1 + 1 }; }
+FN.CORREL = { min: 2, max: 2, f: function (a, X) {
+  var p = numPairs(X, a[0], a[1]);
+  if (isErr(p)) return p;
+  var n = p.x.length;
+  if (n < 2) return err('#DIV/0!', 'corr');
+  var mx = 0, my = 0, k;
+  for (k = 0; k < n; k++) { mx += p.x[k]; my += p.y[k]; }
+  mx /= n; my /= n;
+  var sxx = 0, syy = 0, sxy = 0;
+  for (k = 0; k < n; k++) { var dx = p.x[k] - mx, dy = p.y[k] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  if (sxx === 0 || syy === 0) return err('#DIV/0!', 'corr');
+  return Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
+} };
+FN.STDEV = { min: 1, max: Infinity, agg: true, f: function (a, X) {
+  var n = numbers(X, a); if (isErr(n)) return n;
+  if (n.length < 2) return err('#DIV/0!', 'sd');
+  var m = n.reduce(function (s, x) { return s + x; }, 0) / n.length;
+  return Math.sqrt(n.reduce(function (s, x) { return s + (x - m) * (x - m); }, 0) / (n.length - 1));
+} };
+FN['STDEV.S'] = FN.STDEV;
+FN.AVERAGEIFS = { min: 3, max: 255, f: function (a, X) {
+  var ar = a[0];
+  if (isErr(ar)) return ar;
+  if (!isRange(ar)) return err('#VALUE!', 'needrange:AVERAGEIFS');
+  if ((a.length - 1) % 2) return err('#VALUE!', 'pairs');
+  var sh = shapeOf(X, ar); sh.fn = 'AVERAGEIFS';
+  var ts = conditions(X, a, 1, sh); if (isErr(ts)) return ts;
+  var total = 0, k = 0, bad = null;
+  each(X, ar, function (v, i, j) {
+    if (!allHold(X, ts, i, j)) return;
+    if (isErr(v)) { bad = v; return false; }
+    if (typeof v === 'number') { total += v; k++; }
+  });
+  return bad || (k ? total / k : err('#DIV/0!', 'none'));
+} };
+FN.COUNTIFS = { min: 2, max: 254, f: function (a, X) {
+  if (a.length % 2) return err('#VALUE!', 'pairs');
+  var first = a[0];
+  if (isErr(first)) return first;
+  if (!isRange(first)) return err('#VALUE!', 'needrange:COUNTIFS');
+  var sh = shapeOf(X, first); sh.fn = 'COUNTIFS';
+  var ts = conditions(X, a, 0, sh); if (isErr(ts)) return ts;
+  var k = 0;
+  each(X, first, function (v, i, j) { if (allHold(X, ts, i, j)) k++; });
+  return k;
+} };
+FN.FISHER = one(function (x) { return x <= -1 || x >= 1 ? err('#NUM!', 'fisher') : 0.5 * Math.log((1 + x) / (1 - x)); });
+FN.FISHERINV = one(function (y) { var e = Math.exp(2 * y); return isFinite(e) ? (e - 1) / (e + 1) : 1; });
 function logic(X, a, all) {
   var seen = 0, out = all, bad = null;
   a.forEach(function (x) {
@@ -845,12 +932,13 @@ function explain(v, here, names) {
   var why = v.why || '', s, from = '';
   if (v.from) from = 'It comes from ' + (v.from.t !== here && names && names[v.from.t] !== undefined ? quoteTab(names[v.from.t]) + '!' : '') + addr(v.from.r, v.from.c) + ': ';
   switch (v.error) {
-  case '#DIV/0!': s = why === 'fit' ? 'a straight line needs at least two points with different x values.' : why === 'none' ? 'there are no numbers to average.' : 'it divides by zero, or by an empty cell.'; break;
+  case '#DIV/0!': s = why === 'fit' ? 'a straight line needs at least two points with different x values.' : why === 'none' ? 'there are no numbers to average.' : why === 'corr' ? 'a correlation needs at least two rows with a number in both ranges, and the numbers in each have to vary.' : why === 'sd' ? 'a standard deviation needs at least two numbers.' : 'it divides by zero, or by an empty cell.'; break;
   case '#VALUE!':
     s = why.indexOf('text:') === 0 ? 'it does arithmetic with text ("' + why.slice(5) + '").'
       : why === 'range' ? 'it uses a range where one number goes. Pick one cell, or put the range inside a function like SUM.'
       : why.indexOf('needrange:') === 0 ? why.slice(10) + ' needs a range of cells, like B2:B40, for its first input.'
       : why === 'size' ? 'its ranges aren’t the same size.'
+      : why === 'pairs' ? 'each range needs its own condition after it, like B2:B40,">5".'
       : why === 'nologic' ? 'there’s nothing to test.' : 'one of its inputs is the wrong kind.';
     break;
   case '#REF!': s = why.indexOf('tab:') === 0 ? 'there’s no tab called "' + why.slice(4) + '".' : why === 'index' ? 'INDEX asks for a row or column outside its range.' : 'it points to a cell that isn’t there: above row 1, left of A, or past column ' + colName(MAX_COLS - 1) + ' or row ' + MAX_ROWS.toLocaleString('en-US') + '.'; break;
@@ -859,7 +947,7 @@ function explain(v, here, names) {
       : '"' + why.slice(5) + '" isn’t a cell or a function. Text in a formula goes in quotes: "like this".';
     break;
   case '#N/A': s = why === 'size' ? 'its two ranges hold different numbers of cells.' : why === 'match2d' ? 'MATCH looks along one row or one column.' : 'MATCH didn’t find it.'; break;
-  case '#NUM!': s = why === 'sqrt' ? 'it takes the square root of a negative number.' : why === 'log' ? 'it takes the log of zero or a negative number.' : 'the answer isn’t a number the sheet can show.'; break;
+  case '#NUM!': s = why === 'sqrt' ? 'it takes the square root of a negative number.' : why === 'log' ? 'it takes the log of zero or a negative number.' : why === 'fisher' ? 'FISHER needs a correlation between −1 and 1, not 1 or −1 itself.' : 'the answer isn’t a number the sheet can show.'; break;
   case '#CIRC!': s = 'it needs its own answer to work out its answer, directly or through other cells.'; break;
   case '#ERROR!': s = 'it can’t read the formula: ' + why.replace(/^parse:/, '') + '.'; break;
   default: s = 'the formula gives an error.';

@@ -52,13 +52,16 @@ courses/            Courses (admin only): one hash-routed page (app.js), widgets
                     stride-build.js (Module 0 lesson 7: the stride calculator and
                     a sheet whose formulas are checked row by row; docs/courses.md,
                     "Stride build"),
+                    force-hr.js (Module 4 lesson 11: a sheet of the runner's
+                    stretches, or a made-up runner's, for heart rate against body
+                    weight over contact time; docs/courses.md, "Force and heart rate"),
                     garmin-link.js (its
                     Connect Garmin Connect card; the coaching page finishes the link
                     and returns to the lesson; + .test.js),
                     paper-reader.js (paywalled papers, view only, PDF.js),
                     lib/ (validator, import plan, grading, maths protection, stride
                     model, stride-build (its checks and slips), force-curve, sheet
-                    (the spreadsheet's formulas, fill and paste), course-formula: the equation sheet's expression reader and
+                    (the spreadsheet's formulas, fill and paste), force-hr (lesson 11's layout and readers), course-formula: the equation sheet's expression reader and
                     its conversions from a runner's metrics;
                     pure, + .test.js beside it), test-fixture/ (a made-up
                     course). The equation sheet (#/{course}/equations) is each
@@ -153,7 +156,7 @@ docs/               design notes
 From the repo root. Nothing to install.
 
 ```bash
-npm test     # syntax-checks functions/*.js, runs all fifty-seven suites, checks the v2 script tags; must exit 0
+npm test     # syntax-checks functions/*.js, runs all fifty-eight suites, checks the v2 script tags; must exit 0
 ```
 
 npm test runs package.json's "tests" list through scripts/run-tests.js. It keeps
@@ -220,6 +223,7 @@ node courses/garmin-link.test.js
 node courses/force-curve.test.js
 node courses/sheet.test.js
 node courses/stride-build.test.js
+node courses/force-hr.test.js
 node admin/overlay/overlay-lib.test.js
 ```
 
@@ -321,6 +325,8 @@ runs 805, esformlab/v2/scan-v2 334 (with the detector switch checks above).
 2026-12-25, the pose model loads on first need, not on page load: esformlab/page-flows runs 217,
 esformlab/v2/scan-v2 346, esformlab/v2/pose-v2 196 (a timed-out model download is kept, not
 retried, and later clips use Thunder at once).
+2026-12-27, Module 4 lesson 11's force and heart rate sheet: courses/force-hr (after stride-build)
+runs 56; courses/sheet 210 (CORREL, STDEV, AVERAGEIFS, COUNTIFS, FISHER, FISHERINV).
 
 ## Conventions
 

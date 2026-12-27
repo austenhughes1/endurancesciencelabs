@@ -307,5 +307,50 @@ eq('top up: the sample’s own empty data cells stay empty', S.topUp([['t', 'F (
 ok('signature: the same sheet, the same signature; another, another', S.signature(start) === S.signature(JSON.parse(JSON.stringify(start))) && S.signature(start) !== S.signature(old));
 ok('signature: short text', /^[0-9a-z]+\.[0-9a-z]+$/.test(S.signature(start)));
 
+// ── correlation, spread and conditions (Module 4 lesson 11's sheet) ──
+// Made-up pairs. r for x 1..5 against y 2,4,5,4,5 is 0.6/sqrt(0.775) = 0.7745967.
+var cr = [['x', 'y', 'tag', 'm'], ['1', '2', 'yes', '10'], ['2', '4', '', '30'], ['3', '5', 'yes', '12'], ['4', '4', 'yes', '40'], ['5', '5', '', '20']];
+close('CORREL of five pairs', f1('=CORREL(A3:A7,B3:B7)', cr), 0.7745966692414834, 1e-12);
+close('CORREL is the same either way round', f1('=CORREL(B3:B7,A3:A7)', cr), 0.7745966692414834, 1e-12);
+var crb = { tabs: [{ name: 'T', cells: cr.concat([['', '', '', '', '=CORREL(A:A,B:B)']]) }] };
+close('CORREL over whole columns skips the headings and blanks', val(crb, 'E7'), 0.7745966692414834, 1e-12);
+// A pair counts only when both are numbers: "" from IF leaves the pair out, as in Excel.
+var crf = { tabs: [{ name: 'T', cells: [['x', 'y', 'tag', 'xs', 'ys', 'r'],
+  ['1', '2', 'yes', '=IF(C2="yes",A2,"")', '=IF(C2="yes",B2,"")', '=CORREL(D2:D6,E2:E6)'],
+  ['2', '4', '', '=IF(C3="yes",A3,"")', '=IF(C3="yes",B3,"")'],
+  ['3', '5', 'yes', '=IF(C4="yes",A4,"")', '=IF(C4="yes",B4,"")'],
+  ['4', '4', 'yes', '=IF(C5="yes",A5,"")', '=IF(C5="yes",B5,"")'],
+  ['5', '3', '', '=IF(C6="yes",A6,"")', '=IF(C6="yes",B6,"")']] }] };
+// Kept pairs (1,2), (3,5), (4,4): sxy 33/9, sxx and syy 42/9, so r = 33/42.
+close('CORREL leaves out the pairs IF blanked', val(crf, 'F2'), 33 / 42, 1e-12);
+eq('CORREL of one pair', code(f1('=CORREL(A3:A3,B3:B3)', cr)), '#DIV/0!');
+eq('CORREL when one side never varies', code(f1('=CORREL(A3:A7,D3:D3)', cr)), '#N/A');
+eq('CORREL of a flat column', code(val({ tabs: [{ name: 'T', cells: [['1', '5', '=CORREL(A1:A3,B1:B3)'], ['2', '5'], ['3', '5']] }] }, 'C1')), '#DIV/0!');
+ok('CORREL explains a flat column', /have to vary/.test(S.explain(val({ tabs: [{ name: 'T', cells: [['1', '5', '=CORREL(A1:A3,B1:B3)'], ['2', '5'], ['3', '5']] }] }, 'C1'), 0, ['T'])));
+eq('CORREL of ranges of different sizes', code(f1('=CORREL(A3:A7,B3:B6)', cr)), '#N/A');
+// Sample SD of 2, 4, 4, 4, 5, 5, 7, 9: sqrt(32/7) = 2.1380899.
+close('STDEV is the sample SD (n − 1)', f1('=STDEV(2,4,4,4,5,5,7,9)'), Math.sqrt(32 / 7), 1e-12);
+close('STDEV.S is the same', f1('=STDEV.S(A3:A7)', cr), Math.sqrt(2.5), 1e-12);
+close('STDEV skips the "" an IF leaves', val(crf, 'D2') === 1 ? val({ tabs: [{ name: 'T', cells: crf.tabs[0].cells.concat([['', '', '', '=STDEV(E2:E6)']]) }] }, 'D7') : NaN, Math.sqrt((Math.pow(2 - 11 / 3, 2) + Math.pow(5 - 11 / 3, 2) + Math.pow(4 - 11 / 3, 2)) / 2), 1e-12);
+eq('STDEV of one number', code(f1('=STDEV(4)')), '#DIV/0!');
+// AVERAGEIFS and COUNTIFS: m where tag is yes (10, 12, 40) and where x < 4 too (10, 12).
+close('AVERAGEIFS with one condition', f1('=AVERAGEIFS(D3:D7,C3:C7,"yes")', cr), 62 / 3, 1e-12);
+close('AVERAGEIFS with two, one built with &', val({ tabs: [{ name: 'T', cells: cr.concat([['4', '', '', '', '=AVERAGEIFS(D2:D6,C2:C6,"yes",A2:A6,"<"&A7)']]) }] }, 'E7'), 11, 1e-12);
+eq('COUNTIFS with two conditions', f1('=COUNTIFS(C3:C7,"yes",A3:A7,">=3")', cr), 2);
+eq('COUNTIFS with "" counts the blanks', f1('=COUNTIFS(C3:C7,"")', cr), 2);
+eq('AVERAGEIFS when nothing matches', code(f1('=AVERAGEIFS(D3:D7,C3:C7,"no")', cr)), '#DIV/0!');
+eq('AVERAGEIFS with ranges of different sizes', code(f1('=AVERAGEIFS(D3:D7,C3:C6,"yes")', cr)), '#VALUE!');
+eq('AVERAGEIFS needs a condition', S.parse('AVERAGEIFS(D3:D7,C3:C7)').error, 'AVERAGEIFS takes 3 to 255 inputs');
+eq('AVERAGEIFS with a range and no condition after it', code(f1('=AVERAGEIFS(D3:D7,C3:C7,"yes",A3:A7)', cr)), '#VALUE!');
+ok('a missing condition is explained', /its own condition/.test(S.explain(f1('=AVERAGEIFS(D3:D7,C3:C7,"yes",A3:A7)', cr), 0, ['Curve'])));
+// FISHER and FISHERINV: atanh and tanh; a 95% interval for r = 0.5 from 20 pairs.
+close('FISHER', f1('=FISHER(0.5)'), 0.5493061443340548, 1e-12);
+close('FISHERINV undoes FISHER', f1('=FISHERINV(FISHER(-0.3))'), -0.3, 1e-12);
+close('a 95% interval, lower end', f1('=FISHERINV(FISHER(0.5)-1.96/SQRT(20-3))'), Math.tanh(Math.atanh(0.5) - 1.96 / Math.sqrt(17)), 1e-12);
+eq('FISHER of 1', code(f1('=FISHER(1)')), '#NUM!');
+ok('FISHER of 1 is explained', /between −1 and 1/.test(S.explain(f1('=FISHER(1)'), 0, ['Curve'])));
+close('FISHERINV of a huge number is 1', f1('=FISHERINV(1000)'), 1, 0);
+ok('the new functions are listed', ['AVERAGEIFS', 'CORREL', 'COUNTIFS', 'FISHER', 'FISHERINV', 'STDEV', 'STDEV.S'].every(function (f) { return S.FUNCTIONS.indexOf(f) >= 0; }));
+
 console.log((failures ? 'FAILED ' + failures + ' of ' : 'sheet: all ') + checks + ' checks' + (failures ? '' : ' passed'));
 process.exit(failures ? 1 : 0);

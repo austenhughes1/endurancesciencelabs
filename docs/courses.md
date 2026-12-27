@@ -259,7 +259,7 @@ from the module's build). Known: `stride-calculator` (arithmetic in
 give step time, flight time, duty factor, half-sine peak force in body weights
 (and newtons with mass) and mean force over contact; contact time at or above
 step time shows "No flight phase: the half-sine model does not apply." Also
-`metric-table`, `force-curve-check` and `stride-build` (below). Any other id shows "not available yet".
+`metric-table`, `force-curve-check`, `stride-build` and `force-hr-build` (below). Any other id shows "not available yet".
 
 A lesson can give its widget data to start from: `"widgetData":
 "data/l10-example.json"` in its module.json entry names a JSON file in the
@@ -487,8 +487,10 @@ reads as before.
 The spreadsheet in lesson 10's tool. `courses/lib/sheet.js` is the engine
 (pure, no DOM; suite `courses/sheet.test.js`), `courses/sheet.js` the grid and
 graph (`CourseSheetView.mount(host, { id, tabs, active, graphs, start, label,
-onChange, onCompute })`). Any widget can mount one; the force curve check and
-the stride build do. `sh.putCells(tab, [{ r, c, raw }])` puts cells in as one
+onChange, onCompute, widths, noGraph })`). Any widget can mount one; the force
+curve check, the stride build and Module 4's force and heart rate build do.
+`widths` (`{ tabName: { column: px } }`) gives a column a least width where
+its labels sit below row 1; `noGraph` names tabs with no graph under them. `sh.putCells(tab, [{ r, c, raw }])` puts cells in as one
 change Undo takes back, leaving the rest.
 
 - **Size.** Columns A to Z, rows 1 to 1,000, 2,000 characters in a cell, per
@@ -521,7 +523,8 @@ change Undo takes back, leaving the rest.
   (`'Step rate'!B2`). Precedence is Excel's (a minus sign binds tightest, so
   `-2^2` is 4; `^` goes left to right). Functions: SUM, AVERAGE, MIN, MAX,
   COUNT, SUMIF, COUNTIF, SUMPRODUCT, SLOPE, INTERCEPT, FORECAST (and
-  FORECAST.LINEAR), INDEX, MATCH, IF, AND, OR, NOT, ABS, SQRT, EXP, LN, LOG10,
+  FORECAST.LINEAR), CORREL, STDEV (and STDEV.S), AVERAGEIFS, COUNTIFS,
+  FISHER, FISHERINV, INDEX, MATCH, IF, AND, OR, NOT, ABS, SQRT, EXP, LN, LOG10,
   INT, SIGN, ROUND (half away from zero), MOD, POWER, PI. No `eval`: a parser
   and an evaluator that works through the cells in dependency order, so a
   thousand-row running total needs no recursion. A loop shows `#CIRC!`.
@@ -609,6 +612,61 @@ row 2, type:" as before.
   `{ sheet: { tabs: [{ name: "Stride", cells: JSON string }], active, graphs },
   checked, shown }`. A sheet over 700,000 characters isn't saved, and the page
   says so.
+
+### Force and heart rate
+
+Module 4's build lesson (lesson 11), build parts 2 and 3: `courses/force-hr.js`,
+the sheet's layout and readers in `courses/lib/force-hr.js` (pure, suite
+`courses/force-hr.test.js`). Widget id `force-hr-build`. Part 2 plots heart
+rate against body weight over contact time ($X = W_b/t_c$) across every pace,
+and part 3 heart rate against contact time at one pace. Built 27 Dec 2026 on
+the owner's word ("build the lesson 11 tool").
+
+- **Whose stretches.** The learner's own synced runs or a made-up runner's,
+  chosen by two buttons ("The test account's runs" for the admin, who reads the
+  test account as the metric table does). Clients can read only whole-run
+  averages, so each of one's own runs is one row: a run counts when it isn't
+  excluded or a Lever run, lasts at least 10 minutes, has a contact time and a
+  heart rate, and, outdoors, climbs no more than 10 m per km. The newest 300,
+  oldest first. The page says how many were left out and why, credits Garmin
+  where the runs came from it, and says that whole-run averages have no minute
+  into the run or temperature (the learner can type those in). The made-up
+  runner is the lesson's widgetData (`module-04/data/l11-example.json`:
+  `runner` with `label`, `weightLb`, `restHr` and `rows`, tab-separated, one
+  stretch a line): 44 stretches with minutes and temperatures, so every check
+  works. The page starts on the saved choice, else one's own runs when there are
+  at least five, else the made-up runner.
+- **The sheet**, three tabs. Stretches: Date, Pace, Speed (m/s), Contact time
+  (ms), Heart rate (bpm), Minutes into run, Temperature, then three formula
+  columns in every row: H, body weight in newtons over contact time in seconds
+  (`Results!$B$3*9.81/(D/1000)`); I, the Kram-Taylor power (0.262 × H); J,
+  "yes" within 2% of the chosen pace. One pace: date, contact time and heart
+  rate of the "yes" rows only. Results: labels in A and values in B, with
+  the learner's settings in B2 to B6 (body weight in pounds, from the profile
+  when it has one; the chosen pace as a speed; resting heart rate; the minute
+  that splits early from later), part 2 in B9 to B16 (count, three CORRELs,
+  the slope, the slope of a rise in proportion above rest, AVERAGEIFS of heart
+  rate early and later at the chosen pace) and part 3 in B19 to B25 (count,
+  CORREL, its 95% interval by FISHER and FISHERINV, 2/√n, STDEV, the slope).
+  Results has no graph; the other two plot dots with the fitted line. A box
+  above the sheet lists the formulas and what each Results cell holds. "Use
+  the pace most stretches share" puts the speed with the most stretches within
+  2% into B4 (ties: the smaller spread, then nearest the mean), as one change
+  Undo takes back.
+- **In words**, under the sheet: part 2's three reasons the tight line proves
+  nothing (speed, drift, heart rate isn't metabolic rate), each with the
+  learner's numbers, and the slope against a rise in proportion, with the
+  note that a match wouldn't make the theory right. Part 3 asks first ("Before
+  you look", a box saved with the build), then "Show what my result means"
+  gives the correlation, its interval and what an interval below zero, above
+  zero or across zero means.
+- **Saved** as `courseState.builds["module-04/l11"]`: `{ source, before,
+  shown, sheets: { mine, example } }`, each sheet `{ tabs: [{ name, cells:
+  JSON string }], active, graphs }`. Over 700,000 characters isn't saved, and
+  the page says so.
+- **Not yet:** lap or second-by-second stretches from one's own runs. Those are
+  only on the server (laps, 5-s series); a callable to read them would need a
+  deploy.
 
 ## Equation sheet
 
@@ -752,5 +810,6 @@ it rules out; the sheet itself is not hidden during a test.
 `metric-table.test.js` (made-up runs), `force-curve.test.js` and
 `sheet.test.js` (made-up curves and the published Lieberman table),
 `stride-build.test.js` (the lesson's made-up check cases and others),
+`force-hr.test.js` (made-up stretches and runs),
 against the made-up course in `courses/test-fixture/` (never real content). Papers in the tests are
 made-up bytes (`load.js` `paper()`), never a real paper.
