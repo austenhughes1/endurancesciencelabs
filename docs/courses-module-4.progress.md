@@ -40,9 +40,14 @@ the papers. The work copy is `courses-content/update-2026-12-26/work/`.
       place, every live question has a hint; answers recomputed by script and a sample by hand;
       contentVersion 2026-12-26.1; validator 0 errors, 0 warnings. Lessons assembled with their
       20 figures and the 20 stored papers copied into the work copy
-- [ ] (g) checks: validator, answers recomputed, renders at 390 and 1280 px in light and dark,
-      a fresh reader. 390 px light rendered clean (the harness needed a fix of its own first:
-      its mock Firebase failed the pages' new integrity hashes; the live hashes match the real
-      files). The fresh reader is running
+- [x] (g) checks, 2026-12-27: validator 0 errors and 0 warnings (module and equation sheet);
+      every live numeric answer recomputed by script; the rewrite checker on all eleven lessons;
+      44 renders (eleven lessons, 390 and 1280 px, light and dark) with no maths errors, no raw
+      markdown, nothing too wide, no equation scrolling sideways, every figure loaded; every
+      lesson looked at whole at 390 px. A fresh reader went through all eleven lessons and the
+      new questions; the points that held up were applied. Two harness fixes along the way: its
+      mock Firebase failed the pages' integrity hashes (the live hashes match the real files),
+      and full-page shots taller than 8,192 px wrap back to the top, so tall lessons are now
+      shot in pieces
 - [ ] (h) drafts to the owner: `update-2026-12-26/DRAFTS.md`
 - [ ] (i) into the import folder and imported again, on the owner's OK
