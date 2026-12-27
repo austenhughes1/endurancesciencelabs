@@ -53,4 +53,7 @@ the papers. The work copy is `courses-content/update-2026-12-26/work/`.
       and LESSON-PASSES rows added (drafted, not imported). Two open decisions for the owner:
       lesson 11's build parts 2 and 3 need an in-page tool, and five open-access papers have no
       stored PDF
-- [ ] (i) into the import folder and imported again, on the owner's OK
+- [x] (i) into the import folder and imported again, 2026-12-27, on the owner's OK: module-04 only,
+      after a diff; 168 writes, 0 deletes; a second plan 0 ops
+- [ ] (j) lesson 11's build tool (owner, 2026-12-27: "build the lesson 11 tool"), for build parts
+      2 and 3
