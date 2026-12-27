@@ -25,14 +25,16 @@ the papers. The work copy is `courses-content/update-2026-12-26/work/`.
       at; scripts and PNGs in `courses-content/module-04-figures/`, hand-over notes in
       `work/figures/lNN.md`, keys in `work/figures/keys*.json`
 - [x] (e1) lesson 11 drafted and read (`work/rewritten/`)
-- [ ] (e2) lessons 1 to 10 being drafted, one agent each, into `work/rewritten/`; a lesson is
+- [x] (e2) lessons 1 to 10 drafted, one agent each, into `work/rewritten/`; a lesson is
       done when its file is there, the checker passes and it has been read in full. The usage
       limit cut the first round off (2026-12-26). Picked up 2026-12-27: lessons 1, 2, 3 and 5
       were complete (checker clean, figure tags exact) and kept; lessons 4, 6, 7, 8, 9 and 10
-      relaunched
+      relaunched. All ten in and read in full 2026-12-27, with small fixes after reading
+      (wording, two claims narrowed to what the papers say, lessons made to agree with each
+      other)
 - [x] (f1) the equation sheet: 30 cards over lessons 1 to 11, the validator's equation check
       0 errors and 0 warnings; still to be read against the lessons
-- [ ] (e) lessons drafted to the standard and the voice, with figures
+- [x] (e) lessons drafted to the standard and the voice, with figures
 - [ ] (f) questions (hints, own numbers, option order), the equation sheet, the module file
 - [ ] (g) checks: validator, answers recomputed, renders at 390 and 1280 px in light and dark,
       a fresh reader
