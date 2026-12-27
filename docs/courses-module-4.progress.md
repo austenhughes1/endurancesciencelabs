@@ -55,5 +55,8 @@ the papers. The work copy is `courses-content/update-2026-12-26/work/`.
       stored PDF
 - [x] (i) into the import folder and imported again, 2026-12-27, on the owner's OK: module-04 only,
       after a diff; 168 writes, 0 deletes; a second plan 0 ops
-- [ ] (j) lesson 11's build tool (owner, 2026-12-27: "build the lesson 11 tool"), for build parts
-      2 and 3
+- [x] (j) lesson 11's build tool (owner, 2026-12-27: "build the lesson 11 tool"), for build parts
+      2 and 3: built on branch feat/m4-l11-build (47c9149), npm test green, rendered at 390 and 1280;
+      the lesson's new text and data are in the work copy
+- [ ] (k) on the owner's OK: push the branch to main, then copy module-04 into the import folder and
+      import (contentVersion 2026-12-27.1)
