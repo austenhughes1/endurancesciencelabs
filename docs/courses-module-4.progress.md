@@ -49,5 +49,8 @@ the papers. The work copy is `courses-content/update-2026-12-26/work/`.
       mock Firebase failed the pages' integrity hashes (the live hashes match the real files),
       and full-page shots taller than 8,192 px wrap back to the top, so tall lessons are now
       shot in pieces
-- [ ] (h) drafts to the owner: `update-2026-12-26/DRAFTS.md`
+- [x] (h) drafts to the owner, 2026-12-27: `update-2026-12-26/DRAFTS.md`; EDITS-pending item 44
+      and LESSON-PASSES rows added (drafted, not imported). Two open decisions for the owner:
+      lesson 11's build parts 2 and 3 need an in-page tool, and five open-access papers have no
+      stored PDF
 - [ ] (i) into the import folder and imported again, on the owner's OK

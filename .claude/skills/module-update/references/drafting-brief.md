@@ -42,6 +42,10 @@ they say.
 - Every number, page, figure, table and equation reference, and every table's contents.
 - Every `<img>` tag, its alt text and the facts in its caption. A caption can be reworded only to match the
   voice, and it still says what the figure is ("From Farley et al. 1993, Table 1.", "Our simulation at 5 m/s.").
+  Leave a blank line between the `<img>` line and its italic caption: without it the caption's asterisks
+  show on the page.
+- A display equation (`$$...$$`) fits a 390 px phone: put two or three equations joined by "and" or commas
+  on lines of their own, or the reader has to scroll sideways.
 - The headings "The point of this lesson", "How to use this" and "What you should be able to do", and any
   heading or phrase a question quotes. Other headings can be reworded so they read better.
 - What the lesson claims, in what order, with which caveats. Don't add claims, examples or sources beyond
