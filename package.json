@@ -101,6 +101,7 @@
     "node courses/sheet.test.js",
     "node courses/stride-build.test.js",
     "node courses/force-hr.test.js",
+    "node courses/stiffness.test.js",
     "node admin/overlay/overlay-lib.test.js"
   ]
 }

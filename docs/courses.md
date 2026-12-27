@@ -259,7 +259,8 @@ from the module's build). Known: `stride-calculator` (arithmetic in
 give step time, flight time, duty factor, half-sine peak force in body weights
 (and newtons with mass) and mean force over contact; contact time at or above
 step time shows "No flight phase: the half-sine model does not apply." Also
-`metric-table`, `force-curve-check`, `stride-build` and `force-hr-build` (below). Any other id shows "not available yet".
+`metric-table`, `force-curve-check`, `stride-build`, `force-hr-build` and `stiffness-build`
+(below). Any other id shows "not available yet".
 
 A lesson can give its widget data to start from: `"widgetData":
 "data/l10-example.json"` in its module.json entry names a JSON file in the
@@ -488,7 +489,7 @@ The spreadsheet in lesson 10's tool. `courses/lib/sheet.js` is the engine
 (pure, no DOM; suite `courses/sheet.test.js`), `courses/sheet.js` the grid and
 graph (`CourseSheetView.mount(host, { id, tabs, active, graphs, start, label,
 onChange, onCompute, widths, noGraph })`). Any widget can mount one; the force
-curve check, the stride build and Module 4's force and heart rate build do.
+curve check, the stride build and both stretch sheets do.
 `widths` (`{ tabName: { column: px } }`) gives a column a least width where
 its labels sit below row 1; `noGraph` names tabs with no graph under them. `sh.putCells(tab, [{ r, c, raw }])` puts cells in as one
 change Undo takes back, leaving the rest.
@@ -613,11 +614,30 @@ row 2, type:" as before.
   checked, shown }`. A sheet over 700,000 characters isn't saved, and the page
   says so.
 
+### Stretch sheets
+
+`courses/stretch-sheet.js` is the frame both builds below share
+(`CourseStretchSheet.mount(host, ctx, spec)`): whose stretches (two buttons),
+what was left out and why, the box of formulas, "Use the … most stretches
+share", "Start again" or "Put the made-up runner's sheet back", the sheet, the
+results in words, and a "Before you look" box with a button that shows the
+last result only when asked. A lesson's spec gives its sheet (from a pure lib),
+its words, the action's cell and which runs it can use. Each of one's own runs
+is one row of whole-run averages, since clients can't read laps or series; a
+run counts when it isn't excluded or a Lever run, lasts at least 10 minutes,
+and, outdoors, climbs no more than 10 m per km. The newest 300, oldest first.
+The page starts on the saved choice, else one's own runs when there are at
+least five, else the made-up runner. Saved as `{ source, before, shown,
+sheets: { mine, example } }`, each sheet `{ tabs: [{ name, cells: JSON string
+}], active, graphs }`; over 700,000 characters isn't saved, and the page says
+so. Lap or second-by-second stretches from one's own runs would need a
+callable (laps and 5-s series are only on the server) and a deploy.
+
 ### Force and heart rate
 
-Module 4's build lesson (lesson 11), build parts 2 and 3: `courses/force-hr.js`,
-the sheet's layout and readers in `courses/lib/force-hr.js` (pure, suite
-`courses/force-hr.test.js`). Widget id `force-hr-build`. Part 2 plots heart
+Module 4's build lesson (lesson 11), build parts 2 and 3: `courses/force-hr.js`
+(a stretch sheet spec), the sheet's layout and readers in
+`courses/lib/force-hr.js` (pure, suite `courses/force-hr.test.js`). Widget id `force-hr-build`. Part 2 plots heart
 rate against body weight over contact time ($X = W_b/t_c$) across every pace,
 and part 3 heart rate against contact time at one pace. Built 27 Dec 2026 on
 the owner's word ("build the lesson 11 tool").
@@ -660,13 +680,48 @@ the owner's word ("build the lesson 11 tool").
   you look", a box saved with the build), then "Show what my result means"
   gives the correlation, its interval and what an interval below zero, above
   zero or across zero means.
-- **Saved** as `courseState.builds["module-04/l11"]`: `{ source, before,
-  shown, sheets: { mine, example } }`, each sheet `{ tabs: [{ name, cells:
-  JSON string }], active, graphs }`. Over 700,000 characters isn't saved, and
-  the page says so.
-- **Not yet:** lap or second-by-second stretches from one's own runs. Those are
-  only on the server (laps, 5-s series); a callable to read them would need a
-  deploy.
+- **Saved** as `courseState.builds["module-04/l11"]` (see Stretch sheets).
+
+### Stiffness from your watch
+
+Module 3's build lesson (lesson 11), part C: `courses/stiffness.js` (a stretch
+sheet spec), the sheet in `courses/lib/stiffness.js` (pure, suite
+`courses/stiffness.test.js`). Widget id `stiffness-build`. Built 27 Dec 2026 on
+the owner's word ("use the tool for Module 3 lesson 11 too"). Parts A and B
+(the spring-mass simulation) have no tool yet.
+
+- **Whose stretches.** One's own runs need a cadence and a contact time; the
+  page says a workout's whole-run average mixes repetitions with recoveries,
+  so the learner types repetitions in from laps and marks rows easy or workout
+  in column B. The made-up runner (`module-03/data/l11-example.json`: `runner`
+  with `label`, `weightLb`, `legM`, `rows` of date, kind, speed, cadence,
+  contact ms, vertical oscillation cm) has six easy runs, six repetitions of
+  one workout and five other steady stretches, 70 kg and a 0.93 m leg like
+  lesson 6's runner.
+- **The sheet**, three tabs. Stretches: Date, Kind, Pace, Speed, Cadence,
+  Contact time, Vertical oscillation, then in every row Morin et al.'s method
+  (lesson 6): H flight time (60,000/cadence − contact), I peak force in body
+  weights (π/2 × (flight/contact + 1)), J how far the body sinks, K how much
+  the leg shortens (with the leg length, Results B4), L vertical and M leg
+  stiffness (kN/m), N and O leg stiffness with contact time shorter and longer
+  by Results B5 (7%) with the step time kept, so flight takes up the
+  difference (lesson 6's runner: +18.8% and −15.1%, the lesson's 19% and 15%),
+  P "yes" within 2% of the chosen cadence (Results B6) with an oscillation, Q
+  the easy rows' leg stiffness. One cadence: date, flight time and
+  oscillation of the "yes" rows. Results: settings in B2 to B6; step 4 in B9
+  to B20 (counts, AVERAGEIFS of speed, cadence and both stiffnesses for easy
+  and workout, CORREL of each stiffness with speed); step 5 in B23 to B25
+  (count, CORREL and 10 × SLOPE of oscillation on flight); steps 6 and 7 in
+  B28 to B31 (easy leg stiffness at the short and long contact, STDEV of Q,
+  workout less easy). The Stretches graph plots both stiffnesses against
+  speed; One cadence, oscillation against flight.
+- **In words:** step 4 (easy against workout, with the change in cadence),
+  step 5, step 6's range ("quote it as …", and a note below 3.33 m/s, the
+  slowest the method was tested at), and, after "Before you look", step 7:
+  the difference against the easy runs' spread, "within" (you haven't found
+  one) or "beyond" (check cadence and the watch first), with at least three
+  easy stretches and one workout stretch.
+- **Saved** as `courseState.builds["module-03/l11"]` (see Stretch sheets).
 
 ## Equation sheet
 
@@ -810,6 +865,6 @@ it rules out; the sheet itself is not hidden during a test.
 `metric-table.test.js` (made-up runs), `force-curve.test.js` and
 `sheet.test.js` (made-up curves and the published Lieberman table),
 `stride-build.test.js` (the lesson's made-up check cases and others),
-`force-hr.test.js` (made-up stretches and runs),
+`force-hr.test.js` and `stiffness.test.js` (made-up stretches and runs),
 against the made-up course in `courses/test-fixture/` (never real content). Papers in the tests are
 made-up bytes (`load.js` `paper()`), never a real paper.

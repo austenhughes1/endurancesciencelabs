@@ -75,6 +75,12 @@ function pos(v) { var n = Number(v); return v !== null && v !== '' && isFinite(n
 function round(v, dp) { var p = Math.pow(10, dp); return Math.round(v * p) / p; }
 function col(c) { return String.fromCharCode(65 + c); }
 
+// "2026-10-06" from a time in ms, in the browser's time zone.
+function dayText(ts) {
+  var d = new Date(ts);
+  return d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+}
+
 // "8:30" from a speed in m/s.
 function paceText(speed) {
   var s = Math.round(1609.344 / speed);
@@ -122,9 +128,7 @@ function fromRuns(runs) {
   keep.sort(function (a, b) { return a.ts - b.ts; });
   if (keep.length > MAX_ROWS) keep = keep.slice(keep.length - MAX_ROWS);
   var rows = keep.map(function (r) {
-    var v = round(1609.344 / r.paceSec, 2), d = new Date(r.ts);
-    var iso = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
-    return [iso, paceText(1609.344 / r.paceSec), v, Math.round(r.gct), Math.round(r.avgHr), null, null];
+    return [dayText(r.ts), paceText(1609.344 / r.paceSec), round(1609.344 / r.paceSec, 2), Math.round(r.gct), Math.round(r.avgHr), null, null];
   });
   return { rows: rows, runs: keep, left: left };
 }
@@ -132,16 +136,18 @@ function fromRuns(runs) {
 // The speed with the most stretches within 2% of it: of the stretches'
 // own speeds, the one that gathers most; of those, the one whose stretches
 // sit closest together, then the one nearest their middle. Null with no speeds.
-function commonSpeed(rows) {
-  var sp = rows.map(function (r) { return r[2]; }).filter(function (v) { return v > 0; }), best = null;
+function commonSpeed(rows) { return commonValue(rows.map(function (r) { return r[2]; }), BAND, 2); }
+// The same rule for any list of values (a cadence, say): null with none above 0.
+function commonValue(values, band, dp) {
+  var sp = values.filter(function (v) { return v > 0; }), best = null;
   sp.forEach(function (c) {
-    var near = sp.filter(function (v) { return Math.abs(v / c - 1) <= BAND; });
+    var near = sp.filter(function (v) { return Math.abs(v / c - 1) <= band; });
     var mean = near.reduce(function (s, v) { return s + v; }, 0) / near.length;
     var spread = near.reduce(function (s, v) { return s + (v - mean) * (v - mean); }, 0);
     var off = Math.abs(c - mean);
     if (!best || near.length > best.n || (near.length === best.n && (spread < best.spread - 1e-12 || (Math.abs(spread - best.spread) <= 1e-12 && off < best.off)))) best = { n: near.length, spread: spread, off: off, at: c };
   });
-  return best ? round(best.at, 2) : null;
+  return best ? round(best.at, dp) : null;
 }
 
 // The sheet: { tabs: [{ name, cells }], graphs }, cells as typed text.
@@ -205,7 +211,7 @@ function interval(r, n) {
 
 var api = { TABS: TABS, HEAD: HEAD, COL: COL, ONE_HEAD: ONE_HEAD, MAX_ROWS: MAX_ROWS, BAND: BAND, KT_C: KT_C, LB_KG: LB_KG,
   results: results, AT: AT, col: col, paceText: paceText, example: example, fromRuns: fromRuns,
-  commonSpeed: commonSpeed, build: build, read: read, verdict: verdict, correl: correl, interval: interval };
+  commonSpeed: commonSpeed, commonValue: commonValue, dayText: dayText, num: num, pos: pos, round: round, build: build, read: read, verdict: verdict, correl: correl, interval: interval };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseForceHr = api;
 })(this);
