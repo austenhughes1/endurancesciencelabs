@@ -23,4 +23,5 @@ Steps:
 - [x] (e) open-access PDFs: 9 of 15 in the work copy (Module 1: 4, Module 4: 5), each checked against its
       citation. The other 6 (Module 1: 3, Module 2: 1, Module 3: 2) refuse scripted downloads (publisher
       blocks, or PMC copies outside its open-access set): the owner saves them from a browser
-- [ ] (f) to the owner: drafts, media question; on OK push + import. Drafts handed over 2026-12-27 (courses-content/update-self-contained/DRAFTS.md), edit 47 in EDITS-pending; waiting on the OK
+- [x] (f) to the owner: drafts, media question; on OK push + import. Drafts handed over 2026-12-27 (courses-content/update-self-contained/DRAFTS.md), edit 47 in EDITS-pending. Owner, 2026-12-27: "just finish and push the branch": npm test 98 of 98, main fast-forwarded to f9f0c91 and pushed (live files checked against the repo), then course.json, module-01, module-03, module-04 imported (41 writes, 0 deletes, 9 papers; a second plan 0 ops; previous copies in courses-content/update-self-contained/before-import/). Rendered after import: M3 l11's runner shows checkpoint 1's numbers, both lessons' writing boxes appear, no "not available yet"
+- [ ] (g) still the owner's: the module page's outside media links and DOI / Free copy links; the 6 papers that refuse scripted downloads (save from a browser)
