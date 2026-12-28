@@ -338,6 +338,7 @@ runs 56; courses/sheet 210 (CORREL, STDEV, AVERAGEIFS, COUNTIFS, FISHER, FISHERI
 2026-12-27, a course that needs nothing outside the page: courses/spring-mass (after stiffness) runs 90;
 courses/sheet 215 (SIN to DEGREES); lesson blocks (a tool or a box to write in, placed in a lesson):
 course-validate runs 171, course-import 89.
+2026-12-28, the stiffness sheet's Results cells say what they wait for: courses/stiffness runs 101.
 
 ## Conventions
 

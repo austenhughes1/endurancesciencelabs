@@ -139,6 +139,46 @@ var mv = K.read(computed(mineSheet).values);
 eq('own runs, nothing marked: no easy or workout', [mv.nEasy, mv.nWork, mv.kvEasy], [0, 0, null]);
 eq('own runs: the cadence most share', mv.cadence, 167);
 
+// Nothing marked yet, no leg length: the Results tab shows no errors, and each
+// cell that's waiting says what it waits for.
+function resultsCells(sheet) { var t = computed(sheet).values[2] || []; return t.map(function (row) { return row ? row[1] : null; }); }
+function errorsIn(cells) { return cells.filter(function (v) { return v && typeof v === 'object' && v.error; }).length; }
+var many = K.fromRuns([1, 2, 3, 4, 5, 6].map(function (i) { return run(i, { paceSec: 480 + i * 10, gct: 240 + i, cadence: 166 + (i % 2) }); }));
+var bare = resultsCells(K.build({ rows: many.rows, weightLb: 150, legM: null, cadence: K.commonCadence(many.rows) }));
+eq('own runs, nothing marked, no leg: no errors in Results', errorsIn(bare), 0);
+eq('easy and workout cells ask for marks', [bare[10], bare[11], bare[14], bare[15]],
+  ['mark easy rows in Stretches B', 'mark workout rows in Stretches B', 'mark easy rows in Stretches B', 'mark workout rows in Stretches B']);
+eq('leg cells ask for the leg length', [bare[16], bare[17], bare[19], bare[27], bare[28], bare[29], bare[30]],
+  ['type your leg length in B4', 'type your leg length in B4', 'type your leg length in B4', 'type your leg length in B4', 'type your leg length in B4', 'type your leg length in B4', 'type your leg length in B4']);
+ok('vertical stiffness against speed still works unmarked', typeof bare[18] === 'number');
+eq('one cadence, every bounce the same: says so', bare[23], 'no spread to fit');
+var withLeg = resultsCells(K.build({ rows: many.rows, weightLb: 150, legM: 0.95, cadence: K.commonCadence(many.rows) }));
+eq('with a leg length, still nothing marked: no errors', errorsIn(withLeg), 0);
+eq('with a leg length: leg cells ask for marks', [withLeg[16], withLeg[27], withLeg[29], withLeg[30]],
+  ['mark easy rows in Stretches B', 'mark easy rows in Stretches B', 'mark easy rows in Stretches B', 'mark easy and workout rows']);
+ok('with a leg length: leg stiffness against speed works', typeof withLeg[19] === 'number');
+var varied = K.fromRuns([1, 2, 3, 4, 5, 6].map(function (i) { return run(i, { paceSec: 480 + i * 10, gct: 240 + i, cadence: 166 + (i % 2), vo: 8 + i / 10 }); }));
+var vr = K.read(computed(K.build({ rows: varied.rows, weightLb: 150, legM: 0.95, cadence: K.commonCadence(varied.rows) })).values);
+ok('one cadence with varied bounce: r and slope are numbers', typeof vr.rBounce === 'number' && typeof vr.bounce === 'number');
+var marked = many.rows.map(function (r, k) { return [r[0], k < 4 ? 'easy' : 'workout'].concat(r.slice(2)); });
+var mk = K.read(computed(K.build({ rows: marked, weightLb: 150, legM: 0.95, cadence: K.commonCadence(marked) })).values);
+eq('marked: counts', [mk.nEasy, mk.nWork], [4, 2]);
+ok('marked: averages, spread and difference are numbers', [mk.kvEasy, mk.kvWork, mk.klEasy, mk.klWork, mk.klShort, mk.klLong, mk.sd, mk.diff].every(function (v) { return typeof v === 'number'; }));
+var few = resultsCells(K.build({ rows: marked.slice(0, 2), weightLb: 150, legM: 0.95, cadence: 166 }));
+eq('two stretches: the fits say they need three, no errors', [errorsIn(few), few[18], few[19]], [0, 'needs 3 or more stretches', 'needs 3 or more stretches']);
+
+// A sheet saved with the old formulas: unchanged ones are brought up to date,
+// one the learner edited is kept.
+var savedTabs = K.build({ rows: many.rows, weightLb: 150, legM: null, cadence: 167 }).tabs;
+Object.keys(K.OLD_RESULTS).forEach(function (r) { savedTabs[2].cells[r - 1][1] = K.OLD_RESULTS[r]; });
+savedTabs[2].cells[29][1] = '=STDEV(Stretches!Q2:Q5)';
+eq('old saved sheet: shows the errors this fixes', errorsIn(computed({ tabs: savedTabs }).values[2].map(function (row) { return row ? row[1] : null; })) > 0, true);
+eq('upgrade: every unchanged old formula replaced, the edited one kept', K.upgrade(savedTabs), Object.keys(K.OLD_RESULTS).length - 1);
+eq('upgrade: the learner’s own formula stays', savedTabs[2].cells[29][1], '=STDEV(Stretches!Q2:Q5)');
+eq('upgrade: then no errors but the learner’s own', errorsIn(computed({ tabs: savedTabs }).values[2].map(function (row) { return row ? row[1] : null; })), 1);
+eq('upgrade: a second time changes nothing', K.upgrade(savedTabs), 0);
+eq('upgrade: nothing to upgrade', [K.upgrade(null), K.upgrade([])], [0, 0]);
+
 // ── the cadence it picks ──
 eq('the cadence most stretches share', K.commonCadence([[0, 0, 0, 166], [0, 0, 0, 167], [0, 0, 0, 165], [0, 0, 0, 178], [0, 0, 0, 180]]), 166);
 eq('no cadences, none', K.commonCadence([]), null);

@@ -82,6 +82,8 @@ function mount(host, ctx, spec) {
   var whose = ctx.testAccount ? 'the test account’s runs' : 'your runs';
   var st = { source: saved.source === 'mine' || saved.source === 'example' ? saved.source : null, before: typeof saved.before === 'string' ? saved.before : '', shown: !!saved.shown };
   var sheets = { mine: unpack(saved.sheets && saved.sheets.mine, TABS), example: unpack(saved.sheets && saved.sheets.example, TABS) };
+  // A sheet saved before a formula fix gets the fixed formulas it still holds unchanged.
+  if (L.upgrade) ['mine', 'example'].forEach(function (k) { if (sheets[k]) L.upgrade(sheets[k].tabs); });
   var mine = null, loadError = null, sh = null, live = false, tooBig = false;
 
   host.innerHTML =

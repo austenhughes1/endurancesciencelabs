@@ -46,7 +46,15 @@ var ONE_HEAD = ['Date', 'Flight time (ms)', 'Vertical oscillation (cm)'];
 function results(o) {
   o = o || {};
   var S = 'Stretches!';
-  function avg(c, kind) { return '=AVERAGEIFS(' + S + c + ':' + c + ',' + S + 'B:B,"' + kind + '",' + S + 'I:I,">0")'; }
+  // A cell that's waiting on something says what, not #DIV/0!: rows marked
+  // easy or workout in Stretches B (B9, B10), the leg length (B4) for leg
+  // stiffness, enough stretches for a fit or a spread.
+  var MARK = { easy: '"mark easy rows in Stretches B"', workout: '"mark workout rows in Stretches B"' }, LEG = '"type your leg length in B4"';
+  function avg(c, kind, leg) {
+    var a = 'AVERAGEIFS(' + S + c + ':' + c + ',' + S + 'B:B,"' + kind + '",' + S + 'I:I,">0")';
+    var marked = 'IF(' + (kind === 'easy' ? 'B9' : 'B10') + '>0,' + a + ',' + MARK[kind] + ')';
+    return '=' + (leg ? 'IF(B4>0,' + marked + ',' + LEG + ')' : marked);
+  }
   return [
     [null, 1, 'What', 'Value'],
     ['weight', 2, 'Body weight (lb)', num(o.weightLb)],
@@ -63,23 +71,52 @@ function results(o) {
     ['cWork', 14, 'Cadence, workout (spm)', avg('E', 'workout')],
     ['kvEasy', 15, 'Vertical, easy (kN/m)', avg('L', 'easy')],
     ['kvWork', 16, 'Vertical, workout (kN/m)', avg('L', 'workout')],
-    ['klEasy', 17, 'Leg, easy (kN/m)', avg('M', 'easy')],
-    ['klWork', 18, 'Leg, workout (kN/m)', avg('M', 'workout')],
-    ['rVert', 19, 'r, vertical, speed', '=CORREL(' + S + 'L:L,' + S + 'D:D)'],
-    ['rLeg', 20, 'r, leg, speed', '=CORREL(' + S + 'M:M,' + S + 'D:D)'],
+    ['klEasy', 17, 'Leg, easy (kN/m)', avg('M', 'easy', true)],
+    ['klWork', 18, 'Leg, workout (kN/m)', avg('M', 'workout', true)],
+    ['rVert', 19, 'r, vertical, speed', '=IF(COUNT(' + S + 'L:L)>=3,CORREL(' + S + 'L:L,' + S + 'D:D),"needs 3 or more stretches")'],
+    ['rLeg', 20, 'r, leg, speed', '=IF(B4>0,IF(COUNT(' + S + 'M:M)>=3,CORREL(' + S + 'M:M,' + S + 'D:D),"needs 3 or more stretches"),' + LEG + ')'],
     [null, 22, 'Step 5: one cadence', ''],
     ['oneN', 23, 'Stretches at it', "=COUNT('One cadence'!B:B)"],
-    ['rBounce', 24, 'r, flight, bounce', "=CORREL('One cadence'!B:B,'One cadence'!C:C)"],
-    ['bounce', 25, 'Bounce per 10 ms (cm)', "=10*SLOPE('One cadence'!C:C,'One cadence'!B:B)"],
+    ['rBounce', 24, 'r, flight, bounce', '=IF(B23>=3,IF(AND(STDEV(\'One cadence\'!B:B)>0,STDEV(\'One cadence\'!C:C)>0),CORREL(\'One cadence\'!B:B,\'One cadence\'!C:C),"no spread to fit"),"needs 3 or more at B6")'],
+    ['bounce', 25, 'Bounce per 10 ms (cm)', '=IF(B23>=3,IF(STDEV(\'One cadence\'!B:B)>0,10*SLOPE(\'One cadence\'!C:C,\'One cadence\'!B:B),"no spread to fit"),"needs 3 or more at B6")'],
     [null, 27, 'Steps 6 and 7', ''],
-    ['klShort', 28, 'Leg, easy, contact short', avg('N', 'easy')],
-    ['klLong', 29, 'Leg, easy, contact long', avg('O', 'easy')],
-    ['sd', 30, 'Spread of easy (SD)', '=STDEV(' + S + 'Q:Q)'],
-    ['diff', 31, 'Workout minus easy', '=IF(AND(B9>0,B10>0),B18-B17,"")']
+    ['klShort', 28, 'Leg, easy, contact short', avg('N', 'easy', true)],
+    ['klLong', 29, 'Leg, easy, contact long', avg('O', 'easy', true)],
+    ['sd', 30, 'Spread of easy (SD)', '=IF(B4>0,IF(COUNT(' + S + 'Q:Q)>=2,STDEV(' + S + 'Q:Q),' + MARK.easy + '),' + LEG + ')'],
+    ['diff', 31, 'Workout minus easy', '=IF(COUNT(B17,B18)=2,B18-B17,IF(B4>0,"mark easy and workout rows",' + LEG + '))']
   ];
 }
 var AT = {};
 results().forEach(function (x) { if (x[0]) AT[x[0]] = 'B' + x[1]; });
+
+// Results formulas as they were before the waiting cells said what they wait
+// for (2026-12-28), by row. A saved sheet still holding one of these exactly
+// gets today's; a formula the learner changed is left alone.
+var OLD_RESULTS = (function () {
+  var S = 'Stretches!', o = {};
+  function avg(c, kind) { return '=AVERAGEIFS(' + S + c + ':' + c + ',' + S + 'B:B,"' + kind + '",' + S + 'I:I,">0")'; }
+  [[11, 'D', 'easy'], [12, 'D', 'workout'], [13, 'E', 'easy'], [14, 'E', 'workout'], [15, 'L', 'easy'], [16, 'L', 'workout'],
+    [17, 'M', 'easy'], [18, 'M', 'workout'], [28, 'N', 'easy'], [29, 'O', 'easy']].forEach(function (x) { o[x[0]] = avg(x[1], x[2]); });
+  o[19] = '=CORREL(' + S + 'L:L,' + S + 'D:D)';
+  o[20] = '=CORREL(' + S + 'M:M,' + S + 'D:D)';
+  o[24] = "=CORREL('One cadence'!B:B,'One cadence'!C:C)";
+  o[25] = "=10*SLOPE('One cadence'!C:C,'One cadence'!B:B)";
+  o[30] = '=STDEV(' + S + 'Q:Q)';
+  o[31] = '=IF(AND(B9>0,B10>0),B18-B17,"")';
+  return o;
+})();
+
+// A saved sheet's tabs ([{ name, cells }]) brought up to date in place.
+// Returns how many cells changed.
+function upgrade(tabs) {
+  var t = tabs && tabs[2], cells = t && t.cells, n = 0;
+  if (!Array.isArray(cells)) return 0;
+  results().forEach(function (x) {
+    var old = OLD_RESULTS[x[1]], row = cells[x[1] - 1];
+    if (old && Array.isArray(row) && row[1] === old) { row[1] = x[3]; n++; }
+  });
+  return n;
+}
 
 // The lesson's made-up runner, from its widgetData: { runner: { label,
 // weightLb, legM, rows } }, rows tab-separated, one stretch a line: date, kind,
@@ -197,7 +234,7 @@ function morin(m, v, cadence, tc, L) {
 }
 
 var api = { TABS: TABS, HEAD: HEAD, COL: COL, ONE_HEAD: ONE_HEAD, MAX_ROWS: MAX_ROWS, BAND: BAND, ERR: ERR, LB_KG: LB_KG,
-  results: results, AT: AT, example: example, fromRuns: fromRuns, commonCadence: commonCadence, build: build, read: read,
+  results: results, AT: AT, upgrade: upgrade, OLD_RESULTS: OLD_RESULTS, example: example, fromRuns: fromRuns, commonCadence: commonCadence, build: build, read: read,
   verdict: verdict, morin: morin };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.CourseStiffness = api;
