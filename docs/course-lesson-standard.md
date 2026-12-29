@@ -5,7 +5,8 @@ is new, rewritten or arriving with a new module. The owner asked for it on
 15 Dec 2026 after Module 1 lesson 8 was rewritten this way ("Huge improvement
 on the rewrite"). That lesson is the model:
 `courses-content/running-mechanics/module-01/lessons/08-curves-not-peaks.md`.
-For the voice, the model is Module 2 after its wording pass (see Voice).
+For the voice, the model is Module 4 as rewritten on 29 Dec 2026, lesson 1 above
+all (see Voice).
 
 Each lesson has two readers. One is a runner, coach or clinician who is bright
 and motivated but has no background in statistics or engineering. The other is
@@ -16,9 +17,10 @@ simple explanation around it.
 
 ## What a lesson must do
 
-1. **Open with the point.** The first paragraph says what the reader will
-   understand or do differently, in plain words. Not the study, the method or
-   its history.
+1. **Open with the point, and give it context.** The first paragraph says what
+   the lesson is about and why it matters, in plain words, to someone who has read
+   nothing else in the course. Not the study, the method or its history, and no
+   result before the reader knows what was measured (see Voice).
 2. **Say why before how.** The problem comes first, then the method that solves
    it. A method is explained as a few plain steps,
    then its maths (point 9).
@@ -54,11 +56,23 @@ already does these things is left alone, and the headings need not match lesson 
 
 ## Voice
 
-The owner's rulings of 17 to 20 Dec 2026. The Modules 2 and 3 prose as first
-written read to the owner like something translated into English, and Module 2
-was rewritten for its wording alone. Module 2 lesson 1 as rewritten is
-the model ("SO MUCH better"), and the voice of Modules 0 and 1 is the one to
-match. Plain language never meant short sentences: choppy prose was the problem.
+The owner's rulings of 17 to 20 and 29 Dec 2026. They apply to everything a
+learner reads, from the first draft of a new module: lessons, question prompts,
+hints and solutions, equation sheet cards, captions and module summaries.
+
+The model is Module 4 as rewritten on 29 Dec 2026. The owner read its lesson 1 and
+asked for the rest of the module, and every module after it, to be written that
+way. Two earlier versions show what to avoid. Modules 2 and 3 as first written
+read like something translated into English: choppy, with invented plain words.
+Module 4 as first rewritten followed the rules made after that, with contractions
+and ordinary words, and still "screams AI": slogans, teasers, stretched metaphors
+and openings that skipped the context. Plain language never meant short sentences.
+
+Before a draft is finished, read each opening as someone who has read nothing else,
+then read the lesson aloud. If a coach wouldn't say a sentence to a runner standing
+in front of them, rewrite it. Then run
+`.claude/skills/module-update/scripts/voice_check.py` on it, which lists the places
+most likely to break these rules. A clean report doesn't mean the lesson sounds right.
 
 - **Write the way a good coach explains it out loud.** Sentences connect and vary
   in length, and the idea comes before the numbers. Use contractions (it's,
@@ -72,11 +86,23 @@ match. Plain language never meant short sentences: choppy prose was the problem.
   decode ("as if there were one of each", "comes and goes with"), no pronoun
   without a clear owner ("which one they mean"), no passive that hides who or
   what does it ("the body is caught": by what?).
-- **No written-by-AI patterns** (owner, 29 Dec 2026, on Module 4 lesson 1). Don't
-  open on a question the lesson then answers, or on a slogan ("X is a summary,
-  not a cause"). Don't tease a finding before the reader knows what it's about,
-  end a paragraph on a punch line, or use a bold line as a hook. Don't stretch a
-  metaphor (a receipt, a bill, a switch fee) over a plain fact. Say the fact.
+- **No written-by-AI patterns** (owner, 29 Dec 2026, on Module 4 lesson 1):
+  - a question the text then answers ("What does it cost? That depends.");
+  - a slogan or a neat contrast ("X is a summary, not a cause");
+  - a teaser: a finding hinted at before the reader knows what it's about;
+  - a punch line at the end of a paragraph, repeating what it just said;
+  - a bold sentence used as a hook. A bold label that names what follows is fine
+    ("Limits of the study.");
+  - a metaphor carried through the text in place of the plain word (a fuel bill, a
+    receipt, a fee, an overhead). One comparison to explain a hard idea is good,
+    and then the text goes back to the real words;
+  - stock phrases: "put plainly", "in plain words", "the catch is", "here's the
+    thing", "a closer look", "the whole story", "worth asking".
+- **No set-piece summaries.** A lesson has no "In one minute" box, and a technical
+  passage isn't followed by an "In plain words" paragraph that says it again. The
+  explanation itself is plain, and the maths comes after it. (The "In plain words"
+  line that ends a test question's worked solution stays, and it's a plain sentence,
+  not an analogy.)
 - **An opening makes sense to someone who has read nothing else.** Before a
   number, say what was measured and what makes it differ. "19% more, depending on
   what was subtracted" means nothing until the reader knows that a body uses
@@ -87,6 +113,12 @@ match. Plain language never meant short sentences: choppy prose was the problem.
   physiology", not "before any physiology starts". "Reported", not "written down".
 - **The opening matches the lesson.** If it lists what's coming, the list names the
   same things as the sections do.
+- **Say what people did.** "Taylor's group trained their animals for months, then
+  measured their oxygen use", not "oxygen use was measured in trained animals". Give
+  the reason for a method with the method.
+- **Economy words.** A runner is "more economical" or "uses less energy", never
+  "cheaper to run", "thrifty" or "costly". "Cost" is fine for a measured energy cost,
+  once the lesson has said what it is.
 - **No learning-objective filler** in the running text ("After this lesson you
   can..."). The closing "What you should be able to do" stays.
 - **Define a term only if the definition is easier than the term.** "Center of
@@ -196,7 +228,7 @@ the learner is guided through a build, not tested on it.
    drafts to read.
 4. Once the owner agrees, apply them and number them in
    `courses-content/EDITS-pending.md`.
-5. Check: the import's validator (0 errors), then each changed lesson in the local
+5. Check: `voice_check.py` on each lesson, the import's validator (0 errors), then each changed lesson in the local
    render harness at 390 px and 1280 px, light and dark: figures load, no maths
    errors, nothing runs off the page. Look at a screenshot. After a wording pass,
    a fresh reader who hasn't seen the drafting or the answer key reads the lessons

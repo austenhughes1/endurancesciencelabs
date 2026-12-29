@@ -9,18 +9,27 @@ The rules live in `docs/course-lesson-standard.md`, so the brief points there an
 
 You're rewriting lessons {lNN, lNN} of Module {N} ("{title}") of a private running-mechanics course on
 endurancesciencelabs.com. The readers are runners, coaches and clinicians. The owner is a running coach who
-reads every lesson, and their verdict on the voice these lessons were first written in was blunt: it
-"doesn't read like something a human would write", like a model wrote it in another language and it was
-translated. Your job is to give these lessons the voice of the approved Module 2, without losing anything
-they say.
+reads every lesson, and their verdict on earlier versions was blunt: "it's not how a human would write", "this
+format screams AI". Your job is to give these lessons the voice of the approved Module 4, without losing
+anything they say.
 
 ## Read first
 
 1. `docs/course-lesson-standard.md`, in full, and especially "Voice", "Exercises and tools" and "Test
    questions". Those are the owner's rules. Follow them.
-2. One or two pairs in `{W}/refs/m2-old/` and `{W}/refs/m2-new/` (03-forces-and-speed and
-   06-what-horizontal-force-costs are good ones). That difference is the target. It's a careful edit, not a
-   new lesson.
+2. Lesson 1 in `{W}/refs/m4-old/` and `{W}/refs/m4-new/`, then one more pair (05-task-budget or
+   07-linear-or-curved). That difference is the target. The old versions already had contractions and plain
+   words, and the owner still rejected them, so changing a few phrases isn't enough. Write each paragraph again
+   from what it has to say.
+
+## What went wrong before
+
+- Openings that asked a question and answered it, or opened on a slogan. Say what the lesson is about and why
+  it matters, to someone who has read nothing else.
+- Numbers and findings given before the reader knew what was measured or why it could differ.
+- One metaphor carried through a lesson in place of the plain word (a fuel bill, a receipt, a switch fee).
+- Bold hooks, teasers, punch lines, neat "X, not Y" contrasts, and stock phrases ("put plainly", "the catch is").
+- Summaries that repeat the paragraph above them in "plain words". Make the paragraph itself plain.
 
 ## Files (under {W}/)
 
@@ -34,7 +43,7 @@ they say.
   and write them in the new voice. Don't add facts beyond what the instructions say has been checked.
 - `rewritten/`: write each finished lesson here, under the same file name.
 - Before you finish, run `python3 -I {S}/check_rewrite.py stripped/NN-x.md rewritten/NN-x.md --qrefs qrefs`
-  from the work folder.
+  and `python3 -I {S}/voice_check.py rewritten/NN-x.md` from the work folder.
 
 ## What must not change
 
@@ -59,7 +68,7 @@ they say.
 For each lesson:
 
 - the file you wrote;
-- what `check_rewrite.py` says is missing or new, with the reason for each;
+- what `check_rewrite.py` says is missing or new, with the reason for each, and what `voice_check.py` still lists;
 - where the update material went;
 - anything in the old text you think is wrong or unclear and left alone;
 - any place you weren't sure about the voice;
