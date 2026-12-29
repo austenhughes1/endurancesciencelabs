@@ -1,8 +1,9 @@
 # Fresh reader brief (template)
 
 For one agent that hasn't seen the drafting, the instructions or the answer key. Give it the rewritten
-lessons (stripped, so it reads text) and the new questions without `correct`, `answer` or `solution`
-fields. Fill in {braces}.
+lessons (stripped, so it reads text) and the new questions without `correct`, `answer`, `tolerance` or
+`solution` fields, at any depth (a numeric question's `parts` hold answers too). Shuffle the options: the
+right one is always first in our files. Fill in {braces}.
 
 ---
 
@@ -24,6 +25,8 @@ working.
 - uses a term, a name or a number before it's explained. Test every opening on someone who hasn't read the
   other lessons;
 - lists something in the opening that the lesson doesn't cover;
+- repeats a caveat other lessons have already given, or ends paragraph after paragraph on what a study can't
+  show;
 - reads stiff, clipped or translated, or you had to read twice;
 - uses a phrase whose meaning you had to guess, a pronoun with no clear owner, or a passive that hides
   who did what;

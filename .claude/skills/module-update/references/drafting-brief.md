@@ -30,6 +30,8 @@ anything they say.
 - One metaphor carried through a lesson in place of the plain word (a fuel bill, a receipt, a switch fee).
 - Bold hooks, teasers, punch lines, neat "X, not Y" contrasts, and stock phrases ("put plainly", "the catch is").
 - Summaries that repeat the paragraph above them in "plain words". Make the paragraph itself plain.
+- The same caveat in lesson after lesson ("your watch can't tell you who's more economical"), and paragraphs that
+  keep ending on what a study can't show. Give a caveat once, in full, where its evidence is.
 
 ## Files (under {W}/)
 
