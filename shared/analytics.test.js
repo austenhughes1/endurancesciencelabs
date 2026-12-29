@@ -26,7 +26,7 @@ function eq(name, got, want) {
 // Load site.js on a fake page. p.auth(user) reports the sign-in state.
 function page(href, o) {
   o = o || {};
-  var loc = new URL(href), p = { sent: [], raw: [], timers: [], went: [], store: o.store || {} };
+  var loc = new URL(href), p = { sent: [], raw: [], timers: [], went: [], store: o.store || {}, on: {} };
   var authCb, snapCb;
   function storage(s) {
     return {
@@ -61,7 +61,7 @@ function page(href, o) {
       querySelector: function () { return null; }, querySelectorAll: function () { return []; },
       getElementById: function () { return null; }, createElement: function () { return el; }, addEventListener: function () {}
     },
-    addEventListener: function () {}, removeEventListener: function () {},
+    addEventListener: function (n, f) { p.on[n] = f; }, removeEventListener: function () {},
     setTimeout: function (fn, ms) { p.timers.push([fn, ms]); return p.timers.length; }, clearTimeout: function () {},
     fetch: function (url, opts) {
       if (o.fetchThrows) throw new Error('blocked');
@@ -162,12 +162,55 @@ function names(p) { return p.sent.map(function (s) { return s.name ? s.name + (s
   p.auth();
   eq('and not again when it does', p.sent.length, 2);
 
+  console.log('errors');
+  var PAGE = SITE + '/esformlab/?setup=1&email=runner%40example.com';
+  function err(name, stack) { return { name: name, message: 'runner@example.com broke Made Up-Runner.mov', stack: stack }; }
+  function errors(p) { return p.sent.filter(function (s) { return s.name === 'page-error'; }).map(function (s) { return s.data; }); }
+  var CHROME = 'TypeError: runner@example.com broke Made Up-Runner.mov\n    at scan (' + SITE + '/esformlab/v2/scan-v2.js?v=45ce73e4:283:14)\n    at ' + PAGE + ':1563:9';
+  p = page(PAGE).auth();
+  p.on.error({ error: err('TypeError', CHROME), filename: SITE + '/esformlab/v2/scan-v2.js?v=45ce73e4', lineno: 283 });
+  eq('an uncaught error: its type and our own line', errors(p), [{ error: 'TypeError', at: '/esformlab/v2/scan-v2.js:283' }]);
+  eq('sent from the page it happened on', p.sent[1].url, '/esformlab/');
+  ok('no message, email, file name or query leaves', !/runner|example|Made|broke|setup|45ce/i.test(JSON.stringify(p.raw)), JSON.stringify(p.raw));
+  p.on.error({ error: err('TypeError', CHROME) });
+  eq('the same error again is not counted again', errors(p).length, 1);
+  for (var n = 1; n <= 9; n++) p.on.error({ error: err('RangeError', 'x\n    at f (' + SITE + '/shared/site.js:' + n + ':1)') });
+  eq('at most five a page load', errors(p).length, 5);
+
+  function one(ev, type) { var q = page(PAGE).auth(); q.on[type || 'error'](ev); return errors(q); }
+  eq('a rejected promise nobody caught', one({ reason: err('ReferenceError', CHROME) }, 'unhandledrejection'), [{ error: 'ReferenceError', at: '/esformlab/v2/scan-v2.js:283' }]);
+  eq('Safari and Firefox stacks', one({ error: err('TypeError', 'scan@' + SITE + '/esformlab/frame-store.js?v=1:40:2\n@' + PAGE + ':9:1') }), [{ error: 'TypeError', at: '/esformlab/frame-store.js:40' }]);
+  eq('an inline script: the page\u2019s path, never its query', one({ error: err('TypeError', 'x\n    at ' + PAGE + ':1563:9') }), [{ error: 'TypeError', at: '/esformlab/:1563' }]);
+  eq('thrown in a library: the line of ours that called it', one({ error: err('Error', 'x\n    at q (https://cdn.jsdelivr.net/npm/tf.js:1:99)\n    at ' + SITE + '/esformlab/v2/pose-v2.js:830:3') }),
+    [{ error: 'Error', at: '/esformlab/v2/pose-v2.js:830' }]);
+  eq('no stack: the file and line the browser gives', one({ error: err('SyntaxError', ''), filename: SITE + '/shared/site.js?v=1', lineno: 7 }), [{ error: 'SyntaxError', at: '/shared/site.js:7' }]);
+  eq('a made-up error name is not passed on', one({ error: err('runner@example.com', CHROME) })[0].error, 'Error');
+  eq('one a page caught and hands over', (function () { var q = page(PAGE).auth(); q.es.trackError(err('TypeError', CHROME)); return errors(q); })(), [{ error: 'TypeError', at: '/esformlab/v2/scan-v2.js:283' }]);
+  [['another site\u2019s script', { error: err('TypeError', 'x\n    at f (https://evil.example/a.js:1:2)'), filename: 'https://evil.example/a.js', lineno: 1 }],
+    ['an extension, even with our code below it', { error: err('TypeError', 'x\n    at f (chrome-extension://abc/a.js:1:2)\n    at ' + SITE + '/shared/site.js:9:1') }],
+    ['"Script error." (nothing to go on)', { error: null, filename: '', lineno: 0 }],
+    ['a browser notice with no line (ResizeObserver)', { error: null, filename: PAGE, lineno: 0 }],
+    ['a link in the message, no frame', { error: err('Error', 'could not load ' + SITE + '/runner/secret:1:2') }]].forEach(function (c) {
+    eq('not counted: ' + c[0], one(c[1]), []);
+  });
+  [undefined, null, 'text', { eflCancelled: true }].forEach(function (r) { eq('not counted: a rejection with ' + JSON.stringify(r), one({ reason: r }, 'unhandledrejection'), []); });
+  p = page(PAGE, { navigator: { doNotTrack: '1' } }).auth(); p.on.error({ error: err('TypeError', CHROME) });
+  eq('Do Not Track covers errors too', p.sent, []);
+  p = page(PAGE).auth({ uid: ADMIN }); p.on.error({ error: err('TypeError', CHROME) });
+  eq('and so does the admin\u2019s browser', p.sent, []);
+  p = page(PAGE); p.on.error({ error: err('TypeError', CHROME) });
+  eq('an error before the sign-in state is known waits', p.sent, []);
+  p.auth();
+  eq('and is sent after the page view', names(p), ['view', 'page-error:TypeError,/esformlab/v2/scan-v2.js:283']);
+
   console.log('pages');
   var read = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); };
   var efl = read('esformlab/index.html');
   ['video-added', 'scan-finished', 'report-opened'].forEach(function (n) { eq('esFormLab sends ' + n + ' from one place', efl.split("esLabs.track('" + n + "'").length, 2); });
   ok('coaching counts its own checkout', read('coaching/index.html').indexOf("esLabs.track('checkout-opened'") !== -1);
-  ok('the privacy page names Umami', read('privacy/index.html').indexOf('Umami') !== -1);
+  var priv = read('privacy/index.html');
+  ok('the privacy page names Umami', priv.indexOf('Umami') !== -1);
+  ok('the privacy page says what is sent when something breaks', /kind of error and the place in our own code/.test(priv) && /which clip it was \(side, front or back\), the step that failed, and whether you were on a phone or a computer/.test(priv));
 
   console.log('\n' + checks + ' checks, ' + failures + ' failed');
   process.exit(failures ? 1 : 0);

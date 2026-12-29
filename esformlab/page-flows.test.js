@@ -275,7 +275,7 @@ function swapChecks() {
   ['analyzeCard', 'eflReanalyzeOnce', 'analyzePoseAtT'].forEach(function (f) {
     ok('swap: ' + f + ' relabels poses from a swapped clip', /eflClipPose\(vKey,/.test(body(f)));
   });
-  ['startAllVideos', 'rescan', 'resetApp', 'eflScanCancelled'].forEach(function (f) {
+  ['startAllVideos', 'rescan', 'resetApp', 'eflBackToUpload'].forEach(function (f) {
     ok('swap: ' + f + ' clears it', body(f).indexOf('eflResetClipSwap()') !== -1);
   });
   ok('swap: the inspector shows the clip\'s state', body('openExpand').indexOf('eflSyncSwapBtn(key)') !== -1);
@@ -604,17 +604,19 @@ async function loadChecks() {
         }
       }
     });
-    ['loadAllVideos', 'eflFreshCaptureVideo', 'eflClipLoadProblem', 'eflClipLoadRetries', 'EFL_LOAD_RETRY_MS'].forEach(function (n) {
+    ['eflScanPos', 'eflScanAt', 'loadAllVideos', 'eflFreshCaptureVideo', 'eflClipLoadProblem', 'eflClipLoadRetries', 'EFL_LOAD_RETRY_MS'].forEach(function (n) {
       vm.runInContext(decl(n), c, { filename: 'index.html#' + n });
     });
     try { await c.loadAllVideos(firstVid); log.threw = null; } catch (e) { log.threw = e; }
     log.els = c.videoEls;
+    log.at = c.eflScanPos;
     return log;
   }
 
   var a = await load({ results: {} });
   eq('load: every clip loads first time: one try each', a.tries, { side: 1, front: 1, back: 1 });
   eq('load: no waits', a.waits, []);
+  eq('load: done loading, the scan is next', a.at, { stage: 'scan', clip: 'none' });
   eq('load: the try count kept', [a.els.side.load.tries, a.els.back.load.tries], [1, 1]);
   eq('load: what the probe read is kept', a.els.side.load, { readable: true, codec: 'hevc', fourcc: 'hvc1', tries: 1 });
 
@@ -652,6 +654,7 @@ async function loadChecks() {
   eq('load: no front clip: front stays null', nf.els.front, null);
 
   var x = await load({ results: { side: ['no-metadata', 'ok'] }, cancelAt: 1 });
+  eq('load: stopped on the side clip, and says so', x.at, { stage: 'load', clip: 'side' });
   ok('load: cancel during the wait stops the load', x.threw && x.threw.eflCancelled && x.tries.side === 1 && x.tries.back === 0, x);
 
   // the frame inspector's notice for a failed clip uses the same words, as one sentence
@@ -663,6 +666,113 @@ async function loadChecks() {
     'The side video is HEVC / H.265, which this browser can’t play. Re-export as H.264 .mp4 or open this page in another browser.');
   eq('warning: two unknown, plural', tc.eflClipLoadText('unknown', 'Side & Back videos', true, 1, '!'),
     'Side & Back videos couldn’t be loaded by this browser. If they have loaded before, close other apps and tabs and start a new analysis; otherwise re-export as H.264 .mp4!');
+}
+
+// A scan that fails: the page's real start, re-scan, cancel and failure code, with a made-up
+// loadAllVideos and autoScanAll. o.load / o.scan: what they do, given the context.
+function failingPage(o) {
+  var log = { sent: [], errors: [], toasts: [], shown: 0 }, fels = {}, defs = [{ key: 'l_foot' }, { key: 'mid' }, { key: 'mid_back_l' }];
+  function fel(id) {
+    if (!fels[id]) fels[id] = { id: id, textContent: '', innerHTML: '', className: '', hidden: id === 'scan-stopped', style: {}, _c: {},
+      focus: function () { log.focus = id; }, scrollIntoView: function () { log.inView = id; },
+      classList: { add: function (c) { fels[id]._c[c] = 1; }, remove: function (c) { delete fels[id]._c[c]; }, toggle: function () {} } };
+    return fels[id];
+  }
+  var noop = function () {}, stores = function () { return { ok: true, release: function () { log.released = (log.released || 0) + 1; } }; };
+  var c = vm.createContext({
+    console: { error: noop, warn: noop, log: noop }, Promise: Promise,
+    document: { getElementById: fel, querySelector: function () { return null; }, body: fel('body') },
+    esLabs: { track: function (n, d) { log.sent.push(d ? [n, d] : [n]); }, trackError: function (e) { log.errors.push(e); }, toast: function (m) { log.toasts.push(m); } },
+    FrameStore: { prime: noop }, IS_MOBILE_RUNNER: !!o.phone, confirm: function () { return true; }, PHASE_DEFS: defs, tourState: { active: false },
+    uploadedFiles: { side: { name: 'Made Up-Runner side.mov' }, front: o.front === undefined ? null : { name: 'Made Up-Runner front.mov' }, back: { name: 'Made Up-Runner back.mov' } },
+    videoEls: { side: null, front: null, back: null }, phases: {}, lastIssues: null, eflNoFront: false, scanInProgress: false,
+    tf: { engine: function () { return { endScope: function () { log.scopes = (log.scopes || 0) + 1; } }; } },
+    eflAnalysisChanged: noop, eflResetClipSwap: noop, eflEnsureModel: noop, clearScanWarnings: noop, closeExpand: noop, checkAllUploaded: noop,
+    eflActivePhaseDefs: function () { return defs; }, pushScanWarning: function (m) { log.warning = m; }, showScanWarningsSummary: function () { log.shown++; }, eflSyncWalkthroughLine: noop,
+    loadAllVideos: async function () { c.videoEls.side = stores(); c.videoEls.back = stores(); if (o.load) await o.load(c); c.eflScanAt('scan'); },
+    autoScanAll: async function () { if (o.scan) await o.scan(c, fel); c.scanInProgress = false; }
+  });
+  c.window = c;
+  ['eflScanPos', 'eflScanAt', 'eflClipFailures', 'eflClipFailed', 'eflCountScanFailure', 'eflCountClipFailures', 'eflScanStopped', 'scanCancelRequested', 'eflTfScopeOpen',
+    'EFL_SCAN_CANCELLED', 'eflResetCancel', 'eflScanCancelled', 'eflEndScan', 'eflBackToUpload', 'startAllVideos', 'rescan'].forEach(function (n) {
+    vm.runInContext(decl(n), c, { filename: 'index.html#' + n });
+  });
+  return { c: c, log: log, el: fel, start: async function () { c.startAllVideos(); await new Promise(function (r) { setImmediate(r); }); } };
+}
+async function scanFailureChecks() {
+  var boom = new TypeError('Made Up-Runner side.mov broke');
+  function counts(p) { return p.log.sent.filter(function (s) { return s[0] === 'scan-failed'; }).map(function (s) { return [s[1].clip, s[1].stage, s[1].device].join('/'); }); }
+  function screens(p) { return ['screen-upload', 'screen-scanning', 'screen-phases'].map(function (id) { return p.el(id).style.display; }); }
+
+  // while a clip loads
+  var a = failingPage({ load: function (c) { if (a.fixed) return; c.eflScanAt('load', 'back'); c.eflTfScopeOpen = true; throw boom; } });
+  await a.start();
+  eq('scan stopped: back on the upload screen', screens(a), ['flex', 'none', 'none']);
+  eq('scan stopped: the message shows and is scrolled to, with Try again in focus', [a.el('scan-stopped').hidden, a.log.inView, a.log.focus], [false, 'scan-stopped', 'btn-scan-retry']);
+  eq('scan stopped: the page is free again', [a.c.scanInProgress, a.c.eflTfScopeOpen, a.log.scopes], [false, false, 1]);
+  eq('scan stopped: the clips are still selected, their frames dropped', [!!a.c.uploadedFiles.side, !!a.c.uploadedFiles.back, a.c.videoEls.side, a.log.released], [true, true, null, 2]);
+  eq('scan stopped: counted once, with the clip and stage', counts(a), ['back/stopped-load/desktop']);
+  ok('scan stopped: not counted as finished', a.log.sent.length === 1);
+  ok('scan stopped: the error itself goes only to trackError', a.log.errors.length === 1 && a.log.errors[0] === boom);
+  ok('scan stopped: no file name or message in a count', !/Made Up|Runner|broke/.test(JSON.stringify(a.log.sent)), a.log.sent);
+  eq('scan stopped: not called a cancel', a.log.toasts, []);
+  a.fixed = true;
+  await a.start();
+  eq('scan stopped, tried again: the message goes', a.el('scan-stopped').hidden, true);
+  eq('scan stopped, tried again: it can finish', a.log.sent.slice(1), [['scan-finished']]);
+
+  // while scanning, on a phone
+  var s = failingPage({ phone: true, scan: function (c) { c.eflScanAt('scan', 'side'); throw boom; } });
+  await s.start();
+  eq('scan stopped while scanning: counted as a phone\u2019s', counts(s), ['side/stopped-scan/phone']);
+  eq('scan stopped while scanning: the message shows', [screens(s)[0], s.el('scan-stopped').hidden], ['flex', false]);
+
+  // once the review screen is up: it stays, and the card it stopped on is freed
+  var k = failingPage({ scan: function (c, el) {
+    el('screen-scanning').style.display = 'none'; el('screen-phases').style.display = 'block';
+    c.phases = { l_foot: {}, mid: {} };
+    el('badge-l_foot').textContent = 'strong'; el('badge-l_foot').className = 'pc-badge strong';
+    el('badge-mid').textContent = 'analyzing'; el('loading-mid').classList.add('show'); el('badge-mid_back_l').textContent = 'pending';
+    c.eflScanAt('cards', 'side'); throw boom;
+  } });
+  await k.start();
+  eq('stopped on the cards: the review screen stays', screens(k).slice(1), ['none', 'block']);
+  eq('stopped on the cards: the frames found stay', [Object.keys(k.c.phases), !!k.c.videoEls.side], [['l_foot', 'mid'], true]);
+  eq('stopped on the cards: only the card it stopped on goes back to pending',
+    ['l_foot', 'mid', 'mid_back_l'].map(function (n) { return k.el('badge-' + n).textContent; }), ['strong', 'pending', 'pending']);
+  eq('stopped on the cards: its spinner goes', k.el('loading-mid')._c, {});
+  ok('stopped on the cards: says how to finish them, in the warnings and a toast', /press Analyze this frame, or start a new analysis\.$/.test(k.log.warning) && k.log.shown === 1 && k.log.toasts.length === 1, k.log);
+  ok('stopped on the cards: the button it names exists', />&#8635; Analyze this frame</.test(SRC));
+  eq('stopped on the cards: the page is free, no upload message', [k.c.scanInProgress, k.el('scan-stopped').hidden], [false, true]);
+  eq('stopped on the cards: counted', counts(k), ['side/stopped-cards/desktop']);
+
+  // a cancel is not a failure
+  var x = failingPage({ scan: function (c) { throw c.EFL_SCAN_CANCELLED; } });
+  await x.start();
+  eq('cancelled: nothing counted, no message, the toast and focus as before', [x.log.sent, x.log.errors, x.el('scan-stopped').hidden, x.log.toasts, x.log.focus],
+    [[], [], true, ['Scan cancelled \u2014 your videos are still selected.'], 'btn-analyze-all']);
+  eq('cancelled: back on the upload screen', screens(x), ['flex', 'none', 'none']);
+
+  // a scan that finished without some clips: each is counted, after scan-finished
+  var f = failingPage({ front: true, load: function (c) { c.videoEls.front = { ok: false }; }, scan: function (c) { c.eflClipFailed('side', 'track', boom); c.eflClipFailed('back', 'model'); } });
+  await f.start();
+  eq('finished with failed clips: scan-finished first', f.log.sent[0], ['scan-finished']);
+  eq('finished with failed clips: one count each', counts(f), ['front/load/desktop', 'side/track/desktop', 'back/model/desktop']);
+  eq('finished with failed clips: only our own error is tracked', f.log.errors.length, 1);
+  await f.start();
+  eq('finished with failed clips: the next scan starts its own list', counts(f).length, 6);
+  var none = failingPage({});
+  await none.start();
+  eq('finished, no front clip chosen: nothing to count', none.log.sent, [['scan-finished']]);
+
+  // a re-scan that stops: as the first scan, where it used to leave the scanning card up
+  var r = failingPage({ scan: function (c) { if (r.again) { c.eflScanAt('scan', 'back'); throw boom; } c.eflScanAt('cards', 'back'); } });
+  await r.start();
+  r.again = true;
+  await r.c.rescan();
+  eq('re-scan stopped: the message shows', [screens(r)[0], r.el('scan-stopped').hidden, r.c.scanInProgress], ['flex', false, false]);
+  eq('re-scan stopped: counted', counts(r), ['back/stopped-scan/desktop']);
+  ok('scan stopped: New analysis clears the message', body('resetApp').indexOf("getElementById('scan-stopped').hidden = true") !== -1);
 }
 
 // The admin's Correct-frame labels (writePhaseLabelDoc): by the admin, never the athlete
@@ -716,7 +826,7 @@ copyChecks();
 navChecks();
 modelLoadChecks();
 cacheChecks();
-pdfChecks().then(noPoseChecks).then(loadChecks).then(labelChecks).then(function () {
+pdfChecks().then(noPoseChecks).then(loadChecks).then(scanFailureChecks).then(labelChecks).then(function () {
   console.log('page-flows: ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);
 }, function (e) { console.log('page-flows: crashed: ' + (e && e.stack || e)); process.exit(1); });

@@ -146,6 +146,16 @@
 
       </div>
 
+      <!-- A scan that failed (eflScanStopped): the clips are still selected -->
+      <div class="esl-callout esl-callout--bad" id="scan-stopped" role="alert" hidden style="margin-top:20px">
+        <p class="esl-callout-title">The scan stopped</p>
+        Something went wrong and the scan couldn&rsquo;t finish. Your videos are still selected, so you can try again. If it stops again, close other apps and tabs, reload the page and choose your videos again.
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+          <button type="button" class="esl-btn esl-btn--sm" id="btn-scan-retry" onclick="startAllVideos()">Try again</button>
+          <button type="button" class="esl-btn esl-btn--sm esl-btn--outline" onclick="location.reload()">Reload page</button>
+        </div>
+      </div>
+
       <div class="analyze-row">
         <button class="btn-main" id="btn-analyze-all" onclick="startAllVideos()" disabled>Analyze videos &#8594;</button>
       </div>
@@ -767,7 +777,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js" integrity="sha384-nwX2Qpkhc2sv6L0ZPkLefLGguao67toSowvePuQvGF6cG+8MUphGI2uI94Ls3JF7" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js" integrity="sha384-lI+CxEx/bCvWP1b0OK13j5HTrTZP7yf1xle8TVOFq2smz6KC1RChTarRV/RHP5PP" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js" integrity="sha384-nr3XW2E61lv+rhFoxO+G+2MytvPBcAHRBkVN+clME9hVhZBH+LxuUkYSsrIEUON+" crossorigin="anonymous"></script>
-<script src="/shared/site.js?v=20261225"></script>
+<script src="/shared/site.js?v=20261229"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js" integrity="sha384-pOkvCduBp3ORdjN1AjyFmfqUVQgXx9uLzkSGhyQmY38Twuio9zpGr18wToL06B+2" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js" integrity="sha384-pjg3ZYfXdbqsHl42YTyNHeHMzvrwQUvEuQ7tTn6+tDmoUkSD3ItK1sBa73y1l0H3" crossorigin="anonymous"></script>
 
@@ -1547,6 +1557,7 @@ function startAllVideos() {
   // No front clip chosen: the session runs on side + back (decode success doesn't matter here).
   eflNoFront = !uploadedFiles.front;
   document.getElementById('screen-upload').style.display='none';
+  document.getElementById('scan-stopped').hidden = true;
   document.getElementById('hdr-file').textContent = uploadedFiles.side.name + (eflNoFront ? ' + 1 more' : ' + 2 more');
   document.body.classList.add('esfl-has-session');
   document.getElementById('screen-scanning').style.display='flex';
@@ -1554,14 +1565,64 @@ function startAllVideos() {
   // Must run inside this click, before anything awaits (see FrameStore.prime).
   FrameStore.prime(vid);
   scanInProgress = true;
+  eflClipFailures = [];
+  eflScanAt('load');
   eflResetCancel();
   eflAnalysisChanged(); // a new scan: nothing of it is saved yet
   eflResetClipSwap();
   eflEnsureModel();
-  loadAllVideos(vid).then(autoScanAll).then(function(){ esLabs.track('scan-finished'); }).catch(function(e){
-    if(eflScanCancelled(e)) return;
-    console.error('esFormLab: video load failed', e);
+  loadAllVideos(vid).then(autoScanAll).then(function(){
+    esLabs.track('scan-finished');
+    eflCountClipFailures();
+  }).catch(function(e){ if(!eflScanCancelled(e)) eflScanStopped(e); });
+}
+
+// -- Scan failures: what the runner sees, and the scan-failed counts (docs/analytics.md) --
+// Where the scan is, for a failure that stops it: the stage ('load', 'scan', or 'cards' once the
+// review screen is up) and the clip in hand ('none' between clips).
+var eflScanPos = {stage: 'load', clip: 'none'};
+function eflScanAt(stage, clip){ eflScanPos = {stage: stage, clip: clip || 'none'}; }
+// Clips the scan gave up on while it went on: [{clip, stage: 'model' | 'track' | 'pick'}].
+var eflClipFailures = [];
+function eflClipFailed(clip, stage, err){
+  eflClipFailures.push({clip: clip, stage: stage});
+  if(err) esLabs.trackError(err);
+}
+// Fixed labels only: never a file name, a result or an error's message.
+function eflCountScanFailure(clip, stage){
+  esLabs.track('scan-failed', {clip: clip, stage: stage, device: IS_MOBILE_RUNNER ? 'phone' : 'desktop'});
+}
+// After a scan that finished: one count per clip that loaded no frames or that it gave up on.
+function eflCountClipFailures(){
+  ['side','front','back'].forEach(function(vk){
+    if(uploadedFiles[vk] && !(videoEls[vk] && videoEls[vk].ok)) eflCountScanFailure(vk, 'load');
   });
+  eflClipFailures.forEach(function(f){ eflCountScanFailure(f.clip, f.stage); });
+}
+// The scan threw something other than a cancel: count it, tell the runner, leave the page usable.
+function eflScanStopped(e){
+  console.error('esFormLab: the scan stopped', e);
+  eflCountScanFailure(eflScanPos.clip, 'stopped-' + eflScanPos.stage);
+  esLabs.trackError(e);
+  if(eflScanPos.stage !== 'cards'){
+    eflBackToUpload();
+    var box = document.getElementById('scan-stopped');
+    box.hidden = false;
+    // the upload screen is several phone screens long: bring the message into view
+    try{ document.getElementById('btn-scan-retry').focus({preventScroll:true}); box.scrollIntoView({block:'center'}); }catch(err){}
+    return;
+  }
+  // The review screen is up with the frames the scan found: keep it, and free the card it stopped on.
+  eflEndScan();
+  eflActivePhaseDefs().forEach(function(d){
+    var badge = document.getElementById('badge-'+d.key), loading = document.getElementById('loading-'+d.key);
+    if(loading) loading.classList.remove('show');
+    if(badge && badge.textContent === 'analyzing'){ badge.className = 'pc-badge pending'; badge.textContent = 'pending'; }
+  });
+  pushScanWarning('The scan stopped before every card was analyzed. Open each card marked \u201cpending\u201d and press Analyze this frame, or start a new analysis.');
+  showScanWarningsSummary();
+  eflSyncWalkthroughLine();
+  esLabs.toast('The scan stopped before every card was analyzed.', {err: true});
 }
 
 // -- Cancel scan (D6-B): a flag checked between frames and views; nothing inside
@@ -1585,9 +1646,20 @@ function cancelScan(){
 }
 function eflScanCancelled(e){
   if(!(e && e.eflCancelled)) return false;
+  eflBackToUpload();
+  if(window.esLabs && esLabs.toast) esLabs.toast('Scan cancelled \u2014 your videos are still selected.');
+  try{ document.getElementById('btn-analyze-all').focus({preventScroll:true}); }catch(err){}
+  return true;
+}
+// A scan that ended early, cancelled or failed.
+function eflEndScan(){
   scanInProgress = false;
   eflResetCancel();
   if(eflTfScopeOpen){ try{ tf.engine().endScope(); }catch(err){} eflTfScopeOpen = false; }
+}
+// ...and back to the upload screen, with the chosen files still selected.
+function eflBackToUpload(){
+  eflEndScan();
   ['side','front','back'].forEach(function(vk){
     if(videoEls[vk]){ try{ videoEls[vk].release(); }catch(err){} }
     videoEls[vk] = null;
@@ -1608,9 +1680,6 @@ function eflScanCancelled(e){
   document.getElementById('hdr-file').textContent = '';
   document.body.classList.remove('esfl-has-session');
   checkAllUploaded();
-  if(window.esLabs && esLabs.toast) esLabs.toast('Scan cancelled \u2014 your videos are still selected.');
-  try{ document.getElementById('btn-analyze-all').focus({preventScroll:true}); }catch(err){}
-  return true;
 }
 
 // Decode each clip once into the frame stores that everything else reads.
@@ -1626,6 +1695,7 @@ async function loadAllVideos(vid){
   for(var i = 0; i < views.length; i++){
     eflCheckCancel();
     var key = views[i][0], label = views[i][1];
+    eflScanAt('load', key);
     document.getElementById('scan-label').textContent = label + ' video';
     document.getElementById('scan-step').textContent = label + ' video: loading frames (' + (i+1) + ' of ' + views.length + ')...';
     if(videoEls[key]) videoEls[key].release();
@@ -1650,6 +1720,7 @@ async function loadAllVideos(vid){
     }
     videoEls[key] = store;
   }
+  eflScanAt('scan');
   eflCheckCancel();
   if(preview) preview.classList.remove('loading');
 }
@@ -3943,8 +4014,9 @@ async function rescan(){
   if(bar) bar.classList.remove('show');
   document.body.classList.remove('bar-showing');
   eflResetCancel();
+  eflScanAt('scan');
   try { await autoScanAll(); }
-  catch(e){ if(!eflScanCancelled(e)) throw e; }
+  catch(e){ if(!eflScanCancelled(e)) eflScanStopped(e); }
 }
 
 var currentSavedId = null; // id of the saved session being viewed (P9/P10)
@@ -3958,6 +4030,7 @@ function resetApp(){
   eflNoFront = false;
   clearScanWarnings();
   isViewingSaved = false;
+  document.getElementById('scan-stopped').hidden = true;
   document.getElementById('screen-phases').style.display='none';
   document.getElementById('screen-scanning').style.display='none';
   document.getElementById('screen-upload').style.display='flex';
@@ -4088,7 +4161,7 @@ document.addEventListener('keydown', function(e) {
 <!-- esFormLab v2 detection (esformlab/v2/README.md). Tags kept current by esformlab/v2/build-page.js. -->
 <script src="v2/gait-events.js?v=389e5ea773adb400"></script>
 <script src="v2/pose-v2.js?v=be3b8ea3bd72ba0a"></script>
-<script src="v2/scan-v2.js?v=45ce73e413c7de20"></script>
+<script src="v2/scan-v2.js?v=ae0dafff6972e34e"></script>
 <!-- /esFormLab v2 detection -->
 <script>eflPageReady();</script>
 </body>

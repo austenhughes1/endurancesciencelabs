@@ -36,6 +36,7 @@
 //   esLabs.owns(key) / esLabs.requireNotActing()   purchases (owner decision D7)
 //   esLabs.refreshNav(), esLabs.prefersReducedMotion(), esLabs.escapeHtml()
 //   esLabs.track(name, data)           site traffic event; docs/analytics.md lists them
+//   esLabs.trackError(err)             count an error the page caught (type and place, no message)
 // Link both files with ?v= (GitHub Pages caches ~10 min) and bump it on change.
 // ════════════════════════════════════════════════════════════════
 
@@ -278,6 +279,47 @@ function analyticsStart() {
   analyticsQueue = [];
   held.forEach(function (ev) { track(ev[0], ev[1]); });
 }
+
+// ── Errors ──
+// Counts an error nothing caught (the listeners below), or one a page caught and hands over: its
+// type and the place in our own code. Never its message, which can hold a file name, an email or a
+// link. An error with none of our code in it (an extension, an app's built-in browser) is not
+// counted. Each error counts once per page load, and at most PAGE_ERROR_MAX of them.
+var PAGE_ERROR_MAX = 5;
+var pageErrors = [];
+
+// '/shared/site.js:283' for the first of our own frames in a stack, else for the file and line the
+// browser named; null when neither is ours. The path only: a page's query can hold an email.
+function ownCodePlace(stack, file, line) {
+  if (/-extension:\/\//.test(stack || file || '')) return null;
+  var spots = [];
+  String(stack || '').split('\n').forEach(function (l) {
+    var m = /^\s*at\s|@/.test(l) && /(https?:\/\/[^\s()]+?):(\d+):\d+/.exec(l);   // a frame, not the message
+    if (m) spots.push([m[1], m[2]]);
+  });
+  if (file && line > 0) spots.push([file, line]);
+  for (var i = 0; i < spots.length; i++) {
+    try {
+      var u = new URL(spots[i][0]);
+      if (ANALYTICS_HOSTS.indexOf(u.hostname) !== -1 && /^\/[\w.\/-]*$/.test(u.pathname)) return u.pathname + ':' + spots[i][1];
+    } catch (e) {}
+  }
+  return null;
+}
+
+function trackError(err, file, line) {
+  try {
+    var at = ownCodePlace(err && err.stack, file, line);
+    if (!at) return;
+    var name = String((err && err.name) || ''), type = /^[A-Z][A-Za-z]{2,39}$/.test(name) ? name : 'Error';
+    var key = type + ' ' + at;
+    if (pageErrors.length >= PAGE_ERROR_MAX || pageErrors.indexOf(key) !== -1) return;
+    pageErrors.push(key);
+    track('page-error', { error: type, at: at });
+  } catch (e) {}
+}
+window.addEventListener('error', function (e) { trackError(e.error, e.filename, e.lineno); });
+window.addEventListener('unhandledrejection', function (e) { trackError(e.reason); });
 
 track();   // the page view
 if (analyticsPage.purchase) track('purchase', { product: analyticsPage.purchase });
@@ -2449,6 +2491,7 @@ window.esLabs = {
   openSignIn: openSignIn,
   toast: toast,
   track: track,
+  trackError: trackError,
   openDialog: openDialog,
   closeDialog: closeDialog,
   prefersReducedMotion: prefersReducedMotion,

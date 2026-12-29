@@ -95,7 +95,7 @@ running-dynamics/   redirect to /training-analysis/ for old links
 shared/             modules used across pages: site.js/.css, run-dynamics.js (view),
                     run-dynamics-data.js (its numbers, + .test.js), run-load-model.js
                     (+ .test.js), injury-patterns.js, device-matrix.js. site.js also sends
-                    the site traffic counts (analytics.test.js; docs/analytics.md)
+                    the site traffic and error counts (analytics.test.js; docs/analytics.md)
                     and asks someone added with a temporary password to choose
                     their own (temp-password.test.js). pass-prices.test.js checks
                     that its pass and coaching prices, the 90-day pass and its
@@ -341,6 +341,8 @@ course-validate runs 171, course-import 89.
 2026-12-28, the stiffness sheet's Results cells say what they wait for: courses/stiffness runs 101.
 2026-12-29, Scan details shows each clip's scan time, backend and memory: esformlab/v2/scan-v2
 runs 396.
+2026-12-29, a scan that fails says so, failures counted: esformlab/page-flows runs 250,
+shared/analytics 84, esformlab/v2/scan-v2 403.
 
 ## Conventions
 

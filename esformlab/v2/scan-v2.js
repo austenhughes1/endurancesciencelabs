@@ -468,7 +468,8 @@ var EslScanV2 = (function () {
      applyStanceFrame, showScanWarningsSummary, buildPhaseGroups, buildSummaryTable, analyzeCard, selectedSex,
      eflSyncWalkthroughLine, isViewingSaved, eflTourDone, startTour, scanInProgress, eflTfScopeOpen, tf,
      EslPoseV2, EslGaitEvents, initModel, epReanalyze, analyzePoseAtT, normalizeAndRetry, epAnalyzing, expandKey,
-     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs, eflClipRoll, isAdmin, eflEnsureModel */
+     epCurrentT, getVideoKeyForPhase, eflNoFront, uploadedFiles, eflActivePhaseDefs, eflClipRoll, isAdmin, eflEnsureModel,
+     eflScanAt, eflClipFailed */
 
   // ?detector=v1 in the page URL: the previous detection (still in the main page's code), for
   // the admin's comparisons. Who is signed in is known only after this script loads, so each
@@ -696,6 +697,8 @@ var EslScanV2 = (function () {
         pushScanWarning(e && e.eslModelError
           ? 'The pose model couldn’t load for the ' + view + ' clip — check your connection, then re-scan (or pick its frames by hand).'
           : 'The ' + view + ' clip couldn’t be scanned — pick its frames by hand, or re-scan.');
+        if (e && e.eslModelError) eflClipFailed(view, 'model');   // the network's doing, not our code's
+        else eflClipFailed(view, 'track', e);
         return null;
       }
     }
@@ -718,6 +721,7 @@ var EslScanV2 = (function () {
       });
     } catch (e) {
       console.error('[esfl v2] ' + view + ' gait events failed:', e);
+      eflClipFailed(view, 'pick', e);
     }
     var legSwap = gait && gait.diag ? gait.diag.legSwap : null;
     var armSwap = gait && gait.diag ? gait.diag.armSwap || null : null;
@@ -743,7 +747,9 @@ var EslScanV2 = (function () {
   // the numbers of the scan that made them.
   async function timedScan(list, view, store, barStart, barEnd) {
     var before = store ? byStore.get(store) : null, t0 = clock();
+    eflScanAt('scan', view);
     var r = await scanView(view, store, barStart, barEnd), ms = clock() - t0;
+    eflScanAt('scan');
     var nums = before && r && r.res === before ? numbersOf.get(store) : null;
     if (nums) nums = Object.assign({}, nums, { reused: true });
     else {
@@ -972,6 +978,7 @@ var EslScanV2 = (function () {
     buildPhaseGroups(); buildSummaryTable();
     for (var di = 0; di < activeDefs.length; di++) {
       var dKey = activeDefs[di].key;
+      eflScanAt('cards', activeDefs[di].videoKey);   // the review screen is up: a failure keeps it
       if (phases[dKey] && phases[dKey].detected) await analyzeCard(dKey);
     }
     if (tfScopeOpen) {

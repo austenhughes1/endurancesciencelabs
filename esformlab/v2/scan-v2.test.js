@@ -632,7 +632,8 @@ function fakeElement(id, log) {
 function runScan(opts) {
   var vm = require('vm'), fs = require('fs');
   var noop = function () {};
-  var log = { bar: [], steps: [], warnings: [], tracked: [], detected: [], stance: [], cards: [], cardHints: {}, v1Scans: 0, real: [] };
+  // at: every eflScanAt call (stage:clip); failed: every eflClipFailed call [clip, stage, has an error]
+  var log = { at: [], failed: [], bar: [], steps: [], warnings: [], tracked: [], detected: [], stance: [], cards: [], cardHints: {}, v1Scans: 0, real: [] };
   var els = {}, tracks = new Map(), ctx;
   // an element made by createElement is found by id only once it is in the page
   log.inserted = function (c) { if (c.id) els[c.id] = c; };
@@ -654,6 +655,8 @@ function runScan(opts) {
     videoEls: { side: clipStore('side'), front: opts.front, back: clipStore('back') },
     uploadedFiles: { side: { name: 'side.mp4' }, front: opts.uploadFront ? { name: 'front.mp4' } : null, back: { name: 'back.mp4' } },
     phases: {}, scanInProgress: true, isViewingSaved: false, epAnalyzing: false, expandKey: null, epCurrentT: 0,
+    eflScanAt: function (stage, clip) { log.at.push(stage + ':' + (clip || 'none')); },
+    eflClipFailed: function (clip, stage, err) { log.failed.push([clip, stage, !!err]); },
     eflCheckCancel: noop, clearScanWarnings: function () { log.warnings.length = 0; },
     pushScanWarning: function (m) { log.warnings.push(m); },
     showScanWarningsSummary: noop, buildPhaseGroups: noop, buildSummaryTable: noop, eflSyncWalkthroughLine: noop,
@@ -985,7 +988,35 @@ async function scanChecks() {
   var oneWrong = await scanned({ front: null, uploadFront: false, fbMirrorShare: { back: 0.88 } });
   eq('wrong box: no front clip, a front clip in the back box: the warning names the Front view box',
     oneWrong.log.warnings.map(function (w) { return /put it in the Front view box/.test(w); }), [true]);
+  await scanFailureChecks();
   await detectorSwitchChecks();
+}
+
+// What the page is told for the scan-failed counts: where the scan is, and the clips it gave up on.
+async function scanFailureChecks() {
+  var a = await scanned({ front: clipStore('front'), uploadFront: true });
+  eq('failures: the scan says which clip it is on, then that the cards are up',
+    a.log.at.filter(function (v, i, l) { return l[i - 1] !== v; }),
+    ['scan:side', 'scan:none', 'scan:front', 'scan:none', 'scan:back', 'scan:none', 'cards:side', 'cards:front', 'cards:back']);
+  eq('failures: none in a clean scan', a.log.failed, []);
+  function broken(over) {
+    return scanned({ front: null, uploadFront: false, page: function (c) {
+      var fake = c.EslPoseV2.trackClip, detect = c.EslGaitEvents.detect;
+      c.EslPoseV2.trackClip = function (store, o) { return over.track && store.view === over.view ? Promise.reject(over.track) : fake(store, o); };
+      c.EslGaitEvents.detect = function (input) { if (over.pick && input.view === over.view) throw over.pick; return detect(input); };
+      return {};
+    } });
+  }
+  var t = await broken({ view: 'side', track: new Error('made up') });
+  eq('failures: a clip that cannot be tracked, with its error; the scan goes on', [t.threw, t.log.failed, t.log.tracked], [null, [['side', 'track', true]], ['back']]);
+  var m = await broken({ view: 'back', track: Object.assign(new Error('made up'), { eslModelError: true }) });
+  eq('failures: a model that did not load is not counted as an error in our code', [m.threw, m.log.failed], [null, [['back', 'model', false]]]);
+  var g = await broken({ view: 'back', pick: new Error('made up') });
+  eq('failures: a clip whose phases cannot be picked', [g.threw, g.log.failed], [null, [['back', 'pick', true]]]);
+  var f = await scanned({ front: failedStore('front'), uploadFront: true });
+  eq('failures: a clip that loaded nothing is left to the page to count', f.log.failed, []);
+  var cancel = await broken({ view: 'side', track: { eflCancelled: true } });
+  eq('failures: a cancel is not one', cancel.log.failed, []);
 }
 
 // Scan details' speed and memory numbers through a whole scan, on a made-up clock that only

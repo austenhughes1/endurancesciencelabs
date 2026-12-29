@@ -489,6 +489,13 @@ still selected.", and the decoded frames dropped. A clip that has started loadin
 finishes loading first; under v1 both leg refinements finish first too. Those are the
 longest waits. Pressing Analyze again decodes every clip from scratch.
 
+A scan that stops on an error (`eflScanStopped`) also returns to the upload screen with the
+files still selected, under a "The scan stopped" message with "Try again" and "Reload page";
+the message goes when a scan starts or on New analysis. If the review screen is already up,
+it stays: the card the scan stopped on goes back to "pending", and a scan warning says to
+open each pending card and press "Analyze this frame". Both are counted (`scan-failed`,
+`docs/analytics.md`).
+
 ### 4.4 Review screen (`#screen-phases`, `index.html:197-282`)
 
 Top to bottom:
@@ -1526,11 +1533,11 @@ around the 700 ms pause. It is not checked inside a clip's frame extraction, ins
 refinement, or during card analysis.
 
 `findPhases` and each `refineLegPlateau` call are wrapped in `try/catch` that logs
-and continues. Nothing else in the scan is. An exception elsewhere is logged to the
-console by `startAllVideos` (`index.html:1225-1228`) and the scan stops where it
-was, with `scanInProgress` left `true` and, on phones, the TF.js scope left open.
-Before step 9 the scanning screen stays up with no message; during the card loop
-the review screen is already showing and the remaining cards stay at "pending".
+and continues. Nothing else in the scan is. An exception elsewhere stops the scan:
+`startAllVideos` and `rescan` hand it to `eflScanStopped` (section 4.3), which clears
+`scanInProgress`, closes the TF.js scope and tells the runner. v1 does not say when its
+cards are up (`eflScanAt('cards')` is v2's), so a v1 scan that fails in the card loop
+goes back to the upload screen.
 
 ### 5.4 Card analysis (`analyzeCard`, `index.html:2362-2431`)
 
