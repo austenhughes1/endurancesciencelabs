@@ -72,6 +72,21 @@ match. Plain language never meant short sentences: choppy prose was the problem.
   decode ("as if there were one of each", "comes and goes with"), no pronoun
   without a clear owner ("which one they mean"), no passive that hides who or
   what does it ("the body is caught": by what?).
+- **No written-by-AI patterns** (owner, 29 Dec 2026, on Module 4 lesson 1). Don't
+  open on a question the lesson then answers, or on a slogan ("X is a summary,
+  not a cause"). Don't tease a finding before the reader knows what it's about,
+  end a paragraph on a punch line, or use a bold line as a hook. Don't stretch a
+  metaphor (a receipt, a bill, a switch fee) over a plain fact. Say the fact.
+- **An opening makes sense to someone who has read nothing else.** Before a
+  number, say what was measured and what makes it differ. "19% more, depending on
+  what was subtracted" means nothing until the reader knows that a body uses
+  energy standing still and that some studies take that off. Don't lean on an
+  earlier lesson's terms or authors without saying what they are.
+- **Spell out a choice in full words.** "Whether energy use is measured over time
+  or over distance", not "per minute or per meter". "Before we get into the
+  physiology", not "before any physiology starts". "Reported", not "written down".
+- **The opening matches the lesson.** If it lists what's coming, the list names the
+  same things as the sections do.
 - **No learning-objective filler** in the running text ("After this lesson you
   can..."). The closing "What you should be able to do" stays.
 - **Define a term only if the definition is easier than the term.** "Center of
