@@ -17,9 +17,10 @@
 //                 phone cool-downs and TF scope, diag line, summary bar, cards,
 //                 tour, cancel) is v1's, except the side clip's wrong-view
 //                 warning, which goes by most of the runner's posed frames
-//                 (wrongView) instead of the first few. Without a front clip only
-//                 the side and back clips are scanned and the front phases are
-//                 left out.
+//                 (wrongView) instead of the first few, and Scan details' speed and
+//                 memory numbers (clipNumbers), which stay on the device. Without a
+//                 front clip only the side and back clips are scanned and the front
+//                 phases are left out.
 //   detector      after initModel loads Thunder, the global becomes a thin proxy.
 //                 Its estimatePoses(canvas) answers with the tracked pose of the
 //                 (clip, time) the canvas was drawn from (EslPoseV2.poseAt),
@@ -368,19 +369,100 @@ var EslScanV2 = (function () {
   // Anyone else gets v2, whatever the link says.
   function scanDetectorFor(search, admin) { return admin === true && wantsV1(search) ? 'v1' : 'v2'; }
 
+  // ── Scan details: each clip's speed and memory ──
+  // For reading a scan's cost off the device it ran on. Shown on the page (numbersHtml) and copied
+  // by its button (numbersText), never sent or saved. A clip goes by its slot, never by its
+  // file name, which can be a runner's name.
+  function numOr(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+  function escHtml(v) {
+    return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
+  // The numbers of one scanned clip. store: its FrameStore store; diag: trackClip's, or null when
+  // tracking did not finish; scanMs: the clip's whole scan (tracking, posing, phase picking,
+  // previews; not its capture, and not a phone's cool-down between clips); mem: tf.memory() as
+  // that scan ended, or null.
+  function clipNumbers(view, store, diag, scanMs, mem) {
+    var ms = (diag && diag.ms) || {}, n = store && store.ok ? store.frameCount() : 0, dur = numOr(store && store.duration);
+    return {
+      view: view, frames: n, durationS: dur, storedFps: n && dur > 0 ? n / dur : null,
+      captureMs: numOr(store && store.extractMs), tries: (store && store.load && store.load.tries) || 1,
+      tracked: !!(diag && diag.ms), trackPoseMs: numOr(ms.total), checkMs: numOr(ms.pre), trackMs: numOr(ms.localise), poseMs: numOr(ms.pose),
+      msPerFrame: numOr(diag && diag.msPerFrame), scanMs: numOr(scanMs), reused: false,
+      backend: (diag && diag.backend) || null, poseModel: (diag && diag.model) || null, trackModel: (diag && diag.trackModel) || null,
+      fellBack: !!(diag && diag.trackFallback),
+      storedBytes: numOr(store && store.bytes), tfBytes: numOr(mem && mem.numBytes), gpuBytes: numOr(mem && mem.numBytesInGPU)
+    };
+  }
+  function tenths(ms) { return ms == null ? '?' : (ms / 1000).toFixed(1); }
+  function secs(ms) { return ms == null ? '?' : tenths(ms) + ' s'; }
+  function megs(b) { return b == null ? '?' : (b / 1048576).toFixed(1) + ' MB'; }
+  function modelName(m) { return m ? m.charAt(0).toUpperCase() + m.slice(1) : '?'; }
+  // One clip's numbers in words: [{label, value, warn}], the same for the page and the copied text.
+  function numberItems(c) {
+    if (!c.frames) return [{ label: 'Frames', value: 'none loaded', warn: true }];
+    var out = [];
+    function add(label, value, warn) { out.push({ label: label, value: value, warn: !!warn }); }
+    add('Length', secs(c.durationS == null ? null : c.durationS * 1000));
+    add('Frames kept', c.frames + (c.storedFps == null ? '' : ' (' + c.storedFps.toFixed(1) + ' fps)'));
+    add('Capture', secs(c.captureMs) + (c.tries > 1 ? ' (try ' + c.tries + ' only)' : ''));
+    add('Whole scan', secs(c.scanMs) + (c.reused ? ' (first scan; this one reused its poses)' : ''));
+    if (c.tracked) {
+      add('Track and pose', secs(c.trackPoseMs));
+      add('Per frame', c.msPerFrame == null ? '?' : Math.round(c.msPerFrame) + ' ms');
+      add('Check + track + pose', tenths(c.checkMs) + ' + ' + tenths(c.trackMs) + ' + ' + tenths(c.poseMs) + ' s');
+      add('Models', 'track ' + modelName(c.trackModel) + (c.fellBack ? ' (fell back)' : '') + ', pose ' + modelName(c.poseModel), c.fellBack);
+      add('Backend', c.backend || 'unknown', c.backend !== 'webgl');
+    } else add('Track and pose', 'did not finish', true);
+    add('Stored frames', megs(c.storedBytes));
+    add('TF.js memory', megs(c.tfBytes) + (c.gpuBytes == null ? '' : ' (' + megs(c.gpuBytes) + ' on the GPU)'));
+    return out;
+  }
+  // device: {phone: the page's IS_MOBILE_RUNNER, caps: its FRAME_STORE_OPTS}
+  function deviceWords(device) {
+    var o = (device && device.caps) || {};
+    return { kind: device && device.phone ? 'phone' : 'desktop',
+      caps: 'up to ' + (o.maxDim || '?') + ' px, ' + (o.maxFps || '?') + ' fps, ' + (o.maxFrames || '?') + ' frames a clip' };
+  }
+  var MEMORY_NOTE = 'Stored frames and TF.js memory are two parts of what this page uses, not its total memory.';
+  // Scan details' block: the device, each clip, the copy button. '' with no clips.
+  function numbersHtml(device, clips) {
+    if (!clips || !clips.length) return '';
+    var d = deviceWords(device), group = '<div class="ss-items" style="row-gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">';
+    function item(label, value, warn) {
+      return '<span class="ss-item' + (warn ? ' warn' : '') + '">' + escHtml(label) + ': <strong>' + escHtml(value) + '</strong></span>';
+    }
+    return group + item('Device', d.kind) + item('Caps', d.caps) + '</div>' +
+      clips.map(function (c) {
+        return group + '<span class="ss-item" style="flex-basis:100%"><strong>' + escHtml(VIEW_LABEL[c.view] || c.view) + ' clip</strong></span>' +
+          numberItems(c).map(function (x) { return item(x.label, x.value, x.warn); }).join('') + '</div>';
+      }).join('') +
+      group + '<span class="ss-item" style="flex-basis:100%">' + escHtml(MEMORY_NOTE) + '</span>' +
+      '<button type="button" class="esl-btn esl-btn--sm esl-btn--outline" id="btn-copy-numbers">Copy numbers</button></div>';
+  }
+  // The same numbers as plain text, for the copy button.
+  function numbersText(device, clips) {
+    var d = deviceWords(device), lines = ['esFormLab scan numbers', 'Device: ' + d.kind, 'Caps: ' + d.caps];
+    (clips || []).forEach(function (c) {
+      lines.push('', (VIEW_LABEL[c.view] || c.view) + ' clip');
+      numberItems(c).forEach(function (x) { lines.push(x.label + ': ' + x.value); });
+    });
+    return lines.concat('', MEMORY_NOTE).join('\n');
+  }
+
   var core = {
     SIDE_KEYS: SIDE_KEYS, FB_KEYS: FB_KEYS, LEG_PAIRS: LEG_PAIRS, ARM_PAIRS: ARM_PAIRS, toDetectFrames: toDetectFrames, legSwapAt: legSwapAt,
     relabelLegs: relabelLegs, relabelArms: relabelArms, relabelPose: relabelPose, scaleKps: scaleKps, mapPicks: mapPicks, fpsOf: fpsOf,
     stepInfo: stepInfo, viewWarnings: viewWarnings, wrongView: wrongView, rollOf: rollOf, hintsOf: hintsOf, hintsAt: hintsAt,
     poseOrSearch: poseOrSearch, waitFor: waitFor, trackPacing: trackPacing, TARGETS: TARGETS, missingTargets: missingTargets,
-    wantsV1: wantsV1, scanDetectorFor: scanDetectorFor
+    wantsV1: wantsV1, scanDetectorFor: scanDetectorFor,
+    clipNumbers: clipNumbers, numberItems: numberItems, numbersHtml: numbersHtml, numbersText: numbersText
   };
   // EslScanV2.hintsFor when v2 is not running: nothing known
   function noHints() { return {}; }
   if (typeof document === 'undefined') return { _core: core, hintsFor: noHints };
 
   // ── browser part ───────────────────────────────────────────────────────
-  /* global videoEls, phases, detector, scanDetector, scanDetectorPromise, PHASE_DEFS, IS_MOBILE_RUNNER, LOAD_BAR_PCT,
+  /* global videoEls, phases, detector, scanDetector, scanDetectorPromise, PHASE_DEFS, IS_MOBILE_RUNNER, FRAME_STORE_OPTS, LOAD_BAR_PCT,
      getVideoFrame, isSideView, drawMiniSkeleton, eflCheckCancel, pushScanWarning, clearScanWarnings, initPhases,
      eflClipLoadWarnings, eflClipLoadDetail, eflPlaysHevc,
      applyStanceFrame, showScanWarningsSummary, buildPhaseGroups, buildSummaryTable, analyzeCard, selectedSex,
@@ -654,6 +736,58 @@ var EslScanV2 = (function () {
     return { res: res, gait: gait, picks: picks, posed: posed, n: frames.length };
   }
 
+  // ── Scan details' speed and memory numbers (clipNumbers) ──
+  var numbersOf = new WeakMap();   // store -> the numbers of the scan that posed it
+  function clock() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
+  // scanView, timed; adds the clip's numbers to list. A re-scan that reused the clip's poses keeps
+  // the numbers of the scan that made them.
+  async function timedScan(list, view, store, barStart, barEnd) {
+    var before = store ? byStore.get(store) : null, t0 = clock();
+    var r = await scanView(view, store, barStart, barEnd), ms = clock() - t0;
+    var nums = before && r && r.res === before ? numbersOf.get(store) : null;
+    if (nums) nums = Object.assign({}, nums, { reused: true });
+    else {
+      nums = clipNumbers(view, store, r && r.res ? r.res.diag : null, ms, tfMemory());
+      if (store) numbersOf.set(store, nums);
+    }
+    list.push(nums);
+    return r;
+  }
+  function tfMemory() {
+    try { return typeof tf !== 'undefined' && tf.memory ? tf.memory() : null; } catch (e) { return null; }
+  }
+  // Copy text to the clipboard; resolves true when it worked. The hidden textarea is for browsers
+  // without the clipboard API or that refuse it (as site.js's copyPageLink).
+  function copyText(text) {
+    function byHand() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = document.execCommand('copy');
+        ta.remove();
+        return !!ok;
+      } catch (e) { return false; }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, byHand);
+    }
+    return Promise.resolve(byHand());
+  }
+  function wireCopyNumbers(device, clips) {
+    var btn = document.getElementById('btn-copy-numbers');
+    if (!btn) return;
+    btn.onclick = function () {
+      return copyText(numbersText(device, clips)).then(function (ok) {
+        btn.textContent = ok ? 'Copied' : 'Couldn’t copy';
+        setTimeout(function () { btn.textContent = 'Copy numbers'; }, 2000);
+      });
+    };
+  }
+
   // ── autoScanAll: v1's body, with the sampling and detection core replaced ──
   // (the admin's ?detector=v1 scans run the page's own v1 autoScanAll instead)
   var _autoScanAll = autoScanAll;
@@ -736,7 +870,8 @@ var EslScanV2 = (function () {
     // ---- STEP 1: side clip (v2: every stored frame posed, then gait events) ----
     document.getElementById('scan-sub-text').textContent = 'Scanning side view for ' + PHASE_DEFS.filter(function (d) { return d.videoKey === 'side'; }).length + ' gait phases…';
     eflCheckCancel();
-    var side = await scanView('side', sideVid, LOAD_BAR_PCT, 75);
+    var clipNums = [];   // each clip's speed and memory, for Scan details
+    var side = await timedScan(clipNums, 'side', sideVid, LOAD_BAR_PCT, 75);
     var posesFound = side ? side.posed : 0;
     var N = side ? side.n : 0;
     if (side && side.posed) {
@@ -781,7 +916,7 @@ var EslScanV2 = (function () {
       eflCheckCancel();
       document.getElementById('scan-sub-text').textContent = 'Scanning ' + view + ' view for L and R mid-stance frames...';
       document.getElementById('scan-bar').style.width = fbStages[s][2] + '%';
-      var r = await scanView(view, fbStages[s][1], fbStages[s][2], fbStages[s][3]);
+      var r = await timedScan(clipNums, view, fbStages[s][1], fbStages[s][2], fbStages[s][3]);
       var keys = FB_KEYS[view];
       applyStanceFrame(keys.l, r && r.picks ? r.picks[keys.l] : null);
       applyStanceFrame(keys.r, r && r.picks ? r.picks[keys.r] : null);
@@ -821,6 +956,7 @@ var EslScanV2 = (function () {
     var sideFailed = (sideVid.videoWidth || 0) === 0;
     var frontFailed = !eflNoFront && (frontVid.videoWidth || 0) === 0;
     var backFailed = (backVid.videoWidth || 0) === 0;
+    var device = { phone: IS_MOBILE_RUNNER, caps: FRAME_STORE_OPTS };
     var ssWarn = sideFailed || frontFailed || backFailed || posesFound < 15;
     sb.innerHTML = '<details class="ss-details"' + (ssWarn ? ' open' : '') + '><summary>Scan details &middot; ' + detected + ' of ' + activeDefs.length + ' auto-detected' + (ssWarn ? ' &middot; <span class="ss-warn-flag">check these</span>' : '') + '</summary><div class="ss-items">' +
       '<span class="ss-item ' + (sideFailed ? 'warn' : '') + '">Side: <strong>' + fmtDim(sideVid) + '</strong></span>' +
@@ -828,10 +964,11 @@ var EslScanV2 = (function () {
       '<span class="ss-item ' + (backFailed ? 'warn' : '') + '">Back: <strong>' + fmtDim(backVid) + '</strong></span>' +
       '<span class="ss-item">Duration: <strong>' + sideDur.toFixed(1) + 's</strong></span>' +
       '<span class="ss-item ' + (posesFound < 15 ? 'warn' : '') + '">Side poses: <strong>' + posesFound + '/' + N + '</strong></span>' +
-      '<span class="ss-item">Auto-detected: <strong>' + detected + '/' + activeDefs.length + '</strong></span>' + sexInfo + '</div></details>';
+      '<span class="ss-item">Auto-detected: <strong>' + detected + '/' + activeDefs.length + '</strong></span>' + sexInfo + '</div>' + numbersHtml(device, clipNums) + '</details>';
     if (loadWarnings.length) {
       sb.innerHTML += '<span class="ss-item warn" style="flex-basis:100%">&#9888; ' + loadWarnings.join(' ') + '</span>';
     }
+    wireCopyNumbers(device, clipNums);   // after the last write to sb.innerHTML, which would drop the handler
     buildPhaseGroups(); buildSummaryTable();
     for (var di = 0; di < activeDefs.length; di++) {
       var dKey = activeDefs[di].key;

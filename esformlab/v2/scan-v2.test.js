@@ -9,8 +9,9 @@
 // page's real eflClipRoll and the arm relabel through its real
 // computeFrontBackMetrics (gait-engine.js in a vm; these fail, never skip, if it
 // cannot load), the ?detector=v1 switch (the admin's only: a scan runs the page's own
-// v1 autoScanAll, under a banner, and EslScanV2.detectorUsed() says which ran), and
-// build-page.js's guards. Run with plain node:
+// v1 autoScanAll, under a banner, and EslScanV2.detectorUsed() says which ran), Scan
+// details' speed and memory numbers (their words, the copy button, and that nothing sends
+// them), and build-page.js's guards. Run with plain node:
 //
 //   node esformlab/v2/scan-v2.test.js
 //
@@ -41,6 +42,82 @@ var NAMES = ['nose', 'left_eye', 'right_eye', 'left_ear', 'right_ear', 'left_sho
 function pose(dx) {
   return NAMES.map(function (n, j) { return { x: 10 * j + (dx || 0), y: 100 + j, score: 0.5 + j / 100, name: n }; });
 }
+
+// ── Scan details' speed and memory numbers ──
+(function () {
+  var PHONE = { phone: true, caps: { maxDim: 960, maxFps: 30, maxFrames: 600 } };
+  var DESK = { phone: false, caps: { maxDim: 1280, maxFps: 60, maxFrames: 900 } };
+  var MB = 1048576;
+  function store(over) {
+    return Object.assign({ ok: true, duration: 6.2, fps: 60, extractMs: 7140, bytes: 8.1 * MB, load: { tries: 1 },
+      frameCount: function () { return 186; } }, over || {});
+  }
+  function diag(over) {
+    return Object.assign({ ms: { pre: 2210, localise: 14040, pose: 25060, total: 41310 }, msPerFrame: 222.1, backend: 'webgl',
+      model: 'thunder', trackModel: 'lightning', trackFallback: null }, over || {});
+  }
+  function words(c) { return C.numberItems(c).map(function (x) { return x.label + ': ' + x.value; }); }
+  function warned(c) { return C.numberItems(c).filter(function (x) { return x.warn; }).map(function (x) { return x.label; }); }
+  var GL = { numBytes: 24.1 * MB, numBytesInGPU: 130.2 * MB };
+
+  var side = C.clipNumbers('side', store(), diag(), 42020, GL);
+  eq('numbers: one clip in words', words(side), ['Length: 6.2 s', 'Frames kept: 186 (30.0 fps)', 'Capture: 7.1 s',
+    'Whole scan: 42.0 s', 'Track and pose: 41.3 s', 'Per frame: 222 ms', 'Check + track + pose: 2.2 + 14.0 + 25.1 s',
+    'Models: track Lightning, pose Thunder', 'Backend: webgl', 'Stored frames: 8.1 MB', 'TF.js memory: 24.1 MB (130.2 MB on the GPU)']);
+  eq('numbers: nothing flagged on webgl', warned(side), []);
+  ok('numbers: the stored rate is frames over length, not the source clip\u2019s fps', Math.abs(side.storedFps - 186 / 6.2) < 1e-9);
+
+  // the TF.js backend: anything but webgl is flagged
+  ['wasm', 'cpu', 'webgpu'].forEach(function (b) {
+    var c = C.clipNumbers('side', store(), diag({ backend: b }), 1, { numBytes: MB });
+    eq('numbers: ' + b + ' is flagged', [warned(c), words(c)[8]], [['Backend'], 'Backend: ' + b]);
+    eq('numbers: ' + b + ', no GPU figure', words(c)[10], 'TF.js memory: 1.0 MB');
+  });
+  eq('numbers: no backend is flagged as unknown', words(C.clipNumbers('side', store(), diag({ backend: null }), 1, GL))[8], 'Backend: unknown');
+
+  var fell = C.clipNumbers('side', store(), diag({ trackModel: 'thunder', trackFallback: 'did not load within 90 s' }), 1, GL);
+  eq('numbers: tracking that fell back to Thunder says so, flagged', [words(fell)[7], warned(fell)], ['Models: track Thunder (fell back), pose Thunder', ['Models']]);
+
+  // numbers that are missing read "?", never 0 or NaN
+  var bare = C.clipNumbers('back', store({ duration: NaN, extractMs: undefined, bytes: undefined, load: undefined }), diag({ msPerFrame: NaN, ms: { total: 9000 } }), NaN, null);
+  eq('numbers: missing ones read ?', words(bare), ['Length: ?', 'Frames kept: 186', 'Capture: ?', 'Whole scan: ?',
+    'Track and pose: 9.0 s', 'Per frame: ?', 'Check + track + pose: ? + ? + ? s', 'Models: track Lightning, pose Thunder', 'Backend: webgl', 'Stored frames: ?', 'TF.js memory: ?']);
+  eq('numbers: a zero stays a zero', words(C.clipNumbers('side', store({ bytes: 0 }), diag(), 0, { numBytes: 0, numBytesInGPU: 0 })).slice(9),
+    ['Stored frames: 0.0 MB', 'TF.js memory: 0.0 MB (0.0 MB on the GPU)']);
+
+  eq('numbers: a clip loaded on its third try says the time is that try\u2019s', words(C.clipNumbers('side', store({ load: { tries: 3 } }), diag(), 1, GL))[2], 'Capture: 7.1 s (try 3 only)');
+  var unfinished = C.clipNumbers('side', store(), null, 90400, GL);
+  eq('numbers: tracking that failed keeps the rest', words(unfinished), ['Length: 6.2 s', 'Frames kept: 186 (30.0 fps)', 'Capture: 7.1 s',
+    'Whole scan: 90.4 s', 'Track and pose: did not finish', 'Stored frames: 8.1 MB', 'TF.js memory: 24.1 MB (130.2 MB on the GPU)']);
+  eq('numbers: ... and is flagged', warned(unfinished), ['Track and pose']);
+  [null, { ok: false, duration: NaN, frameCount: function () { return 0; } }].forEach(function (st, k) {
+    eq('numbers: a clip that loaded nothing (' + k + ')', C.numberItems(C.clipNumbers('front', st, null, 3, null)), [{ label: 'Frames', value: 'none loaded', warn: true }]);
+  });
+
+  // the copied text
+  var back = C.clipNumbers('back', store({ duration: 5 }), diag(), 39000, GL);
+  var text = C.numbersText(PHONE, [side, back]), lines = text.split('\n');
+  eq('copied text: the device and its caps first', lines.slice(0, 5), ['esFormLab scan numbers', 'Device: phone', 'Caps: up to 960 px, 30 fps, 600 frames a clip', '', 'Side clip']);
+  eq('copied text: every number of every clip', lines.filter(Boolean).length, 3 + 2 * (1 + 11) + 1);
+  ok('copied text: the back clip after the side clip', lines.indexOf('Back clip') > lines.indexOf('Side clip') && lines.indexOf('Front clip') < 0);
+  ok('copied text: says it is not the total memory', /not its total memory\.$/.test(text), text);
+  ok('copied text: plain, no markup', !/[<>]|&\w+;|undefined|NaN|null/.test(text), text);
+  ok('copied text: desktop and its caps', C.numbersText(DESK, [side]).indexOf('Device: desktop\nCaps: up to 1280 px, 60 fps, 900 frames a clip\n') > 0);
+
+  // the block in Scan details
+  var html = C.numbersHtml(PHONE, [side, fell]);
+  ok('block: the same words as the copied text', C.numberItems(side).every(function (x) { return html.indexOf(x.label + ': <strong>' + x.value + '</strong>') > 0; }), html);
+  ok('block: a warning uses the page\u2019s warn item', html.indexOf('<span class="ss-item warn">Models: <strong>track Thunder (fell back), pose Thunder</strong></span>') > 0, html);
+  ok('block: says it is not the total memory', html.indexOf('not its total memory.') > 0);
+  eq('block: one copy button', html.split('id="btn-copy-numbers"').length - 1, 1);
+  eq('block: tags balance', [html.split('<div').length, html.split('<span').length, html.split('<strong').length],
+    [html.split('</div>').length, html.split('</span>').length, html.split('</strong>').length]);
+  eq('block: nothing with no clips', C.numbersHtml(PHONE, []), '');
+  var bad = '<img src=x onerror="a(\'b\')">&';
+  var esc = C.numbersHtml({ phone: true, caps: { maxDim: bad, maxFps: bad, maxFrames: bad } },
+    [C.clipNumbers(bad, store(), diag({ backend: bad, model: bad, trackModel: bad }), 1, GL)]);
+  ok('block: every value is escaped', esc.indexOf('<img') < 0 && esc.indexOf('&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt;&amp;') > 0, esc);
+})();
 
 // ── toDetectFrames ──
 (function () {
@@ -520,6 +597,12 @@ function failedStore(view, load, mediaError) {
 // A top-level declaration of esformlab/index.html's inline script, by name (as page-flows.test.js).
 var PAGE_SRC = require('fs').readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 var PAGE_LOAD_HELPERS = ['eflClipLoadProblem', 'eflClipLoadWarnings', 'eflClipLoadText', 'eflClipLoadDetail'];
+// The page's own frame caps for a phone or a desktop (FRAME_STORE_OPTS).
+function pageCaps(mobile) {
+  var m = /var FRAME_STORE_OPTS = IS_MOBILE_RUNNER\s*\?\s*(\{[^{}]*\})\s*:\s*(\{[^{}]*\});/.exec(PAGE_SRC);
+  if (!m) throw new Error('index.html: FRAME_STORE_OPTS = IS_MOBILE_RUNNER ? {...} : {...}; not found');
+  return new Function('return ' + m[mobile ? 1 : 2])();
+}
 function pageDecl(name) {
   var m = new RegExp('\\n(function ' + name + '\\s*\\()').exec(PAGE_SRC);
   if (!m) throw new Error('index.html: no top-level function ' + name);
@@ -567,7 +650,7 @@ function runScan(opts) {
     setTimeout: function (fn) { fn(); return 0; }, setInterval: setInterval, clearInterval: clearInterval,
     detector: { estimatePoses: async function (input) { log.real.push(input); return []; }, reset: function () { log.real.push('reset'); } },
     scanDetector: null, scanDetectorPromise: null,
-    IS_MOBILE_RUNNER: !!opts.mobile, LOAD_BAR_PCT: 30,
+    IS_MOBILE_RUNNER: !!opts.mobile, FRAME_STORE_OPTS: pageCaps(opts.mobile), LOAD_BAR_PCT: 30,
     videoEls: { side: clipStore('side'), front: opts.front, back: clipStore('back') },
     uploadedFiles: { side: { name: 'side.mp4' }, front: opts.uploadFront ? { name: 'front.mp4' } : null, back: { name: 'back.mp4' } },
     phases: {}, scanInProgress: true, isViewingSaved: false, epAnalyzing: false, expandKey: null, epCurrentT: 0,
@@ -905,6 +988,94 @@ async function scanChecks() {
   await detectorSwitchChecks();
 }
 
+// Scan details' speed and memory numbers through a whole scan, on a made-up clock that only
+// tracking (40 s side, 20 s front, 30 s back) and the page's pauses move.
+async function scanNumbersChecks() {
+  var TOOK = { side: 40000, front: 20000, back: 30000 }, MB = 1048576;
+  function numbered(opts, fail) {
+    var clock = 5000, sent = [], copied = [];
+    function trap(name) { return function () { sent.push(name); throw new Error(name + ' called'); }; }
+    var w = runScan(Object.assign({ uploadFront: !!opts.front, page: function (c) {
+      var fake = c.EslPoseV2.trackClip;
+      c.EslPoseV2.trackClip = async function (store, o) {
+        clock += TOOK[store.view];
+        if (fail === store.view) throw Object.assign(new Error('no model'), { eslModelError: true });
+        var res = await fake(store, o);
+        res.diag = { ambiguous: false, ms: { pre: 1000, localise: 9000, pose: TOOK[store.view] - 10500, total: TOOK[store.view] - 500 }, msPerFrame: 101.4,
+          backend: opts.backend || 'webgl', model: 'thunder', trackModel: 'lightning', trackFallback: null };
+        return res;
+      };
+      ['side', 'front', 'back'].forEach(function (v) {
+        var st = c.videoEls[v];
+        if (st && st.ok) { st.extractMs = 4200; st.bytes = 3 * MB; st.load = { tries: 1, fourcc: 'avc1' }; }
+        if (c.uploadedFiles[v]) c.uploadedFiles[v] = { name: 'Made Up-Runner ' + v + '.mov' };
+      });
+      return { performance: { now: function () { return clock; } }, setTimeout: function (fn, ms) { clock += ms || 0; fn(); return 0; },
+        tf: { memory: opts.memory || function () { return { numBytes: 20 * MB, numBytesInGPU: 50 * MB }; }, engine: function () { return { startScope: function () {}, endScope: function () {} }; } },
+        fetch: trap('fetch'), XMLHttpRequest: trap('XMLHttpRequest'), esLabs: { track: trap('esLabs.track') }, firebase: { firestore: trap('firestore') },
+        navigator: { sendBeacon: trap('sendBeacon'), clipboard: { writeText: function (t) { copied.push(t); return opts.refuseCopy ? Promise.reject(new Error('no')) : Promise.resolve(); } } } };
+    } }, opts));
+    w.sent = sent; w.copied = copied; w.said = [];   // said: what the copy button has read
+    w.els['btn-copy-numbers'] = { set textContent(v) { w.said.push(v); } };
+    return w;
+  }
+  function clipsOf(text) { return text.split('\n').filter(function (l) { return /^(Side|Front|Back) clip$/.test(l); }); }
+  function wholes(text) { return text.split('\n').filter(function (l) { return /^Whole scan/.test(l); }); }
+
+  var p = numbered({ front: clipStore('front'), mobile: true });
+  await p.ctx.autoScanAll();
+  var html = elOf(p, 'scan-summary-bar').innerHTML;
+  ok('scan numbers: inside Scan details', html.indexOf('btn-copy-numbers') > html.indexOf('<details') && html.indexOf('btn-copy-numbers') < html.indexOf('</details>'), html);
+  ok('scan numbers: the phone\u2019s caps', html.indexOf('Device: <strong>phone</strong>') > 0 && html.indexOf('up to 960 px, 30 fps, 600 frames a clip') > 0, html);
+  ok('scan numbers: details stay closed when nothing is wrong', html.indexOf('<details class="ss-details">') === 0, html.slice(0, 60));
+  await p.els['btn-copy-numbers'].onclick();
+  eq('scan numbers: the button copies once', p.copied.length, 1);
+  eq('scan numbers: clips named by slot, in scan order', clipsOf(p.copied[0]), ['Side clip', 'Front clip', 'Back clip']);
+  eq('scan numbers: each clip\u2019s own scan, without the cool-downs between them', wholes(p.copied[0]), ['Whole scan: 40.0 s', 'Whole scan: 20.0 s', 'Whole scan: 30.0 s']);
+  ok('scan numbers: trackClip\u2019s and the store\u2019s numbers reach the text', p.copied[0].indexOf('Capture: 4.2 s\nWhole scan: 40.0 s\nTrack and pose: 39.5 s\nPer frame: 101 ms\nCheck + track + pose: 1.0 + 9.0 + 29.5 s') > 0 &&
+    p.copied[0].indexOf('Stored frames: 3.0 MB\nTF.js memory: 20.0 MB (50.0 MB on the GPU)') > 0, p.copied[0]);
+  ok('scan numbers: no file name on the page or in the copy', !/Made Up|Runner|\.mov/.test(html + p.copied[0]));
+  eq('scan numbers: nothing sent', p.sent, []);
+
+  // a desktop re-scan reuses the poses: the numbers stay those of the scan that made them
+  var d = numbered({ front: null });
+  await d.ctx.autoScanAll();
+  await d.ctx.autoScanAll();
+  await d.els['btn-copy-numbers'].onclick();
+  eq('scan numbers, re-scan: tracked once', d.log.tracked, ['side', 'back']);
+  eq('scan numbers, re-scan: no front clip, the first scan\u2019s times, and says so', [clipsOf(d.copied[0]), wholes(d.copied[0])],
+    [['Side clip', 'Back clip'], ['Whole scan: 40.0 s (first scan; this one reused its poses)', 'Whole scan: 30.0 s (first scan; this one reused its poses)']]);
+  ok('scan numbers: the desktop\u2019s caps', d.copied[0].indexOf('Device: desktop\nCaps: up to 1280 px, 60 fps, 900 frames a clip') > 0, d.copied[0]);
+
+  // clips that failed: to load (the button still works after the load note is added), and to track
+  var f = numbered({ front: failedStore('front') });
+  await f.ctx.autoScanAll();
+  await f.els['btn-copy-numbers'].onclick();
+  ok('scan numbers, front failed to load: says so, the others keep theirs', f.copied[0].indexOf('Front clip\nFrames: none loaded\n\nBack clip\nLength: ') > 0, f.copied[0]);
+  var t = numbered({ front: null }, 'side');
+  await t.ctx.autoScanAll();
+  await t.els['btn-copy-numbers'].onclick();
+  ok('scan numbers, side tracking failed: its time is kept', t.copied[0].indexOf('Whole scan: 40.0 s\nTrack and pose: did not finish') > 0, t.copied[0]);
+
+  // a wasm backend is flagged; a tf.memory() that throws costs only that figure
+  var s = numbered({ front: null, backend: 'wasm', memory: function () { throw new Error('x'); } });
+  await s.ctx.autoScanAll();
+  html = elOf(s, 'scan-summary-bar').innerHTML;
+  ok('scan numbers: a wasm backend is flagged', html.indexOf('<span class="ss-item warn">Backend: <strong>wasm</strong></span>') > 0, html);
+  ok('scan numbers: no TF.js memory reading', html.indexOf('TF.js memory: <strong>?</strong>') > 0 && html.indexOf('Whole scan: <strong>40.0 s</strong>') > 0, html);
+
+  // the clipboard refused: the textarea way, and the button says when that fails too
+  async function press(w) { w.said.length = 0; await w.els['btn-copy-numbers'].onclick(); return w.said; }
+  var r = numbered({ front: null, refuseCopy: true }), area = null;
+  await r.ctx.autoScanAll();
+  eq('copy refused, no way left: says so, then resets', await press(r), ['Couldn\u2019t copy', 'Copy numbers']);
+  r.ctx.document.createElement = function () { return (area = { style: {}, setAttribute: function () {}, select: function () {}, remove: function () { this.gone = true; } }); };
+  r.ctx.document.body = { appendChild: function () {} };
+  r.ctx.document.execCommand = function (c) { return c === 'copy'; };
+  eq('copy refused: the textarea copies it', await press(r), ['Copied', 'Copy numbers']);
+  ok('copy refused: the textarea held the numbers and is gone', area && area.value === r.copied[1] && area.gone === true);
+}
+
 // ?detector=v1: the admin's scans run the page's own v1 autoScanAll under a banner; anyone else's
 // run v2 as if the switch were not there. isAdmin is the page's (esLabs.isAdmin(): the real account).
 async function detectorSwitchChecks() {
@@ -997,6 +1168,7 @@ function buildChecks() {
   await waitForChecks();
   await browserPartChecks();
   await scanChecks();
+  await scanNumbersChecks();
   buildChecks();
   console.log('scan-v2: ' + (checks - failures) + ' of ' + checks + ' checks passed');
   if (failures) process.exit(1);

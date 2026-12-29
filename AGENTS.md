@@ -339,6 +339,8 @@ runs 56; courses/sheet 210 (CORREL, STDEV, AVERAGEIFS, COUNTIFS, FISHER, FISHERI
 courses/sheet 215 (SIN to DEGREES); lesson blocks (a tool or a box to write in, placed in a lesson):
 course-validate runs 171, course-import 89.
 2026-12-28, the stiffness sheet's Results cells say what they wait for: courses/stiffness runs 101.
+2026-12-29, Scan details shows each clip's scan time, backend and memory: esformlab/v2/scan-v2
+runs 396.
 
 ## Conventions
 

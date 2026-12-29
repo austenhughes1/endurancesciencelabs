@@ -511,10 +511,18 @@ Top to bottom:
    stored frames of all stored frames), the auto-detected count and which ranges are
    in use. It opens by default, flagged "check these", when a clip failed or fewer
    than 15 side poses were found; a failed clip also adds a line repeating its load
-   warnings (`scan-v2.js:757-775`; v1 `index.html:1755-1775`). D is counted from
+   warnings (`scan-v2.js:961-972`; v1 `index.html:1755-1775`). D is counted from
    `detected` before any card is analysed. The scanning card's diagnostics line also
    gives each clip's frame rate, the store's `fps`: the source rate from the median
    presented frame step, not the stored rate (section 5.1).
+   Under v2, Scan details also shows the device class, the frame caps in force (`FRAME_STORE_OPTS`)
+   and, per clip, its length, the frames kept and their stored rate, the capture,
+   tracking and posing times, the time per frame, the whole scan's time, the TF.js
+   backend (flagged when it is not `webgl`), the models (flagged when tracking fell back
+   to Thunder) and two memory figures, with a "Copy numbers" button (`clipNumbers`,
+   `numbersHtml`, `numbersText`). These stay on the device: they are not sent or
+   saved, and clips are named side, front and back, never by file name.
+   `esformlab/v2/README.md`, "Known limits", says how to read them.
 5. The phase cards in three groups (`gait-data.js:207-211`). Without a front clip the
    two front cards are not built and the back cards are numbered 6 and 7
    (`eflActivePhaseGroups`, `eflPhaseNum`):
@@ -1395,7 +1403,7 @@ What a store exposes (`frame-store.js:116-178`):
 | `frameTime(t)` | that frame's own presentation time |
 | `step(t, n)` | presentation time of the frame `n` stored frames away, clamped to the clip |
 | `release()` | drop all frames |
-| `method`, `error`, `extractMs`, `bytes`, `stats` | how the clip was captured (`playback`, `playback+seek`, `seek`), the failure reason, and timings; logged to the console, not read by the page |
+| `method`, `error`, `extractMs`, `bytes`, `stats` | how the clip was captured (`playback`, `playback+seek`, `seek`), the failure reason, and timings; logged to the console. Scan details shows `extractMs` and `bytes` under v2 |
 
 `image(t)` keeps the last `cacheMax` decoded frames (least recently used first out)
 and closes an evicted frame 1.5 s later, so callers draw it at once.

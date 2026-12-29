@@ -191,6 +191,19 @@ labellers agreed, which makes them a somewhat easier test.
 - Speed on real GPUs and phones is not measured. Headless runs use software
   WebGL. The estimate is 20-35 s per 600 frames on a desktop GPU and 30-60 s per
   300 frames on a phone. Phones now pose with Thunder; v1 scanned with Lightning.
+  Scan details now shows each clip's timing and memory (`clipNumbers` in
+  `scan-v2.js`), with a "Copy numbers" button, so a scan's speed can be read off the
+  device it ran on. The numbers stay on that device: nothing sends or saves them.
+  How to read them:
+  - "Track and pose" is `trackClip`'s own time (`diag.ms.total`), and "Per frame" is that
+    time over the stored frames. "Check + track + pose" is its split (`pre`, `localise`,
+    `pose`). That time includes a phone's 60 ms pauses and, on desktop, any wait for a model
+    still downloading. "Whole scan" adds the phase picking and the previews. Neither includes
+    "Capture" or a phone's cool-down between clips.
+  - "Capture" is the last try's when a clip needed more than one.
+  - "Stored frames" (the store's JPEGs) and "TF.js memory" (`tf.memory()` as the clip's
+    scan ended) are two parts of what the page uses, not its total. The GPU figure
+    counts data that the other TF.js figure may count too, so they do not add up.
 - On desktop, Lightning (used to locate the runner) is an extra download of about
   4.7 MB; the previous detection loaded it only on phones.
 - If Lightning has not loaded within `modelTimeoutMs` (90 s), the clip is tracked
