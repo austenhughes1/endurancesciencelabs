@@ -357,7 +357,8 @@ shared/analytics 84, esformlab/v2/scan-v2 403.
   or when a new module arrives, check each lesson against
   `docs/course-lesson-standard.md`: the point first, plain language, a running
   example, figures, how to use it, the owner's voice, and every exercise done in
-  the page. Drafts go to the owner before they are applied. A whole module (a new
+  the page. Write new modules in that voice from the first draft (the model is
+  Module 4 lesson 1); a module as its source delivers it isn't in it. Drafts go to the owner before they are applied. A whole module (a new
   one, an update or a wording pass) follows `.claude/skills/module-update/`.
 - **Commit messages:** `type(scope): what the user now sees`, for example
   `fix(run-dynamics): load counts every run type`.
